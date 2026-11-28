@@ -252,3 +252,25 @@ The React UI and business workflows **never call concrete tools directly** (no d
    * All local DB schemas and `.vaultbak` backup files carry a `schema_version` with deterministic forward-only migration scripts so user data from v1 never breaks in v2+.
 4. **Capability Flags Instead of Scattered `if (isPaid)` Checks:**
    * Resolve a clean `Capabilities` object once at boot (`{ cloudSync, multiChannelAlerts, enhancedOcr, extraThemes }`). Moving a feature between free and paid later takes **one config change**, not hunting through 40 UI files.
+
+
+---
+
+## 7. Restricted User-Owned Google Drive Backup & Zero-Breach Architecture
+
+> **Requirement:** Let users *optionally* grant restricted permission to back up encrypted Vault snapshots directly to **their own Google Drive**, while keeping manual `.vaultbak` download/upload completely free and ensuring **zero chance of user data exposure even if CheckFirst servers are compromised**.
+
+### How Restricted Access Works (Least-Privilege OAuth Scopes)
+* **Never request full Drive access** (`drive` or `drive.readonly` are strictly forbidden).
+* Use **only** Google's sandboxed least-privilege scopes:
+  * **`https://www.googleapis.com/auth/drive.file`** (App-Created Files Only): CheckFirst can **only** see and update the exact `.vaultbak` backup files CheckFirst itself created (e.g., inside `CheckFirst Encrypted Backups/`). It has **0% permission** to list, read, or modify the user's personal Docs, Photos, or Drive folders.
+  * *(Alternative: `drive.appdata` for an invisible hidden app folder inside Drive; `drive.file` is preferred because users can also see and delete the `.vaultbak` file anytime in their own Drive!)*
+
+### Why Even a Full CheckFirst Server Hack Cannot Breach User Data (3-Lock Model)
+1. **Lock 1 — Zero-Server Token Storage (In-Memory OAuth / PKCE Only):**
+   * Google Drive OAuth tokens live **strictly in volatile client RAM** on the user's device—never stored in CheckFirst's Postgres/backend. Hacking CheckFirst's database yields **zero Google Drive access tokens**.
+2. **Lock 2 — Client-Side Envelope Encryption BEFORE Upload (`PBKDF2-SHA256 + AES-256-GCM`):**
+   * Before leaving the phone/browser, the backup JSON is encrypted locally with the user's personal Vault Passphrase (`150,000` PBKDF2 iterations + random salt/IV + AES-256-GCM).
+   * Even if **both** CheckFirst *and* the user's Google Drive file were compromised, attackers obtain only opaque AES-256-GCM ciphertext.
+3. **Lock 3 — Complete User Choice & Instant Revocation:**
+   * Opt-in toggle (`Google Drive Restricted Auto-Backup` vs `Manual .vaultbak Export/Import Only`), plus 1-click Google OAuth token revocation (`google.accounts.oauth2.revoke`) right inside CheckFirst.

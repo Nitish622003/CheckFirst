@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
 import { Clock, Cloud, Cpu, Palette, Search, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { createAppServices } from './adapters/registry';
 import type {
@@ -20,6 +21,16 @@ import { VaultTab } from './ui/tabs/VaultTab';
 
 type ActiveTab = 'check' | 'radar' | 'vault';
 
+const QUICK_THEME_IDS: ThemeId[] = [
+  'liquid-glass',
+  'aurora-velvet',
+  'neo-brutal',
+  'bento-pastel',
+  'cyber-kinetic',
+  'sovereign-noir',
+  'atelier-ivory',
+];
+
 export function App() {
   const services = useMemo(() => createAppServices(), []);
   const [ready, setReady] = useState(false);
@@ -40,6 +51,8 @@ export function App() {
   const [vaultFilter, setVaultFilter] = useState<DocType | 'all'>('all');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [checkSeedText, setCheckSeedText] = useState<string | undefined>(undefined);
+
+  const stageRef = useRef<HTMLElement>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -116,12 +129,23 @@ export function App() {
     }
   }, [ready, vaultQuery, vaultFilter, pinnedOnly, refreshVault]);
 
+  // GSAP stage transition when switching tabs
+  useEffect(() => {
+    if (!ready || !stageRef.current) return;
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(stageRef.current, { opacity: 0.72, y: 8 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out' });
+    });
+    return () => ctx.revert();
+  }, [tab, ready]);
+
   async function handleThemeChange(nextTheme: ThemeId) {
     setTheme(nextTheme);
     applyTheme(nextTheme);
     await services.vault.setPreference('theme', nextTheme);
     const meta = THEME_CATALOG.find((t) => t.id === nextTheme);
-    if (meta) showToast(`Theme switched: ${meta.name}`);
+    if (meta) showToast(`Theme: ${meta.name} (${meta.era})`);
   }
 
   const activeThemeMeta = THEME_CATALOG.find((t) => t.id === theme) ?? THEME_CATALOG[0];
@@ -142,15 +166,15 @@ export function App() {
     <div className="min-h-screen relative flex flex-col lg:flex-row">
       <div className="paper-grain fixed inset-0 z-0" />
 
-      {/* DESKTOP ATELIER NAVIGATION RAIL */}
+      {/* DESKTOP ATELIER RAIL */}
       <aside
-        className="hidden lg:flex lg:w-72 lg:flex-col lg:justify-between lg:sticky lg:top-0 lg:h-screen border-r p-5 z-20 shrink-0"
+        className="hidden lg:flex lg:w-68 lg:flex-col lg:justify-between lg:sticky lg:top-0 lg:h-screen border-r p-4 z-20 shrink-0 backdrop-blur-md"
         style={{ backgroundColor: 'var(--bg-rail)', borderColor: 'var(--border-line)' }}
       >
-        <div className="space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b" style={{ borderColor: 'var(--border-line)' }}>
+        <div className="space-y-5">
+          <div className="flex items-center gap-3 pb-3.5 border-b" style={{ borderColor: 'var(--border-line)' }}>
             <span
-              className="w-10 h-10 control-atelier flex items-center justify-center font-bold text-lg"
+              className="w-9 h-9 control-atelier flex items-center justify-center font-bold text-sm"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
               CF
@@ -163,14 +187,14 @@ export function App() {
             </div>
           </div>
 
-          <nav className="space-y-1.5">
+          <nav className="space-y-1">
             {navItems.map(({ id, label, Icon, badge }) => {
               const active = tab === id;
               return (
                 <button
                   key={id}
                   onClick={() => setTab(id)}
-                  className="tactile w-full px-3.5 py-3 control-atelier flex items-center justify-between text-sm font-semibold"
+                  className="tactile w-full px-3 py-2.5 control-atelier flex items-center justify-between text-sm font-semibold"
                   style={{
                     backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
                     color: active ? 'var(--accent)' : 'var(--text-muted)',
@@ -190,12 +214,11 @@ export function App() {
             })}
           </nav>
 
-          {/* NEURAL ENGINE STATUS CARD */}
-          <div className="card-atelier p-3.5 space-y-2">
+          <div className="card-atelier p-3 space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
               <span className="flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                On-Device Neural AI
+                On-Device Neural
               </span>
               <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--accent)' }}>
                 {neuralStatus.state}
@@ -210,7 +233,7 @@ export function App() {
                 className="tactile w-full py-1.5 control-atelier text-xs font-semibold"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
               >
-                Load MiniLM Model (23 MB)
+                Load MiniLM (23 MB)
               </button>
             )}
             {neuralStatus.state === 'downloading' && (
@@ -221,41 +244,37 @@ export function App() {
           </div>
         </div>
 
-        {/* ACCOUNT + THEME TRIGGERS */}
-        <div className="space-y-2.5 pt-4 border-t" style={{ borderColor: 'var(--border-line)' }}>
-          <button
-            onClick={() => setAuthOpen(true)}
-            className="tactile card-atelier w-full p-3 flex items-center gap-2.5 text-left"
-          >
-            <UserCircle2 className="w-8 h-8 shrink-0" style={{ color: 'var(--accent)' }} />
+        <div className="space-y-2 pt-3 border-t" style={{ borderColor: 'var(--border-line)' }}>
+          <button onClick={() => setAuthOpen(true)} className="tactile card-atelier w-full p-2.5 flex items-center gap-2.5 text-left">
+            <UserCircle2 className="w-7 h-7 shrink-0" style={{ color: 'var(--accent)' }} />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold truncate">{user ? user.fullName : 'Sign In / Create Account'}</div>
-              <div className="text-[11px] truncate flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+              <div className="text-[10px] truncate flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
                 <Cloud className="w-3 h-3 shrink-0" />
-                {user ? (syncStatus.state === 'synced' ? 'Cloud Restorable' : 'Profile Linked') : 'Keep vault across reinstalls'}
+                {user ? (syncStatus.state === 'synced' ? 'Cloud Restorable' : 'Profile Linked') : 'Prevent data loss on reinstall'}
               </div>
             </div>
           </button>
 
           <button
             onClick={() => setSheetOpen(true)}
-            className="tactile surface-subtle w-full py-2.5 px-3 text-xs font-semibold flex items-center justify-between"
+            className="tactile surface-subtle w-full py-2 px-3 text-xs font-semibold flex items-center justify-between"
           >
-            <span className="flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> {activeThemeMeta.name}
+            <span className="flex items-center gap-1.5 truncate">
+              <Palette className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} /> {activeThemeMeta.name}
             </span>
-            <span style={{ color: 'var(--text-muted)' }}>Switch</span>
+            <span style={{ color: 'var(--text-muted)' }}>All 11</span>
           </button>
         </div>
       </aside>
 
-      {/* MOBILE TOP HEADER */}
+      {/* MOBILE TOP BAR */}
       <header
         className="lg:hidden sticky top-0 z-20 backdrop-blur-md border-b"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
-        <div className="px-4 py-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+        <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             <span
               className="w-8 h-8 control-atelier flex items-center justify-center font-bold text-xs"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
@@ -263,71 +282,99 @@ export function App() {
               CF
             </span>
             <div>
-              <div className="display-serif text-xl leading-none">CheckFirst</div>
-              <div className="mono-tabular text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              <div className="display-serif text-lg leading-none">CheckFirst</div>
+              <div className="mono-tabular text-[10px]" style={{ color: 'var(--text-muted)' }}>
                 {activeThemeMeta.name}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => setAuthOpen(true)}
-              className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
-            >
+            <button onClick={() => setAuthOpen(true)} className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1">
               <UserCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
               <span>{user ? user.fullName.split(' ')[0] : 'Account'}</span>
             </button>
-            <button
-              onClick={() => setSheetOpen(true)}
-              className="tactile surface-subtle p-2"
-              aria-label="Themes & Backup"
-            >
+            <button onClick={() => setSheetOpen(true)} className="tactile surface-subtle p-2" aria-label="Themes & Backup">
               <Palette className="w-4 h-4" style={{ color: 'var(--accent)' }} />
             </button>
           </div>
         </div>
       </header>
 
-      {/* MAIN STUDIO CANVAS */}
-      <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 sm:px-7 py-6 pb-28 lg:pb-10">
-        {!ready ? (
-          <div className="card-atelier p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
-            Opening encrypted local IndexedDB vault...
+      {/* MAIN STUDIO CANVAS + INSTANT THEME RIBBON */}
+      <div className="relative z-10 flex-1 flex flex-col min-w-0">
+        {/* ONE-CLICK LIVE THEME RIBBON (GLASS, NEO-BRUTAL, BENTO, CYBER, LUXURY) */}
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 flex items-center justify-between gap-2 overflow-x-auto">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {QUICK_THEME_IDS.map((id) => {
+              const meta = THEME_CATALOG.find((t) => t.id === id)!;
+              const active = theme === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => void handleThemeChange(id)}
+                  className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1.5 shrink-0"
+                  style={{
+                    backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
+                    color: active ? 'var(--accent-ink)' : 'var(--text-muted)',
+                    border: 'var(--border-w) solid var(--border-line)',
+                  }}
+                >
+                  <span className="w-2 h-2 rounded-full border border-black/20" style={{ backgroundColor: meta.swatches[3] }} />
+                  {meta.name}
+                </button>
+              );
+            })}
+            <button
+              onClick={() => setSheetOpen(true)}
+              className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold shrink-0"
+              style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }}
+            >
+              + All 11 &amp; Drive Backup
+            </button>
           </div>
-        ) : tab === 'check' ? (
-          <CheckTab
-            services={services}
-            neuralStatus={neuralStatus}
-            initialText={checkSeedText}
-            onSavedToVault={() => refreshVault()}
-            onSavedToRadar={refreshRadar}
-            onHistoryAdded={() => refreshVault()}
-            onToast={showToast}
-          />
-        ) : tab === 'radar' ? (
-          <RadarTab services={services} deadlines={deadlines} onRefresh={refreshRadar} onToast={showToast} />
-        ) : (
-          <VaultTab
-            services={services}
-            neuralStatus={neuralStatus}
-            documents={documents}
-            checkHistory={checkHistory}
-            query={vaultQuery}
-            filterType={vaultFilter}
-            pinnedOnly={pinnedOnly}
-            onQueryChange={setVaultQuery}
-            onFilterChange={setVaultFilter}
-            onPinnedOnlyChange={setPinnedOnly}
-            onRefresh={() => refreshVault()}
-            onSendToCheck={(txt) => {
-              setCheckSeedText(txt);
-              setTab('check');
-            }}
-            onToast={showToast}
-          />
-        )}
-      </main>
+        </div>
+
+        <main ref={stageRef} className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-4 pb-24 lg:pb-8">
+          {!ready ? (
+            <div className="card-atelier p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
+              Opening encrypted local IndexedDB vault...
+            </div>
+          ) : tab === 'check' ? (
+            <CheckTab
+              services={services}
+              neuralStatus={neuralStatus}
+              checkHistory={checkHistory}
+              initialText={checkSeedText}
+              onSavedToVault={() => refreshVault()}
+              onSavedToRadar={refreshRadar}
+              onHistoryAdded={() => refreshVault()}
+              onToast={showToast}
+            />
+          ) : tab === 'radar' ? (
+            <RadarTab services={services} deadlines={deadlines} onRefresh={refreshRadar} onToast={showToast} />
+          ) : (
+            <VaultTab
+              services={services}
+              neuralStatus={neuralStatus}
+              documents={documents}
+              checkHistory={checkHistory}
+              query={vaultQuery}
+              filterType={vaultFilter}
+              pinnedOnly={pinnedOnly}
+              onQueryChange={setVaultQuery}
+              onFilterChange={setVaultFilter}
+              onPinnedOnlyChange={setPinnedOnly}
+              onRefresh={() => refreshVault()}
+              onSendToCheck={(txt) => {
+                setCheckSeedText(txt);
+                setTab('check');
+              }}
+              onToast={showToast}
+            />
+          )}
+        </main>
+      </div>
 
       {/* MOBILE BOTTOM DOCK */}
       <nav
@@ -355,11 +402,11 @@ export function App() {
         </div>
       </nav>
 
-      {/* MODALS */}
       <ThemeBackupSheet
         open={sheetOpen}
         activeTheme={theme}
         vault={services.vault}
+        driveBackup={services.driveBackup}
         onSelectTheme={handleThemeChange}
         onRestored={async () => {
           await Promise.all([refreshVault(), refreshRadar()]);

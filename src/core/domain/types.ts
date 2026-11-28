@@ -1,8 +1,13 @@
 export type ThemeId =
-  | 'atelier-ivory'
+  | 'liquid-glass'
+  | 'aurora-velvet'
+  | 'neo-brutal'
+  | 'bento-pastel'
+  | 'cyber-kinetic'
   | 'sovereign-noir'
   | 'cashmere-brass'
   | 'velvet-oxblood'
+  | 'atelier-ivory'
   | 'swiss-cobalt'
   | 'clarity-max';
 
@@ -11,7 +16,7 @@ export interface ThemeMeta {
   name: string;
   era: string;
   tagline: string;
-  tierLabel: 'Signature' | 'Ultra-Luxury' | 'Precision' | 'Accessible';
+  tierLabel: 'Modern UI' | 'Ultra-Luxury' | 'Signature' | 'Accessible';
   isDark: boolean;
   swatches: [string, string, string, string];
   craftNotes: string;
@@ -50,7 +55,7 @@ export interface DocumentRecord {
   imagePreviewDataUrl?: string;
   pinned?: boolean;
   tags?: string[];
-  embedding?: number[]; // 384-d MiniLM vector for neural semantic search
+  embedding?: number[];
   mimeType?: string;
   fileHash?: string;
   amountMinor?: number;
@@ -138,9 +143,9 @@ export interface UrlXRayReport {
 }
 
 export interface EnsembleBreakdown {
-  deterministicScore: number; // 0..100
-  mlScore: number; // 0..100
-  neuralScore: number | null; // 0..100 when ONNX model loaded
+  deterministicScore: number;
+  mlScore: number;
+  neuralScore: number | null;
   neuralActive: boolean;
   mlLabel: string;
   neuralConcept?: string;

@@ -78,3 +78,12 @@
 * `src/adapters/` — Concrete implementations (`localOcrAdapter`, `indexedDbVaultAdapter`, `hybridAuthAdapter`, `supabaseSyncAdapter`, `neuralClientAdapter`) wired in `registry.ts`.
 * `src/themes/` — Multi-dimensional theme tokens & structural CSS profiles.
 * `src/ui/` — CheckFirst responsive shell, Check Studio (split image/input + interactive bill & URL inspector + SVG gauge), Radar Studio (burn chart + action checklists), Vault Studio (semantic search + pinned cards + check history), Auth Modal, and Theme Studio Drawer.
+
+
+---
+
+### Milestone B.1 — Layout Fix, 11 Distinct Design Systems, GSAP & Restricted Google Drive Backup (Completed)
+* [x] **Split Layout Balance Fix (`src/ui/tabs/CheckTab.tsx`):** Made left input column `lg:sticky lg:top-4` with live telemetry counters (`Mode`, `Links`, `Prices`) and a `Recent Checks` quick-switcher below the editor; moved primary `Save Vault` / `Track` actions into the top verdict header and rendered findings in a tight 2-column Bento grid so both columns fit cleanly without endless scrolling.
+* [x] **GSAP Motion Choreography (`gsap`):** Added smooth staggered card entrances (`CheckTab`), animated SVG risk gauge ring & count-up (`EnsembleGauge`), and snappy tab transitions (`App.tsx`) respecting `prefers-reduced-motion`.
+* [x] **11 Structurally Distinct UI Themes (`src/themes/themes.ts` + `src/index.css`):** Added `liquid-glass` (frosted spatial glassmorphism + ambient mesh gradients), `aurora-velvet` (iridescent dark glassmorphism), `neo-brutal` (`2px` borders + `4px 4px 0` hard shadows + physical press offset), `bento-pastel` (claymorphism), and `cyber-kinetic` (dot-grid HUD), alongside `sovereign-noir`, `cashmere-brass`, `velvet-oxblood`, `atelier-ivory`, `swiss-cobalt`, and `clarity-max` + quick 1-tap top theme ribbon.
+* [x] **Restricted User-Owned Google Drive Encrypted Backup (`src/adapters/cloud/googleDriveBackupAdapter.ts`):** Opt-in `drive.file` scope (cannot read user's other Drive files), volatile in-memory OAuth token only (zero token storage on servers), and client-side `PBKDF2-SHA256 + AES-256-GCM` encryption *before* upload—plus full manual `.vaultbak` download/restore option.

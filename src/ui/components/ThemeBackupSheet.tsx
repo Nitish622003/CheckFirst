@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
-import { Check, Download, Lock, ShieldCheck, Upload, X } from 'lucide-react';
+import { Check, Cloud, Download, Lock, ShieldCheck, Unlink, Upload, X } from 'lucide-react';
 import type { ThemeId, VaultBackupPackage } from '../../core/domain/types';
-import type { IVaultStore } from '../../core/ports/interfaces';
+import type { IRestrictedCloudBackup, IVaultStore } from '../../core/ports/interfaces';
 import { createEncryptedBackup, decryptBackupPackage } from '../../core/utils/vaultBackupCrypto';
 import { THEME_CATALOG } from '../../themes/themes';
 
@@ -9,6 +9,7 @@ interface ThemeBackupSheetProps {
   open: boolean;
   activeTheme: ThemeId;
   vault: IVaultStore;
+  driveBackup: IRestrictedCloudBackup;
   onSelectTheme: (theme: ThemeId) => void;
   onRestored: () => Promise<void>;
   onClose: () => void;
@@ -19,6 +20,7 @@ export function ThemeBackupSheet({
   open,
   activeTheme,
   vault,
+  driveBackup,
   onSelectTheme,
   onRestored,
   onClose,
@@ -26,8 +28,15 @@ export function ThemeBackupSheet({
 }: ThemeBackupSheetProps) {
   const [passphrase, setPassphrase] = useState('');
   const [busy, setBusy] = useState(false);
+  const [driveConnected, setDriveConnected] = useState(driveBackup.isConnected);
 
   if (!open) return null;
+
+  const groups: Array<{ label: string; tiers: Array<'Modern UI' | 'Ultra-Luxury' | 'Signature' | 'Accessible'> }> = [
+    { label: 'Modern UI Movements (Glass • Neo-Brutal • Bento • HUD)', tiers: ['Modern UI'] },
+    { label: 'Ultra-Luxury Editions', tiers: ['Ultra-Luxury'] },
+    { label: 'Signature & Accessibility', tiers: ['Signature', 'Accessible'] },
+  ];
 
   async function handleExport() {
     if (passphrase.trim().length < 6) {
@@ -78,21 +87,56 @@ export function ThemeBackupSheet({
     }
   }
 
+  async function handleDriveSave() {
+    if (passphrase.trim().length < 6) {
+      onToast('Enter an encryption passphrase (min 6 chars) before Drive upload.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const msg = await driveBackup.uploadEncryptedSnapshot(passphrase, vault);
+      setDriveConnected(driveBackup.isConnected);
+      onToast(msg);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Drive upload failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDriveRestore() {
+    if (passphrase.trim().length < 6) {
+      onToast('Enter your decryption passphrase first.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const count = await driveBackup.restoreEncryptedSnapshot(passphrase, vault);
+      setDriveConnected(driveBackup.isConnected);
+      await onRestored();
+      onToast(`Restored ${count} encrypted items from your Google Drive!`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Drive restore failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      style={{ background: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(6px)' }}
+      style={{ background: 'rgba(0, 0, 0, 0.62)', backdropFilter: 'blur(6px)' }}
     >
       <div className="absolute inset-0" onClick={onClose} />
       <div
-        className="relative z-10 w-full sm:max-w-xl max-h-[90vh] overflow-y-auto card-atelier p-5 sm:p-6 space-y-5"
+        className="relative z-10 w-full sm:max-w-2xl max-h-[90vh] overflow-y-auto card-atelier p-5 sm:p-6 space-y-5"
         style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
       >
         <div className="flex items-start justify-between gap-4 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
           <div>
-            <h2 className="display-serif text-2xl leading-tight">Atelier Themes &amp; Portable Backup</h2>
+            <h2 className="display-serif text-2xl leading-tight">Design Studio (11 Themes) &amp; Zero-Breach Backups</h2>
             <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-              Each theme transforms surface geometry, border physics, glass/linen materiality &amp; typography.
+              Switch between Liquid Glass, Neo-Brutalism, Clay Bento, Kinetic HUD, Luxury Vaults &amp; Accessible Clarity.
             </p>
           </div>
           <button
@@ -105,76 +149,83 @@ export function ThemeBackupSheet({
           </button>
         </div>
 
-        {/* DISTINCT ARCHITECTURAL THEMES */}
-        <div className="grid grid-cols-1 gap-2.5">
-          {THEME_CATALOG.map((t) => {
-            const selected = activeTheme === t.id;
+        {/* THEME GROUPS */}
+        <div className="space-y-4">
+          {groups.map((grp) => {
+            const items = THEME_CATALOG.filter((t) => grp.tiers.includes(t.tierLabel));
             return (
-              <button
-                key={t.id}
-                onClick={() => onSelectTheme(t.id)}
-                className="tactile w-full p-3.5 control-atelier flex items-center justify-between gap-3 text-left"
-                style={{
-                  backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                  border: `var(--border-w) solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
-                }}
-              >
-                <div className="flex items-start gap-3 min-w-0">
-                  <div className="grid grid-cols-2 gap-0.5 shrink-0 p-1 rounded-lg bg-black/10">
-                    {t.swatches.map((hex, i) => (
-                      <span key={i} className="w-3.5 h-3.5 rounded-sm" style={{ backgroundColor: hex }} />
-                    ))}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-sm">{t.name}</span>
-                      <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--accent)' }}>
-                        {t.era}
-                      </span>
-                      {t.tierLabel === 'Ultra-Luxury' && (
-                        <span
-                          className="text-[9px] font-bold uppercase px-1.5 py-0.5 pill-atelier"
-                          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-                        >
-                          Luxury
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                      {t.tagline}
-                    </div>
-                  </div>
+              <div key={grp.label} className="space-y-2">
+                <div className="mono-tabular text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  {grp.label}
                 </div>
-                <span
-                  className="w-6 h-6 pill-atelier flex items-center justify-center shrink-0"
-                  style={{
-                    backgroundColor: selected ? 'var(--accent)' : 'transparent',
-                    color: selected ? 'var(--accent-ink)' : 'var(--text-muted)',
-                  }}
-                >
-                  {selected && <Check className="w-3.5 h-3.5" />}
-                </span>
-              </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {items.map((t) => {
+                    const selected = activeTheme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => onSelectTheme(t.id)}
+                        className="tactile p-3 control-atelier flex items-center justify-between gap-2.5 text-left"
+                        style={{
+                          backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                          border: `var(--border-w) solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
+                        }}
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div className="grid grid-cols-2 gap-0.5 shrink-0 p-1 rounded bg-black/10">
+                            {t.swatches.map((hex, i) => (
+                              <span key={i} className="w-3 h-3 rounded-xs" style={{ backgroundColor: hex }} />
+                            ))}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs truncate">{t.name}</div>
+                            <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                              {t.era}
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className="w-5 h-5 pill-atelier flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundColor: selected ? 'var(--accent)' : 'transparent',
+                            color: selected ? 'var(--accent-ink)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {selected && <Check className="w-3 h-3" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </div>
 
-        {/* ENCRYPTED BACKUP */}
+        {/* ZERO-BREACH BACKUP OPTIONS: MANUAL OR RESTRICTED GOOGLE DRIVE */}
         <div className="surface-subtle p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <div className="text-sm font-semibold">Portable Encrypted Backup (.vaultbak)</div>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              <span className="text-sm font-semibold">Client-Side Encrypted Backup (AES-256-GCM)</span>
+            </div>
+            <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--accent)' }}>
+              Zero-Knowledge
+            </span>
           </div>
+
           <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            Save a PBKDF2 + AES-256-GCM encrypted snapshot anywhere (Google Drive, iCloud, PC) in addition to your account sync.
+            Encrypted locally on your device before leaving. Choose manual file saving OR optional restricted Google Drive (
+            <code>drive.file</code> scope only—CheckFirst cannot view any other Drive file and stores zero Drive tokens on servers).
           </p>
+
           <div className="relative">
             <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
             <input
               type="password"
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
-              placeholder="Backup passphrase (min 6 chars)"
+              placeholder="Encryption passphrase (min 6 chars)"
               className="w-full pl-8 pr-3 py-2 control-atelier text-xs outline-none"
               style={{
                 backgroundColor: 'var(--bg-card)',
@@ -183,14 +234,15 @@ export function ThemeBackupSheet({
               }}
             />
           </div>
-          <div className="grid grid-cols-2 gap-2">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               disabled={busy}
               onClick={handleExport}
               className="tactile control-atelier py-2 px-3 text-xs font-semibold flex items-center justify-center gap-1.5"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
-              <Download className="w-3.5 h-3.5" /> Export File
+              <Download className="w-3.5 h-3.5" /> Manual Download (.vaultbak)
             </button>
             <label
               className="tactile control-atelier py-2 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
@@ -200,9 +252,52 @@ export function ThemeBackupSheet({
                 border: 'var(--border-w) solid var(--border-line)',
               }}
             >
-              <Upload className="w-3.5 h-3.5" /> Restore File
+              <Upload className="w-3.5 h-3.5" /> Manual Upload Restore
               <input type="file" accept=".vaultbak,.json" onChange={handleImport} className="hidden" />
             </label>
+          </div>
+
+          <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border-line)' }}>
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              <strong style={{ color: 'var(--text-main)' }}>Optional Google Drive (Restricted `drive.file`):</strong>{' '}
+              {driveBackup.isConfigured
+                ? driveConnected
+                  ? 'Connected (volatile RAM token)'
+                  : 'Ready to authorize on demand'
+                : 'Add VITE_GOOGLE_CLIENT_ID in .env to enable'}
+            </div>
+            <div className="flex gap-1.5">
+              <button
+                disabled={busy}
+                onClick={handleDriveSave}
+                className="tactile control-atelier px-2.5 py-1.5 text-[11px] font-semibold flex items-center gap-1"
+                style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
+              >
+                <Cloud className="w-3 h-3" /> Save to My Drive
+              </button>
+              <button
+                disabled={busy}
+                onClick={handleDriveRestore}
+                className="tactile control-atelier px-2.5 py-1.5 text-[11px] font-semibold"
+                style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
+              >
+                Restore from Drive
+              </button>
+              {driveConnected && (
+                <button
+                  onClick={() => {
+                    driveBackup.disconnect();
+                    setDriveConnected(false);
+                    onToast('Revoked Google Drive access token.');
+                  }}
+                  className="tactile control-atelier p-1.5"
+                  title="Revoke Drive Token"
+                  style={{ color: 'var(--danger-fg)' }}
+                >
+                  <Unlink className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

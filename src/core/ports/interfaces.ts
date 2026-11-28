@@ -84,6 +84,15 @@ export interface ISyncEngine {
   syncNow(user: UserSession | null, vault: IVaultStore): Promise<SyncStatus>;
 }
 
+export interface IRestrictedCloudBackup {
+  readonly isConfigured: boolean;
+  readonly isConnected: boolean;
+  connectRestrictedDrive(): Promise<boolean>;
+  disconnect(): void;
+  uploadEncryptedSnapshot(passphrase: string, vault: IVaultStore): Promise<string>;
+  restoreEncryptedSnapshot(passphrase: string, vault: IVaultStore): Promise<number>;
+}
+
 export interface INotifier {
   readonly channel: string;
   downloadIcs(deadline: DeadlineRecord): void;
@@ -102,6 +111,7 @@ export interface AppServices {
   vault: IVaultStore;
   auth: IAuthProvider;
   sync: ISyncEngine;
+  driveBackup: IRestrictedCloudBackup;
   notifier: INotifier;
   entitlements: IEntitlementProvider;
 }

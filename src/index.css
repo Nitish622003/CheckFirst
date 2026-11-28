@@ -7,53 +7,170 @@
 
   --border-w: 1px;
   --type-scale: 1;
-  --radius-card: 10px;
+  --radius-card: 12px;
   --radius-control: 8px;
   --radius-pill: 999px;
   --card-backdrop: none;
   --card-shadow: none;
   --card-inset: none;
   --card-sheen: none;
-  --canvas-glow: none;
-  --grain-opacity: 0.028;
+  --canvas-bg-image: none;
+  --canvas-bg-size: auto;
+  --grain-opacity: 0.025;
   --heading-weight: 600;
   --heading-tracking: -0.02em;
+  --btn-shadow: none;
 }
 
-/* ================================================================
-   1. ATELIER IVORY (Signature Editorial Broadsheet)
-   ================================================================ */
-html[data-theme="atelier-ivory"] {
-  --bg-canvas: #F6F3EC;
-  --bg-rail: #EFECE3;
-  --bg-card: #FFFFFF;
-  --bg-subtle: #EAE5D9;
-  --bg-nav: rgba(246, 243, 236, 0.92);
-  --border-line: #D8D2C5;
-  --text-main: #141715;
-  --text-muted: #585D59;
-  --accent: #0F5132;
-  --accent-soft: #E5F1EA;
+/* 1. LIQUID GLASS (Apple Spatial Frosted Glassmorphism) */
+html[data-theme="liquid-glass"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --bg-canvas: #E6EFF8;
+  --bg-rail: rgba(255, 255, 255, 0.48);
+  --bg-card: rgba(255, 255, 255, 0.58);
+  --bg-subtle: rgba(255, 255, 255, 0.44);
+  --bg-nav: rgba(255, 255, 255, 0.62);
+  --border-line: rgba(255, 255, 255, 0.78);
+  --text-main: #0D1B2A;
+  --text-muted: #3F556D;
+  --accent: #0284C7;
+  --accent-soft: rgba(2, 132, 199, 0.14);
   --accent-ink: #FFFFFF;
-  --safe-bg: #E7F5ED; --safe-fg: #0D5B34; --safe-border: #B3DEC5;
-  --warn-bg: #FEF3DF; --warn-fg: #954605; --warn-border: #F2CE92;
-  --danger-bg: #FDECEC; --danger-fg: #A31919; --danger-border: #F3B6B6;
+  --safe-bg: rgba(16, 185, 129, 0.16); --safe-fg: #047857; --safe-border: rgba(16, 185, 129, 0.35);
+  --warn-bg: rgba(245, 158, 11, 0.16); --warn-fg: #B45309; --warn-border: rgba(245, 158, 11, 0.38);
+  --danger-bg: rgba(239, 68, 68, 0.15); --danger-fg: #B91C1C; --danger-border: rgba(239, 68, 68, 0.38);
+  --radius-card: 22px;
+  --radius-control: 14px;
+  --card-backdrop: blur(28px) saturate(165%);
+  --card-shadow: 0 18px 42px -18px rgba(15, 45, 85, 0.16);
+  --card-inset: inset 0 1px 1px rgba(255, 255, 255, 0.95);
+  --canvas-bg-image:
+    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.42), transparent 38%),
+    radial-gradient(circle at 86% 22%, rgba(45, 212, 191, 0.32), transparent 36%),
+    radial-gradient(circle at 50% 90%, rgba(167, 139, 250, 0.24), transparent 44%);
+  --grain-opacity: 0.015;
+  --heading-weight: 700;
+}
+
+/* 2. AURORA GLASS DARK (Iridescent Night Glassmorphism) */
+html[data-theme="aurora-velvet"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --bg-canvas: #080A12;
+  --bg-rail: rgba(16, 19, 34, 0.65);
+  --bg-card: rgba(20, 24, 42, 0.60);
+  --bg-subtle: rgba(30, 36, 62, 0.56);
+  --bg-nav: rgba(14, 17, 30, 0.78);
+  --border-line: rgba(148, 163, 255, 0.24);
+  --text-main: #F3F5FC;
+  --text-muted: #A1ABD0;
+  --accent: #38BDF8;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --accent-ink: #041A29;
+  --safe-bg: rgba(52, 211, 153, 0.15); --safe-fg: #6EE7B7; --safe-border: rgba(52, 211, 153, 0.34);
+  --warn-bg: rgba(251, 191, 36, 0.16); --warn-fg: #FCD34D; --warn-border: rgba(251, 191, 36, 0.36);
+  --danger-bg: rgba(244, 63, 94, 0.18); --danger-fg: #FDA4AF; --danger-border: rgba(244, 63, 94, 0.4);
+  --radius-card: 22px;
+  --radius-control: 14px;
+  --card-backdrop: blur(26px) saturate(160%);
+  --card-shadow: 0 22px 48px -20px rgba(0, 0, 0, 0.78);
+  --card-inset: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --canvas-bg-image:
+    radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.20), transparent 40%),
+    radial-gradient(circle at 82% 18%, rgba(168, 85, 247, 0.22), transparent 42%),
+    radial-gradient(circle at 52% 88%, rgba(16, 185, 129, 0.15), transparent 45%);
+  --heading-weight: 700;
+}
+
+/* 3. NEO-BRUTALIST POP (Hard Ink Frames + Offset Drop Shadows) */
+html[data-theme="neo-brutal"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --bg-canvas: #FFFDF4;
+  --bg-rail: #F9F3DC;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #F4EFE0;
+  --bg-nav: #FFFDF4;
+  --border-line: #111111;
+  --text-main: #111111;
+  --text-muted: #3A3A3A;
+  --accent: #FFCC00;
+  --accent-soft: #FFF1A8;
+  --accent-ink: #111111;
+  --safe-bg: #C6F6D5; --safe-fg: #0D4B24; --safe-border: #111111;
+  --warn-bg: #FFE699; --warn-fg: #5E3A00; --warn-border: #111111;
+  --danger-bg: #FFCCD2; --danger-fg: #7D0A15; --danger-border: #111111;
+  --border-w: 2px;
   --radius-card: 8px;
   --radius-control: 6px;
-  --radius-pill: 4px;
-  --card-shadow: 0 1px 0 rgba(20, 23, 21, 0.04);
+  --radius-pill: 6px;
+  --card-shadow: 4px 4px 0px #111111;
+  --btn-shadow: 2px 2px 0px #111111;
+  --grain-opacity: 0;
+  --heading-weight: 700;
+  --heading-tracking: -0.03em;
 }
 
-/* ================================================================
-   2. SOVEREIGN NOIR (Ultra-Luxury Private Swiss Vault)
-   ================================================================ */
+/* 4. SOFT CLAY BENTO (Claymorphic Pillowed Surfaces) */
+html[data-theme="bento-pastel"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --bg-canvas: #EDF1F7;
+  --bg-rail: #E7ECF4;
+  --bg-card: #F8FAFE;
+  --bg-subtle: #E6ECF5;
+  --bg-nav: rgba(248, 250, 254, 0.88);
+  --border-line: rgba(255, 255, 255, 0.9);
+  --text-main: #1E2433;
+  --text-muted: #5A647D;
+  --accent: #E11D48;
+  --accent-soft: #FFE4EA;
+  --accent-ink: #FFFFFF;
+  --safe-bg: #DCFCE7; --safe-fg: #166534; --safe-border: #BBF7D0;
+  --warn-bg: #FEF3C7; --warn-fg: #92400E; --warn-border: #FDE68A;
+  --danger-bg: #FFE4E6; --danger-fg: #9F1239; --danger-border: #FECDD3;
+  --border-w: 0px;
+  --radius-card: 28px;
+  --radius-control: 18px;
+  --card-shadow: 10px 12px 26px rgba(154, 169, 194, 0.28), -6px -6px 16px rgba(255, 255, 255, 0.9);
+  --card-inset: inset 0 2px 3px rgba(255, 255, 255, 0.95);
+  --grain-opacity: 0;
+  --heading-weight: 700;
+}
+
+/* 5. KINETIC TERMINAL (Dot-Grid Fintech HUD) */
+html[data-theme="cyber-kinetic"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --bg-canvas: #05070B;
+  --bg-rail: #080C12;
+  --bg-card: #0B1018;
+  --bg-subtle: #111926;
+  --bg-nav: rgba(8, 12, 18, 0.92);
+  --border-line: #1E2B3D;
+  --text-main: #E6F1ED;
+  --text-muted: #7F93A8;
+  --accent: #10B981;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-ink: #031B12;
+  --safe-bg: rgba(16, 185, 129, 0.14); --safe-fg: #34D399; --safe-border: rgba(16, 185, 129, 0.34);
+  --warn-bg: rgba(245, 158, 11, 0.14); --warn-fg: #FBBF24; --warn-border: rgba(245, 158, 11, 0.34);
+  --danger-bg: rgba(239, 68, 68, 0.15); --danger-fg: #F87171; --danger-border: rgba(239, 68, 68, 0.36);
+  --radius-card: 6px;
+  --radius-control: 4px;
+  --radius-pill: 4px;
+  --card-inset: inset 0 1px 0 rgba(52, 211, 153, 0.10);
+  --canvas-bg-image: radial-gradient(rgba(52, 211, 153, 0.14) 1px, transparent 1px);
+  --canvas-bg-size: 20px 20px;
+  --grain-opacity: 0;
+  --heading-weight: 700;
+  --heading-tracking: -0.03em;
+}
+
+/* 6. SOVEREIGN NOIR (Ultra-Luxury Private Swiss Vault) */
 html[data-theme="sovereign-noir"] {
   --bg-canvas: #070709;
-  --bg-rail: rgba(13, 13, 17, 0.9);
-  --bg-card: rgba(18, 18, 24, 0.78);
-  --bg-subtle: rgba(28, 28, 36, 0.85);
+  --bg-rail: rgba(13, 13, 17, 0.92);
+  --bg-card: rgba(18, 18, 24, 0.80);
+  --bg-subtle: rgba(28, 28, 36, 0.88);
   --bg-nav: rgba(10, 10, 14, 0.88);
-  --border-line: rgba(212, 175, 55, 0.24);
+  --border-line: rgba(212, 175, 55, 0.25);
   --text-main: #F4EFE4;
   --text-muted: #A69D8B;
   --accent: #D4AF37;
@@ -64,18 +181,14 @@ html[data-theme="sovereign-noir"] {
   --danger-bg: rgba(248, 113, 113, 0.13); --danger-fg: #FCA5A5; --danger-border: rgba(248, 113, 113, 0.34);
   --radius-card: 18px;
   --radius-control: 12px;
-  --radius-pill: 999px;
   --card-backdrop: blur(22px);
   --card-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.85);
-  --card-inset: inset 0 1px 0 rgba(255, 236, 179, 0.12);
+  --card-inset: inset 0 1px 0 rgba(255, 236, 179, 0.14);
   --card-sheen: linear-gradient(135deg, rgba(212, 175, 55, 0.08) 0%, transparent 48%);
-  --canvas-glow: radial-gradient(circle at 18% 0%, rgba(212, 175, 55, 0.08), transparent 44%);
-  --grain-opacity: 0.035;
+  --canvas-bg-image: radial-gradient(circle at 18% 0%, rgba(212, 175, 55, 0.09), transparent 44%);
 }
 
-/* ================================================================
-   3. CASHMERE & BRASS (Ultra-Luxury Borderless Linen Stationery)
-   ================================================================ */
+/* 7. CASHMERE & BRASS (Borderless Warm Linen) */
 html[data-theme="cashmere-brass"] {
   --bg-canvas: #EDE8DF;
   --bg-rail: #E6E0D5;
@@ -94,15 +207,11 @@ html[data-theme="cashmere-brass"] {
   --border-w: 0px;
   --radius-card: 24px;
   --radius-control: 16px;
-  --radius-pill: 999px;
   --card-shadow: 0 10px 30px -16px rgba(60, 44, 22, 0.14), 0 1px 3px rgba(60, 44, 22, 0.06);
   --card-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --grain-opacity: 0.032;
 }
 
-/* ================================================================
-   4. VELVET OXBLOOD (Heritage Stitched Cordovan Leather)
-   ================================================================ */
+/* 8. VELVET OXBLOOD (Stitched Cordovan Leather) */
 html[data-theme="velvet-oxblood"] {
   --bg-canvas: #12090C;
   --bg-rail: #180C10;
@@ -121,15 +230,33 @@ html[data-theme="velvet-oxblood"] {
   --radius-card: 14px;
   --radius-control: 10px;
   --radius-pill: 8px;
-  --card-inset: inset 0 0 0 1px rgba(223, 159, 134, 0.14);
+  --card-inset: inset 0 0 0 1px rgba(223, 159, 134, 0.15);
   --card-sheen: linear-gradient(145deg, rgba(223, 159, 134, 0.07) 0%, transparent 52%);
-  --canvas-glow: radial-gradient(circle at 80% 0%, rgba(223, 159, 134, 0.07), transparent 46%);
-  --grain-opacity: 0.04;
+  --canvas-bg-image: radial-gradient(circle at 80% 0%, rgba(223, 159, 134, 0.07), transparent 46%);
 }
 
-/* ================================================================
-   5. SWISS TECHNICAL (Braun / Leica Grid Precision)
-   ================================================================ */
+/* 9. ATELIER IVORY (Signature Editorial Broadsheet) */
+html[data-theme="atelier-ivory"] {
+  --bg-canvas: #F6F3EC;
+  --bg-rail: #EFECE3;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #EAE5D9;
+  --bg-nav: rgba(246, 243, 236, 0.92);
+  --border-line: #D8D2C5;
+  --text-main: #141715;
+  --text-muted: #585D59;
+  --accent: #0F5132;
+  --accent-soft: #E5F1EA;
+  --accent-ink: #FFFFFF;
+  --safe-bg: #E7F5ED; --safe-fg: #0D5B34; --safe-border: #B3DEC5;
+  --warn-bg: #FEF3DF; --warn-fg: #954605; --warn-border: #F2CE92;
+  --danger-bg: #FDECEC; --danger-fg: #A31919; --danger-border: #F3B6B6;
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-pill: 4px;
+}
+
+/* 10. SWISS TECHNICAL */
 html[data-theme="swiss-cobalt"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
   --bg-canvas: #F1F4F9;
@@ -150,13 +277,10 @@ html[data-theme="swiss-cobalt"] {
   --radius-control: 2px;
   --radius-pill: 2px;
   --heading-weight: 700;
-  --heading-tracking: -0.03em;
   --grain-opacity: 0;
 }
 
-/* ================================================================
-   6. CLARITY MAX (50+ Pure High-Contrast Accessibility)
-   ================================================================ */
+/* 11. CLARITY MAX (50+ High Contrast) */
 html[data-theme="clarity-max"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
   --bg-canvas: #FFFFFF;
@@ -185,12 +309,14 @@ html[data-theme="clarity-max"] {
 body {
   margin: 0;
   background-color: var(--bg-canvas);
-  background-image: var(--canvas-glow);
+  background-image: var(--canvas-bg-image);
+  background-size: var(--canvas-bg-size);
+  background-attachment: fixed;
   color: var(--text-main);
   font-family: var(--font-sans);
   font-size: calc(14.5px * var(--type-scale));
   -webkit-font-smoothing: antialiased;
-  transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
+  transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
 }
 
 .card-atelier {
@@ -205,6 +331,7 @@ body {
 
 .control-atelier {
   border-radius: var(--radius-control);
+  box-shadow: var(--btn-shadow);
 }
 
 .pill-atelier {
@@ -233,11 +360,16 @@ body {
 }
 
 .tactile {
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease, background-color 160ms ease;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms ease, opacity 150ms ease;
 }
 
 .tactile:active {
   transform: scale(0.975);
+}
+
+html[data-theme="neo-brutal"] .tactile:active {
+  transform: translate(2px, 2px);
+  box-shadow: none !important;
 }
 
 .paper-grain {
@@ -245,10 +377,4 @@ body {
   background-size: 5px 5px;
   opacity: var(--grain-opacity);
   pointer-events: none;
-}
-
-/* Velvet Oxblood & Sovereign Noir extra subtle filigree frame */
-html[data-theme="sovereign-noir"] .card-atelier,
-html[data-theme="velvet-oxblood"] .card-atelier {
-  position: relative;
 }
