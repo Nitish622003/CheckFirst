@@ -1,0 +1,131 @@
+import * as chrono from 'chrono-node';
+import type { DocType, DocumentRecord } from '../domain/types';
+
+const SYNONYMS: Record<string, string[]> = {
+  bill: ['invoice', 'receipt', 'payment', 'electricity', 'water', 'gas', 'gst'],
+  invoice: ['bill', 'receipt', 'gst'],
+  receipt: ['bill', 'invoice', 'order'],
+  ticket: ['pnr', 'boarding', 'flight', 'train', 'bus', 'seat', 'booking'],
+  flight: ['boarding', 'ticket', 'pnr', 'airline'],
+  train: ['irctc', 'pnr', 'coach', 'ticket'],
+  lease: ['rent', 'agreement', 'deposit', 'contract', 'landlord'],
+  contract: ['agreement', 'terms', 'policy', 'lease'],
+  medical: ['blood', 'lab', 'doctor', 'prescription', 'apollo', 'report'],
+};
+
+const TYPE_HINTS: Array<{ type: DocType; regex: RegExp }> = [
+  { type: 'ticket', regex: /\b(?:ticket|tickets|flight|train|boarding)\b/i },
+  { type: 'bill', regex: /\b(?:bill|bills|electricity|internet|recharge)\b/i },
+  { type: 'receipt', regex: /\b(?:receipt|receipts|order|purchase)\b/i },
+  { type: 'contract', regex: /\b(?:contract|contracts|lease|agreement|terms)\b/i },
+  { type: 'message', regex: /\b(?:sms|message|whatsapp|link)\b/i },
+];
+
+export interface ParsedVaultQuery {
+  tokens: string[];
+  expandedTokens: string[];
+  inferredType?: DocType;
+  afterDateUtc?: string;
+}
+
+export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedVaultQuery {
+  let cleaned = rawQuery.trim();
+  let inferredType: DocType | undefined;
+  let afterDateUtc: string | undefined;
+
+  for (const hint of TYPE_HINTS) {
+    if (hint.regex.test(cleaned)) {
+      inferredType = hint.type;
+      break;
+    }
+  }
+
+  // Parse phrases like "last week", "yesterday", "last month"
+  if (/\blast\s+week\b/i.test(cleaned)) {
+    const d = new Date(refDate.getTime() - 7 * 86_400_000);
+    afterDateUtc = d.toISOString();
+    cleaned = cleaned.replace(/\blast\s+week\b/gi, '');
+  } else if (/\blast\s+month\b/i.test(cleaned)) {
+    const d = new Date(refDate.getTime() - 31 * 86_400_000);
+    afterDateUtc = d.toISOString();
+    cleaned = cleaned.replace(/\blast\s+month\b/gi, '');
+  } else {
+    const parsedDates = chrono.parse(cleaned, refDate);
+    if (parsedDates.length > 0) {
+      afterDateUtc = parsedDates[0].start.date().toISOString();
+      cleaned = cleaned.replace(parsedDates[0].text, '');
+    }
+  }
+
+  const tokens = cleaned
+    .toLowerCase()
+    .split(/[^a-z0-9₹$]+/i)
+    .filter((t) => t.length >= 2);
+
+  const expandedSet = new Set<string>(tokens);
+  for (const tok of tokens) {
+    const syns = SYNONYMS[tok];
+    if (syns) syns.forEach((s) => expandedSet.add(s));
+  }
+
+  return {
+    tokens,
+    expandedTokens: Array.from(expandedSet),
+    inferredType,
+    afterDateUtc,
+  };
+}
+
+export function searchVaultDocuments(
+  docs: DocumentRecord[],
+  rawQuery: string,
+  filterType: DocType | 'all' = 'all'
+): DocumentRecord[] {
+  const active = docs.filter((d) => !d.deletedAtUtc);
+  const byFilter = filterType === 'all' ? active : active.filter((d) => d.docType === filterType);
+
+  if (!rawQuery.trim()) {
+    return [...byFilter].sort((a, b) => b.createdAtUtc.localeCompare(a.createdAtUtc));
+  }
+
+  const parsed = parseVaultQuery(rawQuery);
+  const scored: Array<{ doc: DocumentRecord; score: number }> = [];
+
+  for (const doc of byFilter) {
+    if (parsed.afterDateUtc) {
+      const docTime = doc.docDateUtc ?? doc.createdAtUtc;
+      if (docTime < parsed.afterDateUtc) continue;
+    }
+
+    const titleLow = doc.title.toLowerCase();
+    const merchantLow = (doc.merchant ?? '').toLowerCase();
+    const textLow = doc.rawText.toLowerCase();
+
+    let score = 0;
+    if (parsed.inferredType && doc.docType === parsed.inferredType) {
+      score += 4;
+    }
+
+    for (const tok of parsed.tokens) {
+      if (titleLow.includes(tok)) score += 10;
+      if (merchantLow.includes(tok)) score += 8;
+      if (textLow.includes(tok)) score += 4;
+    }
+
+    for (const syn of parsed.expandedTokens) {
+      if (parsed.tokens.includes(syn)) continue;
+      if (titleLow.includes(syn)) score += 4;
+      if (textLow.includes(syn)) score += 2;
+    }
+
+    if (parsed.tokens.length === 0 && (parsed.inferredType || parsed.afterDateUtc)) {
+      score += 1;
+    }
+
+    if (score > 0) scored.push({ doc, score });
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || b.doc.createdAtUtc.localeCompare(a.doc.createdAtUtc))
+    .map((x) => x.doc);
+}

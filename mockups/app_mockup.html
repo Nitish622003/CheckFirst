@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClearLedger — Interactive UI & Theme Mockup</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* ============================================================
+       OKLCH-INSPIRED SEMANTIC DESIGN TOKENS (5 CURATED THEMES)
+       ============================================================ */
+    .phone-theme-root {
+      --font-display: Georgia, 'Times New Roman', serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --border-w: 1px;
+      --scale: 1;
+      --radius-card: 16px;
+      --radius-pill: 999px;
+      transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+    }
+
+    /* 1. LEDGER IVORY (Default Flagship) */
+    .phone-theme-root[data-app-theme="ledger-ivory"] {
+      --bg-canvas: #F6F4EF;
+      --bg-card: #FFFFFF;
+      --bg-subtle: #EDE9E0;
+      --bg-nav: rgba(255, 255, 255, 0.94);
+      --border-line: #E2DDD3;
+      --text-main: #141715;
+      --text-muted: #5C615D;
+      --accent: #0F5132;
+      --accent-soft: #E6F2EC;
+      --accent-ink: #FFFFFF;
+      --safe-bg: #E7F5ED;
+      --safe-fg: #0E5E37;
+      --safe-border: #B7DFC8;
+      --warn-bg: #FEF4E2;
+      --warn-fg: #9A4A06;
+      --warn-border: #F5D29A;
+      --danger-bg: #FDECEC;
+      --danger-fg: #A61B1B;
+      --danger-border: #F5BABA;
+      --grain-opacity: 0.03;
+    }
+
+    /* 2. OBSIDIAN STUDIO (Flagship Dark) */
+    .phone-theme-root[data-app-theme="obsidian-studio"] {
+      --bg-canvas: #0D0F10;
+      --bg-card: #16191C;
+      --bg-subtle: #202429;
+      --bg-nav: rgba(22, 25, 28, 0.94);
+      --border-line: #2A3036;
+      --text-main: #F2F0EC;
+      --text-muted: #98A0A8;
+      --accent: #34D399;
+      --accent-soft: rgba(52, 211, 153, 0.14);
+      --accent-ink: #05261A;
+      --safe-bg: rgba(52, 211, 153, 0.12);
+      --safe-fg: #4ADE80;
+      --safe-border: rgba(52, 211, 153, 0.32);
+      --warn-bg: rgba(251, 191, 36, 0.12);
+      --warn-fg: #FBBF24;
+      --warn-border: rgba(251, 191, 36, 0.34);
+      --danger-bg: rgba(248, 113, 113, 0.14);
+      --danger-fg: #FCA5A5;
+      --danger-border: rgba(248, 113, 113, 0.35);
+      --grain-opacity: 0.04;
+    }
+
+    /* 3. EDITORIAL TERRACOTTA (Warm Paper) */
+    .phone-theme-root[data-app-theme="editorial-terracotta"] {
+      --bg-canvas: #FAF3E8;
+      --bg-card: #FFFDF9;
+      --bg-subtle: #F2E6D5;
+      --bg-nav: rgba(255, 253, 249, 0.94);
+      --border-line: #E6D7C3;
+      --text-main: #241914;
+      --text-muted: #6E5B50;
+      --accent: #B84314;
+      --accent-soft: #FCECE4;
+      --accent-ink: #FFFFFF;
+      --safe-bg: #EBF5EC;
+      --safe-fg: #1E6338;
+      --safe-border: #BEDEC4;
+      --warn-bg: #FDF1DF;
+      --warn-fg: #99460A;
+      --warn-border: #F2CCA0;
+      --danger-bg: #FBE9E7;
+      --danger-fg: #A32018;
+      --danger-border: #F2BBB5;
+      --grain-opacity: 0.035;
+    }
+
+    /* 4. COBALT SWISS (Crisp Modernist) */
+    .phone-theme-root[data-app-theme="cobalt-swiss"] {
+      --bg-canvas: #F2F5FA;
+      --bg-card: #FFFFFF;
+      --bg-subtle: #E6ECF5;
+      --bg-nav: rgba(255, 255, 255, 0.94);
+      --border-line: #D7E0EE;
+      --text-main: #0F172A;
+      --text-muted: #475569;
+      --accent: #1D4ED8;
+      --accent-soft: #E8EFFD;
+      --accent-ink: #FFFFFF;
+      --safe-bg: #E8F7EF;
+      --safe-fg: #0F6A3F;
+      --safe-border: #B3E2CA;
+      --warn-bg: #FEF6E5;
+      --warn-fg: #A15206;
+      --warn-border: #F6D89B;
+      --danger-bg: #FEECEC;
+      --danger-fg: #B91C1C;
+      --danger-border: #F7BABA;
+      --grain-opacity: 0.02;
+    }
+
+    /* 5. CLARITY MAX (50+ / High-Contrast Accessibility) */
+    .phone-theme-root[data-app-theme="clarity-max"] {
+      --bg-canvas: #FFFFFF;
+      --bg-card: #FFFFFF;
+      --bg-subtle: #F1F1F1;
+      --bg-nav: #FFFFFF;
+      --border-line: #111111;
+      --text-main: #000000;
+      --text-muted: #1F1F1F;
+      --accent: #003B8E;
+      --accent-soft: #E5EEFA;
+      --accent-ink: #FFFFFF;
+      --safe-bg: #E6F6EC;
+      --safe-fg: #004D25;
+      --safe-border: #004D25;
+      --warn-bg: #FFF5DB;
+      --warn-fg: #6E3400;
+      --warn-border: #6E3400;
+      --danger-bg: #FFE8E8;
+      --danger-fg: #8B0000;
+      --danger-border: #8B0000;
+      --border-w: 2px;
+      --scale: 1.12;
+      --grain-opacity: 0;
+    }
+
+    .app-surface {
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: calc(13.5px * var(--scale));
+    }
+    .card-surface {
+      background-color: var(--bg-card);
+      border: var(--border-w) solid var(--border-line);
+      border-radius: var(--radius-card);
+    }
+    .subtle-surface {
+      background-color: var(--bg-subtle);
+      border: var(--border-w) solid var(--border-line);
+    }
+    .display-serif {
+      font-family: var(--font-display);
+      letter-spacing: -0.02em;
+    }
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .tactile-btn {
+      transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 140ms ease;
+    }
+    .tactile-btn:active {
+      transform: scale(0.97);
+    }
+    .subtle-grain {
+      background-image: radial-gradient(rgba(0,0,0,0.4) 0.5px, transparent 0.5px);
+      background-size: 6px 6px;
+      opacity: var(--grain-opacity);
+      pointer-events: none;
+    }
+    /* Custom thin scrollbar inside device preview */
+    .phone-scroll::-webkit-scrollbar { width: 4px; }
+    .phone-scroll::-webkit-scrollbar-thumb { background: var(--border-line); border-radius: 99px; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen p-4 md:p-6">
+
+  <div class="max-w-6xl mx-auto space-y-5">
+    <!-- TOP CONTROLS BAR -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)]">Interactive Prototype</span>
+          <span class="text-xs text-[var(--muted-foreground)]">Zero-LLM • Local-First • Tactile Ledger UI</span>
+        </div>
+        <h1 class="text-lg font-semibold mt-1">ClearLedger — Mobile Hybrid UI &amp; 5-Theme Live Explorer</h1>
+      </div>
+
+      <!-- THEME PICKER PILLS -->
+      <div class="flex flex-wrap items-center gap-2" id="theme-bar">
+        <button data-theme-btn="ledger-ivory" class="theme-pill px-3 py-1.5 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full border border-black/20" style="background:#0F5132"></span> Ledger Ivory
+        </button>
+        <button data-theme-btn="obsidian-studio" class="theme-pill px-3 py-1.5 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full border border-white/20" style="background:#16191C"></span> Obsidian Studio
+        </button>
+        <button data-theme-btn="editorial-terracotta" class="theme-pill px-3 py-1.5 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full border border-black/20" style="background:#B84314"></span> Warm Terracotta
+        </button>
+        <button data-theme-btn="cobalt-swiss" class="theme-pill px-3 py-1.5 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full border border-black/20" style="background:#1D4ED8"></span> Cobalt Swiss
+        </button>
+        <button data-theme-btn="clarity-max" class="theme-pill px-3 py-1.5 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-full border border-black" style="background:#000000"></span> Clarity Max (50+)
+        </button>
+      </div>
+    </div>
+
+    <!-- MAIN STAGE: PHONE MOCKUP + DESIGN NOTES -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT: INTERACTIVE PHONE DEVICE FRAME -->
+      <div class="lg:col-span-6 flex justify-center">
+        <div class="w-full max-w-[395px] rounded-[42px] p-3 bg-[#18191B] shadow-2xl border border-white/10">
+          <!-- PHONE SCREEN -->
+          <div id="phone-root" data-app-theme="ledger-ivory"
+               class="phone-theme-root app-surface relative rounded-[32px] overflow-hidden h-[730px] flex flex-col select-none">
+            <div class="subtle-grain absolute inset-0"></div>
+
+            <!-- STATUS BAR -->
+            <div class="relative z-10 px-6 pt-3 pb-1.5 flex items-center justify-between text-[11px] font-semibold tabular" style="color:var(--text-muted)">
+              <span>3:45</span>
+              <div class="w-20 h-4 rounded-full bg-black/85"></div>
+              <span>100% Local</span>
+            </div>
+
+            <!-- TOP APP HEADER -->
+            <header class="relative z-10 px-5 pt-2 pb-3 flex items-center justify-between border-b" style="border-color:var(--border-line)">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold"
+                        style="background:var(--accent); color:var(--accent-ink)">C</span>
+                  <span class="display-serif text-xl font-normal" style="color:var(--text-main)">ClearLedger</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="openSheet()" class="tactile-btn px-2.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1"
+                        style="background:var(--bg-subtle); color:var(--text-main); border: var(--border-w) solid var(--border-line)">
+                  <span>Themes &amp; Vault</span>
+                </button>
+              </div>
+            </header>
+
+            <!-- SCROLLABLE SCREEN BODY -->
+            <main id="screen-body" class="relative z-10 flex-1 overflow-y-auto phone-scroll px-4 py-4 space-y-3.5 pb-24">
+              <!-- Populated dynamically by JS -->
+            </main>
+
+            <!-- BOTTOM NAVIGATION BAR -->
+            <nav class="relative z-20 px-4 py-2.5 border-t backdrop-blur-md flex items-center justify-around"
+                 style="background:var(--bg-nav); border-color:var(--border-line)">
+              <button onclick="switchTab('check')" id="nav-check" class="tactile-btn flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-xl font-medium">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                <span class="text-[11px]">Check</span>
+              </button>
+              <button onclick="switchTab('radar')" id="nav-radar" class="tactile-btn flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-xl font-medium">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span class="text-[11px]">Radar</span>
+              </button>
+              <button onclick="switchTab('vault')" id="nav-vault" class="tactile-btn flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-xl font-medium">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <span class="text-[11px]">Vault</span>
+              </button>
+            </nav>
+
+            <!-- IN-APP BOTTOM SHEET (THEMES & BACKUP) -->
+            <div id="theme-sheet" class="hidden absolute inset-0 z-30 flex flex-col justify-end" style="background:rgba(0,0,0,0.45)">
+              <div onclick="closeSheet()" class="flex-1"></div>
+              <div class="p-5 rounded-t-[26px] space-y-4 border-t"
+                   style="background:var(--bg-card); border-color:var(--border-line); color:var(--text-main)">
+                <div class="w-10 h-1 rounded-full mx-auto" style="background:var(--border-line)"></div>
+                <div class="flex items-center justify-between">
+                  <h3 class="display-serif text-xl">Appearance &amp; Backup</h3>
+                  <button onclick="closeSheet()" class="text-xs font-semibold px-2.5 py-1 rounded-full" style="background:var(--bg-subtle)">Done</button>
+                </div>
+                <div class="space-y-2" id="sheet-theme-list"></div>
+                <div class="pt-2 border-t flex items-center justify-between gap-2" style="border-color:var(--border-line)">
+                  <div>
+                    <div class="text-xs font-semibold">Encrypted Backup (.vaultbak)</div>
+                    <div class="text-[11px]" style="color:var(--text-muted)">AES-256 local file • $0 server cost</div>
+                  </div>
+                  <button onclick="showToast('Encrypted backup ready to save!')" class="tactile-btn px-3 py-1.5 rounded-lg text-xs font-semibold"
+                          style="background:var(--accent); color:var(--accent-ink)">Export</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- TOAST FEEDBACK -->
+            <div id="phone-toast" class="hidden absolute bottom-20 left-5 right-5 z-40 px-3.5 py-2.5 rounded-xl text-xs font-medium text-center shadow-lg"
+                 style="background:var(--text-main); color:var(--bg-card)"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: LIVE DESIGN BREAKDOWN & ANTI-SLOP CHECKLIST -->
+      <div class="lg:col-span-6 space-y-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">Active Theme Spec</div>
+          <h2 id="spec-title" class="text-xl font-semibold">Ledger Ivory (Default Flagship)</h2>
+          <p id="spec-desc" class="text-sm text-[var(--muted-foreground)]"></p>
+          <div id="spec-swatches" class="grid grid-cols-4 gap-2 pt-1"></div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+          <h3 class="text-base font-semibold">Why This Doesn't Look Like AI Slop</h3>
+          <ul class="space-y-2 text-sm text-[var(--muted-foreground)]">
+            <li class="flex gap-2"><span class="font-bold text-[var(--foreground)]">1.</span><span><strong>Editorial Serif + Tabular Sans/Mono:</strong> Serif titles give calm authority while tabular numbers keep bill sums &amp; countdowns razor-aligned.</span></li>
+            <li class="flex gap-2"><span class="font-bold text-[var(--foreground)]">2.</span><span><strong>1px Hairlines Over Muddy Shadows:</strong> Crisp borders &amp; subtle paper-grain cardstock feel tactile and fast—never floaty or blurry.</span></li>
+            <li class="flex gap-2"><span class="font-bold text-[var(--foreground)]">3.</span><span><strong>Wise-Style Transparent Proof:</strong> In the <em>Check</em> tab, tap the 3 sample chips to see exact URL forensics, arithmetic breakdowns, and highlighted contract traps.</span></li>
+            <li class="flex gap-2"><span class="font-bold text-[var(--foreground)]">4.</span><span><strong>Built-In Accessibility Mode:</strong> Switch to <em>Clarity Max (50+)</em> above—borders thicken to 2px, contrast locks to pure black/white, and typography scales up cleanly with zero layout break.</span></li>
+          </ul>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-2">
+          <h3 class="text-base font-semibold">Try Inside the Mockup</h3>
+          <p class="text-sm text-[var(--muted-foreground)]">
+            • Switch between <strong>Check</strong>, <strong>Radar</strong>, and <strong>Vault</strong> tabs at the bottom.<br/>
+            • On <strong>Check</strong>, tap <em>Fake Bank SMS</em>, <em>Restaurant Bill</em>, or <em>Gym Fine Print</em>.<br/>
+            • On <strong>Vault</strong>, type <code>train</code> or <code>bill</code> in the search bar.<br/>
+            • Tap <strong>Themes &amp; Vault</strong> in the top-right to preview the in-app theme sheet.
+          </p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const THEMES = {
+      'ledger-ivory': {
+        name: 'Ledger Ivory (Default Flagship)',
+        desc: 'Warm bone-white cardstock with Deep Pine Emerald accents. Inspired by Wise and physical print ledgers—calm, authoritative, zero glare.',
+        swatches: [
+          { label: 'Canvas', hex: '#F6F4EF' },
+          { label: 'Card', hex: '#FFFFFF' },
+          { label: 'Ink', hex: '#141715' },
+          { label: 'Accent', hex: '#0F5132' }
+        ]
+      },
+      'obsidian-studio': {
+        name: 'Obsidian Studio (Flagship Dark)',
+        desc: 'Matte obsidian & graphite layers with calm sage-mint accents. Designed like Monarch & Linear for comfortable night use with zero neon burn.',
+        swatches: [
+          { label: 'Canvas', hex: '#0D0F10' },
+          { label: 'Card', hex: '#16191C' },
+          { label: 'Ink', hex: '#F2F0EC' },
+          { label: 'Accent', hex: '#34D399' }
+        ]
+      },
+      'editorial-terracotta': {
+        name: 'Editorial Terracotta (Warm Paper)',
+        desc: 'Aged cream paper and burnt sienna accents—warm and gentle on the eyes for reading long rental agreements or medical bills.',
+        swatches: [
+          { label: 'Canvas', hex: '#FAF3E8' },
+          { label: 'Card', hex: '#FFFDF9' },
+          { label: 'Ink', hex: '#241914' },
+          { label: 'Accent', hex: '#B84314' }
+        ]
+      },
+      'cobalt-swiss': {
+        name: 'Cobalt Swiss (Crisp Modernist)',
+        desc: 'Cool alabaster surfaces with high-clarity Cobalt Blue accents and sharp monospace badges—energetic, crisp, and modern.',
+        swatches: [
+          { label: 'Canvas', hex: '#F2F5FA' },
+          { label: 'Card', hex: '#FFFFFF' },
+          { label: 'Ink', hex: '#0F172A' },
+          { label: 'Accent', hex: '#1D4ED8' }
+        ]
+      },
+      'clarity-max': {
+        name: 'Clarity Max (50+ Accessibility)',
+        desc: 'Pure black-on-white contrast (21:1), 2px bold structural borders, and 1.12x scaled typography so parents & seniors never squint.',
+        swatches: [
+          { label: 'Canvas', hex: '#FFFFFF' },
+          { label: 'Border', hex: '#111111' },
+          { label: 'Ink', hex: '#000000' },
+          { label: 'Accent', hex: '#003B8E' }
+        ]
+      }
+    };
+
+    const CHECK_SAMPLES = {
+      scam: {
+        label: 'Fake Bank SMS',
+        kind: 'Scam & Link Forensics',
+        risk: 'danger',
+        badge: 'HIGH RISK • DO NOT CLICK',
+        title: 'Suspicious Bank KYC Message',
+        sourceText: '"URGENT: Your HDFC account will be blocked in 2 hrs. Update PAN now: http://hdfc-kyc-verify.xyz/login"',
+        findings: [
+          { tag: 'FAKE DOMAIN', text: 'Uses hdfc-kyc-verify.xyz instead of official hdfcbank.com.' },
+          { tag: 'PANIC TRAP', text: 'Threatens account block within "2 hrs" to force rushed clicks.' },
+          { tag: 'SAFE ADVICE', text: 'Open your official bank app directly—never tap SMS links.' }
+        ],
+        cta: 'Block & Save Proof to Vault'
+      },
+      bill: {
+        label: 'Restaurant Bill',
+        kind: 'Bill Math & Fee Audit',
+        risk: 'warn',
+        badge: 'MATH MISMATCH • CHECK BEFORE PAYING',
+        title: 'Spice Garden Dinner Receipt',
+        sourceText: 'Items: ₹1,420 • Tax (5%): ₹71 • Service Charge (10%): ₹142 • Unknown Duplicate: ₹240?',
+        mathRows: [
+          { k: '3 Items Subtotal', v: '₹1,420' },
+          { k: 'GST (5%)', v: '₹71' },
+          { k: 'Optional Service Charge', v: '₹142 (flagged)' },
+          { k: 'Printed Total vs Expected', v: '₹1,873 vs ₹1,491' }
+        ],
+        findings: [
+          { tag: 'OVERCHARGE', text: 'Printed total is ₹382 higher than items + 5% GST.' },
+          { tag: 'DUPLICATE?', text: '"Butter Naan x2 (₹240)" appears twice on lines 3 & 5.' }
+        ],
+        cta: 'Copy Polite Bill Question'
+      },
+      contract: {
+        label: 'Gym Fine Print',
+        kind: 'Fine-Print Clause Scan',
+        risk: 'warn',
+        badge: '2 TRAPS FOUND IN TERMS',
+        title: 'Annual Membership Agreement',
+        sourceText: '"Membership auto-renews for 12 months at full rate unless cancelled in writing 30 days prior..."',
+        findings: [
+          { tag: 'AUTO-RENEW', text: 'Locks you in for another year unless cancelled 30 days early.' },
+          { tag: 'NON-REFUNDABLE', text: 'Clause 7 waives all pro-rata refunds after Day 3.' }
+        ],
+        cta: 'Track Cancel Date on Radar'
+      }
+    };
+
+    const RADAR_ITEMS = [
+      { id: 1, title: 'Adobe Creative Trial', merchant: 'Adobe', type: 'Free Trial', due: 'Ends Tomorrow', amount: '₹1,675/mo', urgent: true, done: false },
+      { id: 2, title: 'Sony WH-1000XM5 Return', merchant: 'Amazon', type: 'Return Window', due: '3 days left', amount: '₹24,990', urgent: true, done: false },
+      { id: 3, title: 'Bosch Washing Machine', merchant: 'Croma', type: 'Warranty', due: '214 days left', amount: '2-Yr Cover', urgent: false, done: false },
+      { id: 4, title: 'Spotify Family Plan', merchant: 'Spotify', type: 'Subscription', due: 'Renews Dec 14', amount: '₹179/mo', urgent: false, done: false }
+    ];
+
+    const VAULT_DOCS = [
+      { title: 'Vande Bharat Express Ticket', meta: 'IRCTC • Nov 22', cat: 'Tickets', amount: '₹1,485', snippet: 'PNR 482-9104821 • Coach C4 Seat 32 • New Delhi -> Jaipur' },
+      { title: 'November Electricity Bill', meta: 'Tata Power • Nov 19', cat: 'Bills', amount: '₹2,340', snippet: 'Paid via UPI • Consumer #9902814 • Due date Nov 25' },
+      { title: 'Apartment Lease Agreement', meta: 'PDF • 6 Pages', cat: 'Contracts', amount: '₹50,000 Dep', snippet: '11-month lock-in • 30-day notice period • Deposit refund clause' },
+      { title: 'Apollo Blood Test Report', meta: 'Screenshot • Nov 11', cat: 'Screenshots', amount: 'Verified', snippet: 'Vitamin D 28 ng/mL • HbA1c 5.3% • Fasting Glucose 92' }
+    ];
+
+    let state = {
+      theme: 'ledger-ivory',
+      tab: 'check',
+      sample: 'scam',
+      vaultQuery: '',
+      vaultFilter: 'All'
+    };
+
+    function setTheme(themeId) {
+      state.theme = themeId;
+      document.getElementById('phone-root').setAttribute('data-app-theme', themeId);
+
+      // Update top theme pills
+      document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+        const active = btn.getAttribute('data-theme-btn') === themeId;
+        btn.style.background = active ? 'var(--primary)' : 'transparent';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--border)';
+      });
+
+      // Update right-hand spec panel
+      const info = THEMES[themeId];
+      document.getElementById('spec-title').textContent = info.name;
+      document.getElementById('spec-desc').textContent = info.desc;
+      document.getElementById('spec-swatches').innerHTML = info.swatches.map(s => `
+        <div class="p-2 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+          <div class="w-full h-6 rounded mb-1.5 border border-black/10" style="background:${s.hex}"></div>
+          <div class="text-[11px] font-semibold">${s.label}</div>
+          <div class="text-[10px] font-mono text-[var(--muted-foreground)]">${s.hex}</div>
+        </div>
+      `).join('');
+
+      renderSheetThemes();
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      ['check', 'radar', 'vault'].forEach(t => {
+        const el = document.getElementById('nav-' + t);
+        if (t === tab) {
+          el.style.background = 'var(--accent-soft)';
+          el.style.color = 'var(--accent)';
+        } else {
+          el.style.background = 'transparent';
+          el.style.color = 'var(--text-muted)';
+        }
+      });
+      renderScreen();
+    }
+
+    function renderScreen() {
+      const body = document.getElementById('screen-body');
+      if (state.tab === 'check') {
+        const s = CHECK_SAMPLES[state.sample];
+        const statusStyle = s.risk === 'danger'
+          ? 'background:var(--danger-bg); color:var(--danger-fg); border: var(--border-w) solid var(--danger-border)'
+          : 'background:var(--warn-bg); color:var(--warn-fg); border: var(--border-w) solid var(--warn-border)';
+
+        body.innerHTML = `
+          <div class="space-y-1">
+            <h2 class="display-serif text-2xl leading-tight">Check before you pay or click.</h2>
+            <p class="text-xs" style="color:var(--text-muted)">100% on-device. No data leaves your phone.</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="showToast('Paste box ready')" class="tactile-btn card-surface p-3 text-left space-y-1">
+              <div class="text-xs font-semibold">Paste Text / Link</div>
+              <div class="text-[11px]" style="color:var(--text-muted)">SMS, WhatsApp, Email</div>
+            </button>
+            <button onclick="showToast('Camera / PDF picker opened')" class="tactile-btn p-3 rounded-[16px] text-left space-y-1"
+                    style="background:var(--accent); color:var(--accent-ink)">
+              <div class="text-xs font-semibold">Scan Bill / PDF</div>
+              <div class="text-[11px] opacity-85">Receipts &amp; Contracts</div>
+            </button>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold uppercase tracking-wider" style="color:var(--text-muted)">Try Live Sample</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${Object.entries(CHECK_SAMPLES).map(([k, item]) => `
+                <button onclick="state.sample='${k}'; renderScreen()"
+                        class="tactile-btn px-2.5 py-1 rounded-full text-[11px] font-semibold"
+                        style="${state.sample === k
+                          ? 'background:var(--text-main); color:var(--bg-card)'
+                          : 'background:var(--bg-subtle); color:var(--text-main); border:var(--border-w) solid var(--border-line)'}">
+                  ${item.label}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- RESULT VERDICT CARD -->
+          <div class="card-surface p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide" style="${statusStyle}">${s.badge}</span>
+              <span class="text-[11px]" style="color:var(--text-muted)">${s.kind}</span>
+            </div>
+
+            <div>
+              <h3 class="font-semibold text-base">${s.title}</h3>
+              <p class="mono text-[11px] mt-1 p-2 rounded-lg" style="background:var(--bg-subtle); color:var(--text-muted)">${s.sourceText}</p>
+            </div>
+
+            ${s.mathRows ? `
+              <div class="space-y-1.5 pt-1 border-t text-xs tabular" style="border-color:var(--border-line)">
+                ${s.mathRows.map(r => `
+                  <div class="flex justify-between">
+                    <span style="color:var(--text-muted)">${r.k}</span>
+                    <span class="font-semibold">${r.v}</span>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+
+            <div class="space-y-2 pt-1 border-t" style="border-color:var(--border-line)">
+              ${s.findings.map(f => `
+                <div class="flex items-start gap-2 text-xs">
+                  <span class="mono text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 mt-0.5"
+                        style="background:var(--bg-subtle); color:var(--text-main)">${f.tag}</span>
+                  <span>${f.text}</span>
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button onclick="showToast('${s.cta}')" class="tactile-btn py-2 px-3 rounded-xl text-xs font-semibold"
+                      style="background:var(--accent); color:var(--accent-ink)">${s.cta}</button>
+              <button onclick="showToast('Saved to Vault!')" class="tactile-btn subtle-surface py-2 px-3 rounded-xl text-xs font-semibold">Save to Vault</button>
+            </div>
+          </div>
+        `;
+      } else if (state.tab === 'radar') {
+        const activeCount = RADAR_ITEMS.filter(i => !i.done).length;
+        body.innerHTML = `
+          <div class="flex items-end justify-between">
+            <div>
+              <h2 class="display-serif text-2xl leading-tight">Expiry &amp; Return Radar</h2>
+              <p class="text-xs" style="color:var(--text-muted)">Never miss a trial cancel or return window.</p>
+            </div>
+            <button onclick="showToast('Quick Add Trial / Receipt')" class="tactile-btn px-3 py-1.5 rounded-full text-xs font-semibold"
+                    style="background:var(--accent); color:var(--accent-ink)">+ Add</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 tabular">
+            <div class="card-surface p-3">
+              <div class="text-[11px]" style="color:var(--text-muted)">Needs Action</div>
+              <div class="text-xl font-bold mt-0.5" style="color:var(--danger-fg)">2 Urgent</div>
+            </div>
+            <div class="card-surface p-3">
+              <div class="text-[11px]" style="color:var(--text-muted)">Monthly Subscriptions</div>
+              <div class="text-xl font-bold mt-0.5">₹1,854/mo</div>
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            ${RADAR_ITEMS.map(item => `
+              <div class="card-surface p-3.5 flex items-center justify-between gap-3 ${item.done ? 'opacity-50' : ''}">
+                <div class="space-y-1 min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold tabular"
+                          style="${item.urgent
+                            ? 'background:var(--danger-bg); color:var(--danger-fg); border:1px solid var(--danger-border)'
+                            : 'background:var(--safe-bg); color:var(--safe-fg); border:1px solid var(--safe-border)'}">
+                      ${item.due}
+                    </span>
+                    <span class="text-[11px]" style="color:var(--text-muted)">${item.type}</span>
+                  </div>
+                  <div class="font-semibold text-sm truncate">${item.title}</div>
+                  <div class="text-[11px] tabular" style="color:var(--text-muted)">${item.merchant} • ${item.amount}</div>
+                </div>
+                <div class="flex flex-col gap-1.5 shrink-0">
+                  <button onclick="showToast('Added .ics alert to phone calendar')" class="tactile-btn subtle-surface px-2.5 py-1 rounded-lg text-[11px] font-semibold">Calendar</button>
+                  <button onclick="toggleRadar(${item.id})" class="tactile-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold"
+                          style="background:var(--accent-soft); color:var(--accent)">
+                    ${item.done ? 'Undo' : 'Done'}
+                  </button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } else {
+        const filtered = VAULT_DOCS.filter(d => {
+          const matchCat = state.vaultFilter === 'All' || d.cat === state.vaultFilter;
+          const q = state.vaultQuery.trim().toLowerCase();
+          const matchQ = !q || d.title.toLowerCase().includes(q) || d.snippet.toLowerCase().includes(q) || d.cat.toLowerCase().includes(q);
+          return matchCat && matchQ;
+        });
+
+        body.innerHTML = `
+          <div>
+            <h2 class="display-serif text-2xl leading-tight">Personal Memory Vault</h2>
+            <p class="text-xs" style="color:var(--text-muted)">Encrypted locally • Instant search across bills &amp; IDs.</p>
+          </div>
+
+          <input id="vault-search-input" type="text" value="${state.vaultQuery}"
+                 oninput="state.vaultQuery=this.value; renderVaultResults()"
+                 placeholder="Search 'train', 'electricity', 'lease'..."
+                 class="w-full px-3.5 py-2.5 rounded-xl text-sm outline-none"
+                 style="background:var(--bg-card); color:var(--text-main); border: var(--border-w) solid var(--border-line)" />
+
+          <div class="flex gap-1.5 overflow-x-auto pb-1">
+            ${['All', 'Bills', 'Tickets', 'Contracts', 'Screenshots'].map(cat => `
+              <button onclick="state.vaultFilter='${cat}'; renderScreen()"
+                      class="tactile-btn px-3 py-1 rounded-full text-[11px] font-semibold shrink-0"
+                      style="${state.vaultFilter === cat
+                        ? 'background:var(--accent); color:var(--accent-ink)'
+                        : 'background:var(--bg-subtle); color:var(--text-main); border:var(--border-w) solid var(--border-line)'}">
+                ${cat}
+              </button>
+            `).join('')}
+          </div>
+
+          <div id="vault-results" class="space-y-2.5"></div>
+        `;
+        renderVaultResults();
+      }
+    }
+
+    function renderVaultResults() {
+      const container = document.getElementById('vault-results');
+      if (!container) return;
+      const filtered = VAULT_DOCS.filter(d => {
+        const matchCat = state.vaultFilter === 'All' || d.cat === state.vaultFilter;
+        const q = state.vaultQuery.trim().toLowerCase();
+        const matchQ = !q || d.title.toLowerCase().includes(q) || d.snippet.toLowerCase().includes(q) || d.cat.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+      container.innerHTML = filtered.length ? filtered.map(d => `
+        <div class="card-surface p-3.5 space-y-1.5">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="font-semibold text-sm">${d.title}</div>
+              <div class="text-[11px]" style="color:var(--text-muted)">${d.meta}</div>
+            </div>
+            <span class="mono text-xs font-semibold px-2 py-0.5 rounded" style="background:var(--bg-subtle)">${d.amount}</span>
+          </div>
+          <p class="text-xs leading-relaxed" style="color:var(--text-muted)">${d.snippet}</p>
+        </div>
+      `).join('') : `<div class="card-surface p-4 text-xs text-center" style="color:var(--text-muted)">No matching saved items found.</div>`;
+    }
+
+    function toggleRadar(id) {
+      const item = RADAR_ITEMS.find(i => i.id === id);
+      if (item) item.done = !item.done;
+      renderScreen();
+    }
+
+    function renderSheetThemes() {
+      const list = document.getElementById('sheet-theme-list');
+      if (!list) return;
+      list.innerHTML = Object.entries(THEMES).map(([id, info]) => `
+        <button onclick="setTheme('${id}')" class="w-full p-2.5 rounded-xl flex items-center justify-between text-left"
+                style="${state.theme === id
+                  ? 'background:var(--accent-soft); border: var(--border-w) solid var(--accent)'
+                  : 'background:var(--bg-subtle); border: var(--border-w) solid var(--border-line)'}">
+          <span class="text-xs font-semibold">${info.name}</span>
+          <span class="text-[11px] font-semibold">${state.theme === id ? 'Active' : 'Apply'}</span>
+        </button>
+      `).join('');
+    }
+
+    function openSheet() {
+      renderSheetThemes();
+      document.getElementById('theme-sheet').classList.remove('hidden');
+    }
+    function closeSheet() {
+      document.getElementById('theme-sheet').classList.add('hidden');
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('phone-toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2000);
+    }
+
+    document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+      btn.addEventListener('click', () => setTheme(btn.getAttribute('data-theme-btn')));
+    });
+
+    // Init
+    setTheme('ledger-ivory');
+    switchTab('check');
+  </script>
+</body>
+</html>
