@@ -298,7 +298,7 @@ export function VaultTab({
           {checkHistory.map((h) => (
             <div
               key={h.id}
-              onClick={() => onSendToCheck(h.snippet)}
+              onClick={() => onSendToCheck(h.fullText || h.snippet)}
               className="card-atelier p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer tactile"
             >
               <div className="space-y-1 min-w-0">

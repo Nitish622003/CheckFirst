@@ -9,6 +9,7 @@ import {
   FolderPlus,
   History,
   Link2,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -128,7 +129,8 @@ export function CheckTab({
         score: res.score,
         headline: res.headline,
         summary: res.summary,
-        snippet: text.trim().slice(0, 120),
+        snippet: text.trim().replace(/\s+/g, ' ').slice(0, 120),
+        fullText: text.trim().slice(0, 20_000),
         analyzedAtUtc: res.analyzedAtUtc,
       });
       await onHistoryAdded();
@@ -443,43 +445,67 @@ export function CheckTab({
           {/* LEFT COMPANION: RECENT CHECKS QUICK SWITCHER */}
           {checkHistory.length > 0 && (
             <div className="card-atelier p-3.5 space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="mono-tabular text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
                   <History className="w-3 h-3" /> Recent Checks
                 </span>
-                <span className="mono-tabular text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  Click to reload
-                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onHistoryAdded();
+                    if (inputText.trim()) {
+                      await executeAnalysis(inputText, preferredMode, false);
+                    }
+                    onToast('Reloaded recent checks & refreshed analysis');
+                  }}
+                  className="tactile pill-atelier px-2 py-0.5 mono-tabular text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--accent)', border: 'var(--border-w) solid var(--border-line)' }}
+                >
+                  <RefreshCw className="w-2.5 h-2.5" /> Reload
+                </button>
               </div>
               <div className="space-y-1.5">
-                {checkHistory.slice(0, 3).map((h) => (
-                  <button
-                    key={h.id}
-                    onClick={() => {
-                      setInputText(h.snippet);
-                      void executeAnalysis(h.snippet, h.kind, false);
-                    }}
-                    className="tactile surface-subtle w-full p-2 text-left flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">{h.headline}</div>
-                      <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-                        {h.snippet}
-                      </div>
-                    </div>
-                    <span
-                      className="mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0"
+                {checkHistory.slice(0, 3).map((h) => {
+                  const full = h.fullText || h.snippet;
+                  const isActive = inputText.trim() === full.trim();
+                  return (
+                    <button
+                      type="button"
+                      key={h.id}
+                      onClick={() => {
+                        setPreviewOrig(null);
+                        setPreviewEnhanced(null);
+                        setInputText(full);
+                        setPreferredMode(h.kind);
+                        void executeAnalysis(full, h.kind, false);
+                        onToast(`Loaded "${h.headline}"`);
+                      }}
+                      className="tactile surface-subtle w-full p-2 text-left flex items-center justify-between gap-2 cursor-pointer"
                       style={{
-                        backgroundColor:
-                          h.riskLevel === 'high' ? 'var(--danger-bg)' : h.riskLevel === 'warn' ? 'var(--warn-bg)' : 'var(--safe-bg)',
-                        color:
-                          h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
+                        borderColor: isActive ? 'var(--accent)' : 'var(--border-line)',
+                        backgroundColor: isActive ? 'var(--accent-soft)' : 'var(--bg-subtle)',
                       }}
                     >
-                      {h.score}%
-                    </span>
-                  </button>
-                ))}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">{h.headline}</div>
+                        <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                          {h.snippet}
+                        </div>
+                      </div>
+                      <span
+                        className="mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0"
+                        style={{
+                          backgroundColor:
+                            h.riskLevel === 'high' ? 'var(--danger-bg)' : h.riskLevel === 'warn' ? 'var(--warn-bg)' : 'var(--safe-bg)',
+                          color:
+                            h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
+                        }}
+                      >
+                        {h.score}%
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

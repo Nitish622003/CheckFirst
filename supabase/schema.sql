@@ -107,6 +107,7 @@ create table if not exists public.check_history (
   headline text not null,
   summary text not null,
   snippet text not null,
+  full_text text,
   analyzed_at_utc timestamptz not null,
   deleted_at_utc timestamptz,
   primary key (user_id, id)

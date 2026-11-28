@@ -92,6 +92,7 @@ export interface CheckHistoryRecord {
   headline: string;
   summary: string;
   snippet: string;
+  fullText?: string;
   analyzedAtUtc: string;
   deletedAtUtc?: string | null;
 }

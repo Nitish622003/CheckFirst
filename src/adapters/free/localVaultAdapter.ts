@@ -164,6 +164,8 @@ function buildSeedData(): StoredVaultState {
       headline: 'High Risk — 3 scam signals detected',
       summary: 'Lookalike domain hdfc-kyc-verify.xyz + artificial 2-hour panic trigger.',
       snippet: 'URGENT: Your HDFC Bank account will be blocked in 2 hrs...',
+      fullText:
+        'URGENT: Your HDFC Bank account will be blocked in 2 hrs. Update your PAN & KYC immediately at http://hdfc-kyc-verify.xyz/login?utm_source=sms&fbclid=9912 or share OTP.',
       analyzedAtUtc: daysAgo(1),
     },
     {
@@ -174,6 +176,16 @@ function buildSeedData(): StoredVaultState {
       headline: 'Caution — Optional service charge spotted',
       summary: 'Calculated ₹1,491 vs printed ₹1,633 including ₹142 optional service charge.',
       snippet: 'Spice Garden Bistro • GST 5% + Service Charge 10%',
+      fullText: [
+        'Spice Garden Bistro',
+        'Paneer Tikka Masala  420',
+        'Butter Naan x2  240',
+        'Butter Naan x2  240',
+        'Fresh Lime Soda  180',
+        'Service Charge 10%  108',
+        'CGST + SGST 5%  54',
+        'Grand Total  1490',
+      ].join('\n'),
       analyzedAtUtc: daysAgo(3),
     },
   ];
@@ -347,7 +359,12 @@ export class LocalVaultAdapter implements IVaultStore {
   }
 
   async saveCheckHistory(entry: CheckHistoryRecord): Promise<void> {
-    this.state.checkHistory = [entry, ...this.state.checkHistory.filter((h) => h.id !== entry.id)].slice(0, 80);
+    const keyOf = (h: CheckHistoryRecord) => `${h.kind}::${(h.fullText ?? h.snippet).trim()}`;
+    const entryKey = keyOf(entry);
+    this.state.checkHistory = [
+      entry,
+      ...this.state.checkHistory.filter((h) => h.id !== entry.id && keyOf(h) !== entryKey),
+    ].slice(0, 80);
     await this.persist();
   }
 
