@@ -60,6 +60,50 @@ export function analyzeScamMessage(
 
   for (const xray of urlXRay) {
     const host = xray.subdomain ? `${xray.subdomain}.${xray.rootDomain}` : xray.rootDomain;
+    if (xray.hasAuthoritySpoof) {
+      findings.push({
+        tag: 'URL @ SPOOFING',
+        source: 'rule',
+        severity: 'high',
+        title: `Deceptive "@" authority trick redirects to "${xray.rootDomain}"`,
+        detail: 'Attackers place a trusted brand before "@" so the real destination after "@" goes unnoticed.',
+        excerpt: xray.rawUrl,
+      });
+      ruleScore += 55;
+    }
+    if (xray.isUpiCollect) {
+      findings.push({
+        tag: 'UPI DEBIT TRAP',
+        source: 'rule',
+        severity: 'high',
+        title: `UPI pay request to "${xray.rootDomain}"`,
+        detail: 'Entering a UPI PIN on a pay/collect link sends money OUT of your bank—you never enter PIN to receive money.',
+        excerpt: xray.rawUrl,
+      });
+      ruleScore += 50;
+    }
+    if (xray.scheme === 'intent') {
+      findings.push({
+        tag: 'ANDROID INTENT LINK',
+        source: 'rule',
+        severity: 'high',
+        title: 'Uses raw Android intent:// deep-link URI',
+        detail: 'Untrusted intent:// URLs can invoke hidden system actions or app components directly.',
+        excerpt: xray.rawUrl,
+      });
+      ruleScore += 45;
+    }
+    if (xray.spoofedBrand) {
+      findings.push({
+        tag: 'TYPOSQUAT DOMAIN',
+        source: 'rule',
+        severity: 'high',
+        title: `Lookalike domain "${xray.rootDomain}" mimics ${xray.spoofedBrand}`,
+        detail: 'Single-character typosquatting or homoglyph swap detected offline.',
+        excerpt: host,
+      });
+      ruleScore += 50;
+    }
     if (xray.reasons.some((r) => r.includes('Bloom feed'))) {
       findings.push({
         tag: 'SIGNED THREAT FEED',

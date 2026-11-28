@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Cloud, Lock, LogOut, Mail, RefreshCw, ShieldCheck, User, X } from 'lucide-react';
+import { Cloud, KeyRound, Lock, LogOut, Mail, RefreshCw, Shield, ShieldCheck, User, X } from 'lucide-react';
 import type { SyncStatus, UserSession } from '../../core/domain/types';
 import type { IAuthProvider } from '../../core/ports/interfaces';
 
@@ -8,9 +8,13 @@ interface AuthModalProps {
   user: UserSession | null;
   syncStatus: SyncStatus;
   localItemCount: number;
+  pinEnabled: boolean;
+  hasSyncPassphrase: boolean;
   auth: IAuthProvider;
   onClose: () => void;
   onSyncNow: () => Promise<void>;
+  onSetPin: (pin: string | null) => Promise<void>;
+  onSetSyncPassphrase: (pass: string) => Promise<void>;
   onToast: (msg: string) => void;
 }
 
@@ -19,15 +23,21 @@ export function AuthModal({
   user,
   syncStatus,
   localItemCount,
+  pinEnabled,
+  hasSyncPassphrase,
   auth,
   onClose,
   onSyncNow,
+  onSetPin,
+  onSetSyncPassphrase,
   onToast,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [pinInput, setPinInput] = useState('');
+  const [syncPassInput, setSyncPassInput] = useState('');
   const [busy, setBusy] = useState(false);
 
   if (!open) return null;
@@ -268,6 +278,98 @@ export function AuthModal({
             </div>
           </div>
         )}
+
+        <div className="pt-4 border-t space-y-3" style={{ borderColor: 'var(--border-line)' }}>
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span className="flex items-center gap-1.5">
+              <Shield className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              App Privacy PIN &amp; Zero-Knowledge Sync
+            </span>
+            <span className="mono-tabular text-[10px] uppercase" style={{ color: pinEnabled ? 'var(--safe-fg)' : 'var(--text-muted)' }}>
+              {pinEnabled ? 'PIN Active' : 'No PIN'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <KeyRound className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+              <input
+                type="password"
+                inputMode="numeric"
+                minLength={4}
+                maxLength={12}
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder={pinEnabled ? 'New 4+ digit PIN' : 'Set 4+ digit App PIN'}
+                className="w-full pl-9 pr-3 py-2 surface-subtle text-xs outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={busy || pinInput.trim().length < 4}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await onSetPin(pinInput.trim());
+                  setPinInput('');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="tactile control-atelier px-3 py-2 text-xs font-semibold disabled:opacity-50"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+            >
+              {pinEnabled ? 'Update PIN' : 'Enable PIN'}
+            </button>
+            {pinEnabled && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onSetPin(null)}
+                className="tactile surface-subtle px-2.5 py-2 text-xs font-semibold"
+              >
+                Off
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+              <input
+                type="password"
+                value={syncPassInput}
+                onChange={(e) => setSyncPassInput(e.target.value)}
+                placeholder={hasSyncPassphrase ? 'E2EE Sync Key Active (enter to change)' : 'Optional Cloud E2EE Passphrase'}
+                className="w-full pl-9 pr-3 py-2 surface-subtle text-xs outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await onSetSyncPassphrase(syncPassInput.trim());
+                  setSyncPassInput('');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="tactile control-atelier px-3 py-2 text-xs font-semibold shrink-0"
+              style={{
+                backgroundColor: hasSyncPassphrase ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                color: hasSyncPassphrase ? 'var(--safe-fg)' : 'var(--text-main)',
+                border: 'var(--border-w) solid var(--border-line)',
+              }}
+            >
+              {syncPassInput.trim() ? 'Apply & Sync' : hasSyncPassphrase ? 'Clear Key' : 'Set Key'}
+            </button>
+          </div>
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            Sync passphrase stays in volatile RAM only so Supabase stores AES-256-GCM ciphertext instead of readable bills.
+          </p>
+        </div>
       </div>
     </div>
   );

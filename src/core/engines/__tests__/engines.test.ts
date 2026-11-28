@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { syncLocalThreatFeed } from '../../../adapters/cloud/edgeThreatClient';
 import { GmailAutoSyncAdapter, decodeBase64UrlUtf8, parseGmailApiPayloadToText } from '../../../adapters/cloud/gmailAutoSyncAdapter';
 import type { CheckHistoryRecord, DeadlineRecord, DocumentRecord, NeuralStatus } from '../../domain/types';
 import type { INotifier, IVaultStore } from '../../ports/interfaces';
+import {
+  decryptTextEnvelope,
+  deriveDeterministicSyncKey,
+  encryptTextEnvelope,
+  hashSecretPbkdf2,
+  isEncryptedEnvelope,
+  verifySecretPbkdf2,
+} from '../../utils/vaultBackupCrypto';
 import { isPrivateOrBlockedHost } from '../../../../workers/edge-api/src/index';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../apkInspector';
 import { buildAutoDeadlines, buildAutoVaultDocument, hasMatchingDocument, shouldAutoFileAnalysis } from '../autoFilingEngine';
 import { analyzeBillMath } from '../billMathEngine';
-import { buildBloomFilterBytes, checkDomainInBloom, isKnownThreatDomain } from '../bloomThreatEngine';
+import { buildBloomFilterBytes, checkDomainInBloom, isKnownThreatDomain, loadVerifiedBloomFeed } from '../bloomThreatEngine';
 import { analyzeFinePrint } from '../finePrintEngine';
 import { classifyTextWithMl } from '../mlClassifier';
 import { buildIcsContent, extractDeadlineHints } from '../radarEngine';
@@ -261,5 +270,98 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     });
     expect(second.importedDocs).toBe(0);
     expect(second.skippedDuplicates).toBe(3);
+  });
+
+  it('blocks advanced SSRF host bypasses (IPv6-mapped, CGNAT, hex/int IPv4, nip.io) while permitting public domains', () => {
+    expect(isPrivateOrBlockedHost('::ffff:127.0.0.1')).toBe(true);
+    expect(isPrivateOrBlockedHost('::ffff:7f00:1')).toBe(true);
+    expect(isPrivateOrBlockedHost('100.64.0.1')).toBe(true);
+    expect(isPrivateOrBlockedHost('2130706433')).toBe(true);
+    expect(isPrivateOrBlockedHost('0x7f000001')).toBe(true);
+    expect(isPrivateOrBlockedHost('127.0.0.1.nip.io')).toBe(true);
+    expect(isPrivateOrBlockedHost('metadata.google.internal')).toBe(true);
+    expect(isPrivateOrBlockedHost('hdfcbank.com')).toBe(false);
+    expect(isPrivateOrBlockedHost('amazon.in')).toBe(false);
+  });
+
+  it('detects @ authority spoofing, homoglyph/Damerau typosquats, and upi:// or intent:// traps', () => {
+    const authSpoof = inspectUrlsXRay('Verify card at https://hdfcbank.com@evil-login.net/kyc?utm_source=wa');
+    expect(authSpoof[0]?.hasAuthoritySpoof).toBe(true);
+    expect(authSpoof[0]?.cleanUrl).not.toContain('hdfcbank.com@');
+    expect(authSpoof[0]?.risk).toBe('high');
+
+    const typosquat = inspectUrlsXRay('Claim prize on https://arnazon.in/win and https://hdfcbnak.com/login');
+    expect(typosquat.some((u) => u.spoofedBrand === 'Amazon')).toBe(true);
+    expect(typosquat.some((u) => u.spoofedBrand === 'HDFC Bank')).toBe(true);
+
+    const upiTrap = analyzeScamMessage('Approve collect request upi://pay?pa=refund@okaxis&am=4999&mode=collect to claim cashback');
+    expect(upiTrap.riskLevel).toBe('high');
+    expect(upiTrap.findings.some((f) => f.tag === 'UPI DEBIT TRAP')).toBe(true);
+  });
+
+  it('flags embedded APK droppers, ZIP-bomb headers, and unverified clone signers', async () => {
+    // Build synthetic local ZIP file header for "assets/stage2.dex" with extreme comp/uncomp ratio
+    const entryName = new TextEncoder().encode('assets/stage2.dex');
+    const header = new Uint8Array(30 + entryName.length + 10);
+    const dv = new DataView(header.buffer);
+    dv.setUint32(0, 0x04034b50, true);
+    dv.setUint16(8, 8, true); // deflate
+    dv.setUint32(18, 10, true); // compSize
+    dv.setUint32(22, 50_000, true); // uncompSize -> ratio 5000x
+    dv.setUint16(26, entryName.length, true);
+    header.set(entryName, 30);
+
+    const parsed = await extractPermissionsFromApkBuffer(header.buffer);
+    expect(parsed.isValidApkZip).toBe(true);
+    expect(parsed.hasEmbeddedApk).toBe(true);
+    expect(parsed.zipBombFlag).toBe(true);
+
+    const rep = buildApkRiskReport('whatsapp_patch.apk', [], '2026.11.2', {
+      packageName: 'com.whatsapp',
+      signerSha256: 'deadbeef001122334455',
+      hasEmbeddedApk: parsed.hasEmbeddedApk,
+      zipBombFlag: parsed.zipBombFlag,
+    });
+    expect(rep.riskLevel).toBe('high');
+    expect(rep.findings.some((f) => f.tag === 'HIDDEN DROPPER PAYLOAD')).toBe(true);
+    expect(rep.findings.some((f) => f.tag === 'MALFORMED ZIP / BOMB')).toBe(true);
+    expect(rep.findings.some((f) => f.tag === 'CLONE / UNVERIFIED SIGNER')).toBe(true);
+  });
+
+  it('fails closed on missing threat-feed Ed25519 key or out-of-bounds Bloom parameters', async () => {
+    const res = await syncLocalThreatFeed('');
+    expect(res.loaded).toBe(false);
+    expect(res.verified).toBe(false);
+
+    expect(() =>
+      loadVerifiedBloomFeed({
+        schemaVersion: 1,
+        generatedAtUtc: new Date().toISOString(),
+        sourceCount: 1,
+        domainCount: 1,
+        bitCount: 99_999_999,
+        hashCount: 5,
+        bloomBase64: 'AAAA',
+        algorithm: 'Ed25519',
+        signatureB64: 'AAAA',
+      })
+    ).toThrow('Rejected malformed Bloom threat feed bounds.');
+  });
+
+  it('seals E2EE envelopes with AES-256-GCM and hashes secrets with salted 210k PBKDF2-SHA256', async () => {
+    const h1 = await hashSecretPbkdf2('948271');
+    const h2 = await hashSecretPbkdf2('948271');
+    expect(h1.startsWith('pbkdf2_v2:')).toBe(true);
+    expect(h1).not.toBe(h2); // Unique random salts
+    expect(await verifySecretPbkdf2('948271', h1)).toBe(true);
+    expect(await verifySecretPbkdf2('000000', h1)).toBe(false);
+
+    const key = await deriveDeterministicSyncKey('strong-vault-passphrase', 'user-123');
+    const wrongKey = await deriveDeterministicSyncKey('wrong-passphrase', 'user-123');
+    const sealed = await encryptTextEnvelope('HDFC Rent Receipt ₹22,000', key);
+    expect(isEncryptedEnvelope(sealed)).toBe(true);
+    expect(sealed).not.toContain('HDFC');
+    expect(await decryptTextEnvelope(sealed, key)).toBe('HDFC Rent Receipt ₹22,000');
+    await expect(decryptTextEnvelope(sealed, wrongKey)).rejects.toThrow();
   });
 });

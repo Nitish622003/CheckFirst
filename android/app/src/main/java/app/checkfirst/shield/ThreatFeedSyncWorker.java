@@ -2,6 +2,7 @@ package app.checkfirst.shield;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import androidx.annotation.NonNull;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
@@ -15,17 +16,17 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Periodic 24-hour background sync for CheckFirst's offline threat list & DNS Shield.
+ * Periodic 24-hour background sync for CheckFirst's cryptographically signed threat list & DNS Shield.
+ * Rejects tampered or unsigned feeds cleanly using Ed25519 signature verification.
  */
 public class ThreatFeedSyncWorker extends Worker {
     public static final String UNIQUE_WORK_NAME = "checkfirst_daily_threat_feed_sync";
+    private static final int MAX_FEED_CHARS = 512_000;
 
     public ThreatFeedSyncWorker(@NonNull Context context, @NonNull WorkerParameters workerParams) {
         super(context, workerParams);
@@ -56,36 +57,48 @@ public class ThreatFeedSyncWorker extends Worker {
         if (feedUrl == null || !feedUrl.startsWith("https://")) {
             return Result.success();
         }
+        try {
+            Uri u = Uri.parse(feedUrl);
+            String host = u.getHost() != null ? u.getHost().toLowerCase(Locale.ROOT) : "";
+            if (host.isEmpty() || host.equals("localhost") || host.startsWith("127.") || host.startsWith("10.")) {
+                return Result.success();
+            }
+        } catch (Exception e) {
+            return Result.success();
+        }
+
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(feedUrl).openConnection();
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(8000);
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("GET");
             if (conn.getResponseCode() != 200) {
                 return Result.retry();
             }
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null && sb.length() < 512_000) {
-                    sb.append(line);
+                char[] chunk = new char[4096];
+                int n;
+                while ((n = br.read(chunk)) != -1 && sb.length() < MAX_FEED_CHARS) {
+                    int take = Math.min(n, MAX_FEED_CHARS - sb.length());
+                    sb.append(chunk, 0, take);
                 }
             }
             JSONObject json = new JSONObject(sb.toString());
-            JSONArray domainsArr = json.optJSONArray("domains");
-            if (domainsArr != null && domainsArr.length() > 0) {
-                List<String> list = new ArrayList<>();
-                for (int i = 0; i < domainsArr.length(); i++) {
-                    list.add(domainsArr.optString(i, ""));
-                }
-                NativeUrlFastGuard.saveBlockedDomains(ctx, list);
-                if (LocalDnsShieldVpnService.IS_RUNNING.get()) {
-                    Intent reload = new Intent(ctx, LocalDnsShieldVpnService.class);
-                    reload.setAction(LocalDnsShieldVpnService.ACTION_START);
-                    reload.putExtra(LocalDnsShieldVpnService.EXTRA_DOMAINS, list.toArray(new String[0]));
-                    ctx.startService(reload);
-                }
+            boolean verified = NativeUrlFastGuard.verifyAndStoreSignedFeed(ctx, json);
+            if (!verified) {
+                // Fail closed: keep existing verified Bloom filter + domain seed untouched
+                return Result.success();
+            }
+
+            if (LocalDnsShieldVpnService.IS_RUNNING.get()) {
+                Intent reload = new Intent(ctx, LocalDnsShieldVpnService.class);
+                reload.setAction(LocalDnsShieldVpnService.ACTION_START);
+                reload.putExtra(LocalDnsShieldVpnService.EXTRA_DOMAINS,
+                    NativeUrlFastGuard.getBlockedDomains(ctx).toArray(new String[0]));
+                ctx.startService(reload);
             }
             return Result.success();
         } catch (Exception e) {

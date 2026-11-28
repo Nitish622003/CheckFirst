@@ -91,14 +91,29 @@ function decodeStringsFromBinaryManifest(bytes: Uint8Array): string {
   return `${utf8}\n${utf16}`.replace(/\0+/g, '');
 }
 
-async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof DecompressionStream === 'undefined') return null;
+const MAX_MANIFEST_COMPRESSED_BYTES = 8 * 1024 * 1024;
+const MAX_MANIFEST_UNCOMPRESSED_BYTES = 8 * 1024 * 1024;
+const MAX_ZIP_ENTRIES = 1500;
+
+const OFFICIAL_ANDROID_PACKAGES: Array<{ pkgPrefix: string; label: string; trustedSigners: string[] }> = [
+  { pkgPrefix: 'com.whatsapp', label: 'WhatsApp', trustedSigners: ['38a0f7d505fe18fe64fbf8e72b7f7c'] },
+  { pkgPrefix: 'com.sbi', label: 'State Bank of India', trustedSigners: [] },
+  { pkgPrefix: 'com.snapwork.hdfc', label: 'HDFC Bank', trustedSigners: [] },
+  { pkgPrefix: 'com.csam.icici', label: 'ICICI iMobile', trustedSigners: [] },
+  { pkgPrefix: 'in.gov.uidai', label: 'mAadhaar / UIDAI', trustedSigners: [] },
+  { pkgPrefix: 'com.phonepe', label: 'PhonePe', trustedSigners: [] },
+  { pkgPrefix: 'net.one97.paytm', label: 'Paytm', trustedSigners: [] },
+];
+
+async function inflateRawBounded(compressed: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof DecompressionStream === 'undefined' || compressed.length > MAX_MANIFEST_COMPRESSED_BYTES) return null;
   try {
     const ds = new DecompressionStream('deflate-raw');
     const writer = ds.writable.getWriter();
     await writer.write(compressed as unknown as BufferSource);
     await writer.close();
     const buf = await new Response(ds.readable).arrayBuffer();
+    if (buf.byteLength > MAX_MANIFEST_UNCOMPRESSED_BYTES) return null;
     return new Uint8Array(buf);
   } catch {
     return null;
@@ -106,54 +121,69 @@ async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array | null> {
 }
 
 /**
- * Pure TypeScript ZIP local-header scanner to locate and decompress `AndroidManifest.xml`
- * from an `.apk` binary without needing any server or external package.
+ * Pure TypeScript ZIP local-header scanner with anti-ZIP-bomb entry caps and nested-APK dropper checks.
  */
 export async function extractPermissionsFromApkBuffer(buffer: ArrayBuffer): Promise<{
   isValidApkZip: boolean;
   foundManifest: boolean;
   permissions: string[];
+  hasEmbeddedApk: boolean;
+  zipBombFlag: boolean;
 }> {
   const bytes = new Uint8Array(buffer);
   const view = new DataView(buffer);
   let offset = 0;
+  let entries = 0;
   let foundManifest = false;
   let isValidApkZip = false;
+  let hasEmbeddedApk = false;
+  let zipBombFlag = false;
   let manifestRaw: Uint8Array | null = null;
 
-  // Walk ZIP local file headers (signature 0x04034b50)
-  while (offset + 30 < bytes.length) {
+  // Walk ZIP local file headers (signature 0x04034b50) with strict ZIP bomb caps
+  while (offset + 30 < bytes.length && entries < MAX_ZIP_ENTRIES) {
     const sig = view.getUint32(offset, true);
     if (sig !== 0x04034b50) break;
     isValidApkZip = true;
+    entries++;
 
     const method = view.getUint16(offset + 8, true);
     const compSize = view.getUint32(offset + 18, true);
+    const uncompSize = view.getUint32(offset + 22, true);
     const nameLen = view.getUint16(offset + 26, true);
     const extraLen = view.getUint16(offset + 28, true);
     const nameStart = offset + 30;
     const dataStart = nameStart + nameLen + extraLen;
-    if (dataStart > bytes.length) break;
+    if (nameLen > 1024 || dataStart > bytes.length) break;
 
     const fileName = new TextDecoder('utf-8').decode(bytes.subarray(nameStart, nameStart + nameLen));
-    const dataEnd = Math.min(bytes.length, dataStart + compSize);
+    if (uncompSize > 64 * 1024 * 1024 || (compSize > 0 && uncompSize / compSize > 120)) {
+      zipBombFlag = true;
+    }
 
-    if (fileName === 'AndroidManifest.xml' && compSize > 0) {
+    const lowName = fileName.toLowerCase();
+    if (
+      lowName !== 'androidmanifest.xml' &&
+      (lowName.endsWith('.apk') || (lowName.startsWith('assets/') && /\.(dex|bin|jar)$/i.test(lowName)))
+    ) {
+      hasEmbeddedApk = true;
+    }
+
+    const dataEnd = Math.min(bytes.length, dataStart + compSize);
+    if (fileName === 'AndroidManifest.xml' && compSize > 0 && compSize <= MAX_MANIFEST_COMPRESSED_BYTES) {
       foundManifest = true;
       const slice = bytes.subarray(dataStart, dataEnd);
       if (method === 0) {
         manifestRaw = slice;
       } else if (method === 8) {
-        manifestRaw = await inflateRaw(slice);
+        manifestRaw = await inflateRawBounded(slice);
       }
-      break;
     }
 
     if (compSize === 0) break;
     offset = dataEnd;
   }
 
-  // Fallback raw scan if ZIP data descriptors omitted compressed size (compSize === 0)
   const haystacks: string[] = [];
   if (manifestRaw) {
     haystacks.push(decodeStringsFromBinaryManifest(manifestRaw));
@@ -164,13 +194,21 @@ export async function extractPermissionsFromApkBuffer(buffer: ArrayBuffer): Prom
   const combined = haystacks.join('\n');
   const permissions = DANGEROUS_PERMS.filter((p) => combined.includes(p.perm)).map((p) => p.perm);
 
-  return { isValidApkZip, foundManifest, permissions };
+  return { isValidApkZip, foundManifest, permissions, hasEmbeddedApk, zipBombFlag };
+}
+
+export interface ApkExtraSignals {
+  packageName?: string;
+  signerSha256?: string;
+  hasEmbeddedApk?: boolean;
+  zipBombFlag?: boolean;
 }
 
 export function buildApkRiskReport(
   fileName: string,
   permissions: string[],
-  rulepackVersion = '2026.11.2'
+  rulepackVersion = '2026.11.2',
+  extra?: ApkExtraSignals
 ): AnalysisReport {
   const findings: FindingItem[] = [];
   let score = 15; // Sideloading an APK from WhatsApp/chat is inherently elevated risk
@@ -182,6 +220,49 @@ export function buildApkRiskReport(
     title: `Android installer package inspected (${fileName})`,
     detail: 'Scammers routinely disguise banking malware as "KYC Update", "Wedding Invite", or "Traffic Challan" APKs on WhatsApp.',
   });
+
+  if (extra?.hasEmbeddedApk) {
+    score += 48;
+    findings.push({
+      tag: 'HIDDEN DROPPER PAYLOAD',
+      source: 'rule',
+      severity: 'high',
+      title: 'Embedded secondary .apk/.dex binary hidden inside assets/',
+      detail: 'Dropper malware hides secondary trojan APKs inside asset folders to bypass basic manifest scanners.',
+    });
+  }
+
+  if (extra?.zipBombFlag) {
+    score += 40;
+    findings.push({
+      tag: 'MALFORMED ZIP / BOMB',
+      source: 'rule',
+      severity: 'high',
+      title: 'Suspicious extreme compression ratio or oversized archive header',
+      detail: 'Crafted ZIP headers are used to crash scanners or hide malicious payloads.',
+    });
+  }
+
+  if (extra?.packageName) {
+    const impersonated = OFFICIAL_ANDROID_PACKAGES.find((o) => extra.packageName!.toLowerCase().startsWith(o.pkgPrefix));
+    if (impersonated) {
+      const sigLower = (extra.signerSha256 ?? '').toLowerCase();
+      const trustedMatch = impersonated.trustedSigners.some((prefix) => sigLower.startsWith(prefix));
+      if (!trustedMatch) {
+        score += 50;
+        findings.push({
+          tag: 'CLONE / UNVERIFIED SIGNER',
+          source: 'rule',
+          severity: 'high',
+          title: `Package ID mimics ${impersonated.label} (${extra.packageName}) without verified Play signature`,
+          detail: extra.signerSha256
+            ? `Signer SHA-256 ${extra.signerSha256.slice(0, 16)}... does not match official Play Store signing keys.`
+            : 'Sideloaded banking/messaging packages outside Google Play are frequently trojan clones.',
+          excerpt: extra.packageName,
+        });
+      }
+    }
+  }
 
   for (const rule of DANGEROUS_PERMS) {
     if (permissions.includes(rule.perm)) {

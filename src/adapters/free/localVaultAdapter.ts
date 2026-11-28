@@ -2,6 +2,12 @@ import type { CheckHistoryRecord, DeadlineRecord, DocumentRecord } from '../../c
 import { searchVaultDocuments } from '../../core/engines/vaultSearchEngine';
 import type { IVaultStore, VaultSearchFilter, VaultSnapshot } from '../../core/ports/interfaces';
 import { newId, nowUtc } from '../../core/utils/ids';
+import {
+  decryptTextEnvelope,
+  encryptTextEnvelope,
+  getOrCreateLocalDeviceAesKey,
+  isEncryptedEnvelope,
+} from '../../core/utils/vaultBackupCrypto';
 
 const DB_NAME = 'checkfirst_vault_db';
 const DB_VERSION = 2;
@@ -16,6 +22,13 @@ interface StoredVaultState {
   checkHistory: CheckHistoryRecord[];
   preferences: Record<string, string>;
 }
+
+interface EncryptedVaultRecord {
+  schemaVersion: 2;
+  encryptedEnvelope: string;
+}
+
+type PersistedVaultEntry = StoredVaultState | EncryptedVaultRecord;
 
 function buildSeedData(): StoredVaultState {
   const now = new Date();
@@ -214,17 +227,17 @@ function openIdb(): Promise<IDBDatabase | null> {
   });
 }
 
-async function idbGet(db: IDBDatabase): Promise<StoredVaultState | null> {
+async function idbGet(db: IDBDatabase): Promise<PersistedVaultEntry | null> {
   return new Promise((resolve) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
     const store = tx.objectStore(STORE_NAME);
     const req = store.get(SNAPSHOT_KEY);
-    req.onsuccess = () => resolve((req.result as StoredVaultState) ?? null);
+    req.onsuccess = () => resolve((req.result as PersistedVaultEntry) ?? null);
     req.onerror = () => resolve(null);
   });
 }
 
-async function idbSet(db: IDBDatabase, val: StoredVaultState): Promise<void> {
+async function idbSet(db: IDBDatabase, val: PersistedVaultEntry): Promise<void> {
   return new Promise((resolve) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
@@ -236,6 +249,7 @@ async function idbSet(db: IDBDatabase, val: StoredVaultState): Promise<void> {
 
 export class LocalVaultAdapter implements IVaultStore {
   private db: IDBDatabase | null = null;
+  private deviceKey: CryptoKey | null = null;
   private state: StoredVaultState = {
     schemaVersion: 2,
     documents: [],
@@ -246,44 +260,63 @@ export class LocalVaultAdapter implements IVaultStore {
 
   async init(): Promise<void> {
     this.db = await openIdb();
-    if (this.db) {
-      const existing = await idbGet(this.db);
-      if (existing && existing.schemaVersion === 2) {
-        this.state = existing;
-        return;
-      }
-    }
+    this.deviceKey = await getOrCreateLocalDeviceAesKey();
     try {
-      const raw = localStorage.getItem(LEGACY_LS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as StoredVaultState;
+      // Purge any legacy plaintext mirror from localStorage on startup
+      const legacyRaw = localStorage.getItem(LEGACY_LS_KEY);
+      if (this.db) {
+        const existing = await idbGet(this.db);
+        if (existing && 'encryptedEnvelope' in existing && isEncryptedEnvelope(existing.encryptedEnvelope)) {
+          if (this.deviceKey) {
+            try {
+              const plainJson = await decryptTextEnvelope(existing.encryptedEnvelope, this.deviceKey);
+              const decoded = JSON.parse(plainJson) as StoredVaultState;
+              if (decoded && decoded.schemaVersion === 2) {
+                this.state = decoded;
+                localStorage.removeItem(LEGACY_LS_KEY);
+                return;
+              }
+            } catch {
+              // Fall through if device keyring was reset
+            }
+          }
+        } else if (existing && 'documents' in existing && existing.schemaVersion === 2) {
+          this.state = existing;
+          await this.persist();
+          localStorage.removeItem(LEGACY_LS_KEY);
+          return;
+        }
+      }
+      if (legacyRaw) {
+        const parsed = JSON.parse(legacyRaw) as StoredVaultState;
         if (parsed && parsed.schemaVersion === 2) {
           this.state = parsed;
           await this.persist();
+          localStorage.removeItem(LEGACY_LS_KEY);
           return;
         }
       }
     } catch {
-      // Seed fresh
+      // Seed fresh if storage unreadable
     }
     this.state = buildSeedData();
     await this.persist();
   }
 
   private async persist(): Promise<void> {
-    if (this.db) {
-      await idbSet(this.db, this.state);
-    }
     try {
-      // Mirror lightweight metadata without large base64 previews as fallback
-      const slim = {
-        ...this.state,
-        documents: this.state.documents.map((d) => ({ ...d, imagePreviewDataUrl: undefined })),
-      };
-      localStorage.setItem(LEGACY_LS_KEY, JSON.stringify(slim));
+      localStorage.removeItem(LEGACY_LS_KEY);
     } catch {
-      // Ignore quota if IndexedDB holds full data
+      // Ignore storage access restrictions
     }
+    if (!this.db) return;
+
+    if (this.deviceKey) {
+      const envelope = await encryptTextEnvelope(JSON.stringify(this.state), this.deviceKey);
+      await idbSet(this.db, { schemaVersion: 2, encryptedEnvelope: envelope });
+      return;
+    }
+    await idbSet(this.db, this.state);
   }
 
   async listDocuments(filter?: VaultSearchFilter) {

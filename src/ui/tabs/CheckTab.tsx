@@ -245,7 +245,10 @@ export function CheckTab({
     try {
       const buf = await file.arrayBuffer();
       const parsed = await extractPermissionsFromApkBuffer(buf);
-      const apkReport = buildApkRiskReport(file.name, parsed.permissions, services.analyzer.rulepackVersion);
+      const apkReport = buildApkRiskReport(file.name, parsed.permissions, services.analyzer.rulepackVersion, {
+        hasEmbeddedApk: parsed.hasEmbeddedApk,
+        zipBombFlag: parsed.zipBombFlag,
+      });
       setPreviewOrig(null);
       setPreviewEnhanced(null);
       setInputText(`APK File: ${file.name}\nDetected Permissions: ${parsed.permissions.join(', ') || 'None flagged'}`);

@@ -6,6 +6,10 @@ export interface PendingShieldPayload {
   text?: string;
   fileName?: string;
   permissions?: string[];
+  packageName?: string;
+  signerSha256?: string;
+  hasEmbeddedApk?: boolean;
+  zipBombFlag?: boolean;
 }
 
 export interface AutoCapturedNativeItem {
@@ -27,6 +31,7 @@ export interface ShieldStatusNative {
   screenshotWatcherEnabled: boolean;
   mediaPermissionGranted: boolean;
   feedSyncEnabled: boolean;
+  flagSecureEnabled: boolean;
 }
 
 export interface NativeAutomationConfig {
@@ -34,6 +39,7 @@ export interface NativeAutomationConfig {
   notifScannerEnabled?: boolean;
   screenshotWatcherEnabled?: boolean;
   feedSyncEnabled?: boolean;
+  flagSecureEnabled?: boolean;
   feedUrl?: string;
   blockedDomains?: string[];
 }
@@ -46,6 +52,7 @@ interface CheckFirstShieldPlugin {
   setAutomationConfig(options: NativeAutomationConfig): Promise<ShieldStatusNative>;
   consumeAutoCapturedItems(): Promise<{ items: AutoCapturedNativeItem[] }>;
   triggerScreenshotSweepNow(): Promise<{ queued: boolean; granted?: boolean }>;
+  authenticateDeviceLock(options?: { reason?: string }): Promise<{ authenticated: boolean; reason?: string }>;
   openLinkHandlerSettings(): Promise<void>;
   openNotificationListenerSettings(): Promise<void>;
   addListener(
@@ -66,6 +73,7 @@ const DEFAULT_STATUS: ShieldStatusNative = {
   screenshotWatcherEnabled: false,
   mediaPermissionGranted: false,
   feedSyncEnabled: true,
+  flagSecureEnabled: true,
 };
 
 export function isNativeAndroidApp(): boolean {
@@ -165,6 +173,19 @@ export async function openAndroidLinkHandlerSettings(): Promise<void> {
 export async function openAndroidNotificationListenerSettings(): Promise<void> {
   if (!isNativeAndroidApp()) return;
   await NativeShield.openNotificationListenerSettings();
+}
+
+export async function authenticateDeviceLock(
+  reason = 'Unlock your CheckFirst private vault'
+): Promise<{ authenticated: boolean; reason?: string }> {
+  if (!isNativeAndroidApp()) {
+    return { authenticated: false, reason: 'Device screen lock unlock requires the Android APK build.' };
+  }
+  try {
+    return await NativeShield.authenticateDeviceLock({ reason });
+  } catch {
+    return { authenticated: false, reason: 'Device unlock unavailable or cancelled.' };
+  }
 }
 
 export function parseAutoIngestFromUrlHash(): { title?: string; text: string; sourceTag?: string } | null {

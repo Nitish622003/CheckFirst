@@ -1,7 +1,41 @@
 import type { DeadlineRecord, DocumentRecord, SyncStatus, UserSession } from '../../core/domain/types';
 import type { ISyncEngine, IVaultStore } from '../../core/ports/interfaces';
 import { nowUtc } from '../../core/utils/ids';
+import {
+  decryptTextEnvelope,
+  deriveDeterministicSyncKey,
+  encryptTextEnvelope,
+  isEncryptedEnvelope,
+} from '../../core/utils/vaultBackupCrypto';
 import { getSupabaseClient } from '../auth/hybridAuthAdapter';
+
+// Volatile in-memory Zero-Knowledge sync passphrase (never persisted to localStorage)
+let volatileSyncPassphrase = '';
+
+export function setCloudSyncPassphrase(passphrase: string): void {
+  volatileSyncPassphrase = passphrase.trim();
+}
+
+export function clearCloudSyncPassphrase(): void {
+  volatileSyncPassphrase = '';
+}
+
+export function hasCloudSyncPassphrase(): boolean {
+  return volatileSyncPassphrase.length > 0;
+}
+
+async function sealField(value: string, key: CryptoKey | null): Promise<string> {
+  if (!key) return value;
+  return encryptTextEnvelope(value, key);
+}
+
+async function unsealField(value: string, key: CryptoKey | null): Promise<string> {
+  if (!isEncryptedEnvelope(value)) return value;
+  if (!key) {
+    throw new Error('Zero-Knowledge Sync Passphrase required to decrypt cloud vault.');
+  }
+  return decryptTextEnvelope(value, key);
+}
 
 export class SupabaseSyncAdapter implements ISyncEngine {
   private status: SyncStatus = {
@@ -46,49 +80,56 @@ export class SupabaseSyncAdapter implements ISyncEngine {
 
     try {
       const snap = await vault.exportRawSnapshot();
+      const syncKey = volatileSyncPassphrase
+        ? await deriveDeterministicSyncKey(volatileSyncPassphrase, user.id)
+        : null;
 
-      // 1. Push local documents (metadata + extracted text; keep embeddings local to stay lightweight)
+      // 1. Push local documents (client-side E2EE when Zero-Knowledge Sync Passphrase is active)
       if (snap.documents.length > 0) {
-        const rows = snap.documents.map((d) => ({
-          id: d.id,
-          user_id: user.id,
-          schema_version: 1,
-          doc_type: d.docType,
-          title: d.title,
-          merchant: d.merchant ?? null,
-          raw_text: d.rawText,
-          pinned: Boolean(d.pinned),
-          tags_json: d.tags ?? [],
-          amount_minor: d.amountMinor ?? null,
-          currency: d.currency,
-          doc_date_utc: d.docDateUtc ?? null,
-          created_at_utc: d.createdAtUtc,
-          updated_at_utc: d.updatedAtUtc,
-          deleted_at_utc: d.deletedAtUtc ?? null,
-        }));
+        const rows = await Promise.all(
+          snap.documents.map(async (d) => ({
+            id: d.id,
+            user_id: user.id,
+            schema_version: 1,
+            doc_type: d.docType,
+            title: await sealField(d.title, syncKey),
+            merchant: d.merchant ? await sealField(d.merchant, syncKey) : null,
+            raw_text: await sealField(d.rawText, syncKey),
+            pinned: Boolean(d.pinned),
+            tags_json: d.tags ?? [],
+            amount_minor: d.amountMinor ?? null,
+            currency: d.currency,
+            doc_date_utc: d.docDateUtc ?? null,
+            created_at_utc: d.createdAtUtc,
+            updated_at_utc: d.updatedAtUtc,
+            deleted_at_utc: d.deletedAtUtc ?? null,
+          }))
+        );
         const { error } = await client.from('documents').upsert(rows, { onConflict: 'user_id,id' });
         if (error) throw error;
       }
 
       if (snap.deadlines.length > 0) {
-        const rows = snap.deadlines.map((dl) => ({
-          id: dl.id,
-          user_id: user.id,
-          schema_version: 1,
-          document_id: dl.documentId ?? null,
-          deadline_type: dl.deadlineType,
-          title: dl.title,
-          merchant: dl.merchant ?? null,
-          amount_minor: dl.amountMinor ?? null,
-          currency: dl.currency,
-          billing_cycle: dl.billingCycle,
-          due_at_utc: dl.dueAtUtc,
-          remind_offsets_json: dl.remindOffsetsSec,
-          status: dl.status,
-          created_at_utc: dl.createdAtUtc,
-          updated_at_utc: dl.updatedAtUtc,
-          deleted_at_utc: dl.deletedAtUtc ?? null,
-        }));
+        const rows = await Promise.all(
+          snap.deadlines.map(async (dl) => ({
+            id: dl.id,
+            user_id: user.id,
+            schema_version: 1,
+            document_id: dl.documentId ?? null,
+            deadline_type: dl.deadlineType,
+            title: await sealField(dl.title, syncKey),
+            merchant: dl.merchant ? await sealField(dl.merchant, syncKey) : null,
+            amount_minor: dl.amountMinor ?? null,
+            currency: dl.currency,
+            billing_cycle: dl.billingCycle,
+            due_at_utc: dl.dueAtUtc,
+            remind_offsets_json: dl.remindOffsetsSec,
+            status: dl.status,
+            created_at_utc: dl.createdAtUtc,
+            updated_at_utc: dl.updatedAtUtc,
+            deleted_at_utc: dl.deletedAtUtc ?? null,
+          }))
+        );
         const { error } = await client.from('deadlines').upsert(rows, { onConflict: 'user_id,id' });
         if (error) throw error;
       }
@@ -101,40 +142,44 @@ export class SupabaseSyncAdapter implements ISyncEngine {
       if (docsErr) throw docsErr;
       if (dlsErr) throw dlsErr;
 
-      const mappedDocs: DocumentRecord[] = (remoteDocs ?? []).map((r) => ({
-        id: r.id,
-        schemaVersion: 2,
-        docType: r.doc_type,
-        title: r.title,
-        merchant: r.merchant ?? undefined,
-        rawText: r.raw_text,
-        pinned: Boolean(r.pinned),
-        tags: Array.isArray(r.tags_json) ? r.tags_json : [],
-        amountMinor: r.amount_minor ?? undefined,
-        currency: r.currency ?? 'INR',
-        docDateUtc: r.doc_date_utc ?? undefined,
-        createdAtUtc: r.created_at_utc,
-        updatedAtUtc: r.updated_at_utc,
-        deletedAtUtc: r.deleted_at_utc,
-      }));
+      const mappedDocs: DocumentRecord[] = await Promise.all(
+        (remoteDocs ?? []).map(async (r) => ({
+          id: r.id,
+          schemaVersion: 2,
+          docType: r.doc_type,
+          title: await unsealField(r.title, syncKey),
+          merchant: r.merchant ? await unsealField(r.merchant, syncKey) : undefined,
+          rawText: await unsealField(r.raw_text, syncKey),
+          pinned: Boolean(r.pinned),
+          tags: Array.isArray(r.tags_json) ? r.tags_json : [],
+          amountMinor: r.amount_minor ?? undefined,
+          currency: r.currency ?? 'INR',
+          docDateUtc: r.doc_date_utc ?? undefined,
+          createdAtUtc: r.created_at_utc,
+          updatedAtUtc: r.updated_at_utc,
+          deletedAtUtc: r.deleted_at_utc,
+        }))
+      );
 
-      const mappedDls: DeadlineRecord[] = (remoteDls ?? []).map((r) => ({
-        id: r.id,
-        schemaVersion: 2,
-        documentId: r.document_id ?? undefined,
-        deadlineType: r.deadline_type,
-        title: r.title,
-        merchant: r.merchant ?? undefined,
-        amountMinor: r.amount_minor ?? undefined,
-        currency: r.currency ?? 'INR',
-        billingCycle: r.billing_cycle ?? 'once',
-        dueAtUtc: r.due_at_utc,
-        remindOffsetsSec: Array.isArray(r.remind_offsets_json) ? r.remind_offsets_json : [-172800],
-        status: r.status ?? 'active',
-        createdAtUtc: r.created_at_utc,
-        updatedAtUtc: r.updated_at_utc,
-        deletedAtUtc: r.deleted_at_utc,
-      }));
+      const mappedDls: DeadlineRecord[] = await Promise.all(
+        (remoteDls ?? []).map(async (r) => ({
+          id: r.id,
+          schemaVersion: 2,
+          documentId: r.document_id ?? undefined,
+          deadlineType: r.deadline_type,
+          title: await unsealField(r.title, syncKey),
+          merchant: r.merchant ? await unsealField(r.merchant, syncKey) : undefined,
+          amountMinor: r.amount_minor ?? undefined,
+          currency: r.currency ?? 'INR',
+          billingCycle: r.billing_cycle ?? 'once',
+          dueAtUtc: r.due_at_utc,
+          remindOffsetsSec: Array.isArray(r.remind_offsets_json) ? r.remind_offsets_json : [-172800],
+          status: r.status ?? 'active',
+          createdAtUtc: r.created_at_utc,
+          updatedAtUtc: r.updated_at_utc,
+          deletedAtUtc: r.deleted_at_utc,
+        }))
+      );
 
       await vault.importRawSnapshot({ documents: mappedDocs, deadlines: mappedDls, checkHistory: [] });
 
@@ -143,7 +188,9 @@ export class SupabaseSyncAdapter implements ISyncEngine {
         state: 'synced',
         pendingCount: 0,
         lastSyncedUtc: nowUtc(),
-        message: 'Cloud vault up to date across reinstalls',
+        message: syncKey
+          ? 'Zero-Knowledge E2EE Cloud Vault synced cleanly'
+          : 'Cloud vault synced (add Zero-Knowledge Sync Passphrase for E2EE)',
       });
     } catch (err) {
       this.setStatus({

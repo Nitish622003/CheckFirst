@@ -3,6 +3,11 @@ import gsap from 'gsap';
 import { Clock, Cloud, Cpu, Palette, Search, Shield, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
 import { createAppServices } from './adapters/registry';
+import {
+  clearCloudSyncPassphrase,
+  hasCloudSyncPassphrase,
+  setCloudSyncPassphrase,
+} from './adapters/sync/supabaseSyncAdapter';
 import type {
   AnalysisReport,
   CheckHistoryRecord,
@@ -24,6 +29,7 @@ import {
 } from './core/engines/autoFilingEngine';
 import { THREAT_FEED_PUBLIC_KEY_B64 } from './core/engines/threatFeedKey';
 import { SEED_THREAT_DOMAINS_LIST } from './core/engines/threatSeedList';
+import { hashSecretPbkdf2 } from './core/utils/vaultBackupCrypto';
 import {
   addShieldIntentListener,
   configureNativeAutomation,
@@ -37,6 +43,7 @@ import {
 import { applyTheme, THEME_CATALOG } from './themes/themes';
 import { AuthModal } from './ui/components/AuthModal';
 import { PassiveShieldSheet } from './ui/components/PassiveShieldSheet';
+import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
 import { ThemeBackupSheet } from './ui/components/ThemeBackupSheet';
 import { CheckTab } from './ui/tabs/CheckTab';
 import { RadarTab } from './ui/tabs/RadarTab';
@@ -79,9 +86,19 @@ export function App() {
   const [checkSeedText, setCheckSeedText] = useState<string | undefined>(undefined);
   const [gatekeeperUrl, setGatekeeperUrl] = useState<string | null>(null);
   const [nativeApkReport, setNativeApkReport] = useState<AnalysisReport | null>(null);
+  const [pinHash, setPinHash] = useState<string>('');
+  const [isLocked, setIsLocked] = useState(false);
+  const [hasSyncPass, setHasSyncPass] = useState(() => hasCloudSyncPassphrase());
+  const [pendingExternalIngest, setPendingExternalIngest] = useState<{
+    title?: string;
+    text: string;
+    sourceTag?: string;
+  } | null>(null);
 
   const stageRef = useRef<HTMLElement>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const bgHiddenAtRef = useRef<number | null>(null);
+  const pinHashRef = useRef<string>('');
 
   const showToast = useCallback((msg: string, undo?: () => Promise<void>) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -213,12 +230,22 @@ export function App() {
         setTab('check');
         await ingestZeroManualItems([{ text: pendingIntent.text, sourceTag: `share:${Date.now()}`, openInCheck: true }]);
       } else if (pendingIntent.kind === 'apk') {
-        const rep = buildApkRiskReport(pendingIntent.fileName ?? 'shared.apk', pendingIntent.permissions ?? []);
+        const rep = buildApkRiskReport(
+          pendingIntent.fileName ?? 'shared.apk',
+          pendingIntent.permissions ?? [],
+          services.analyzer.rulepackVersion,
+          {
+            packageName: pendingIntent.packageName,
+            signerSha256: pendingIntent.signerSha256,
+            hasEmbeddedApk: pendingIntent.hasEmbeddedApk,
+            zipBombFlag: pendingIntent.zipBombFlag,
+          }
+        );
         setNativeApkReport(rep);
         setTab('check');
       }
     },
-    [ingestZeroManualItems]
+    [ingestZeroManualItems, services.analyzer.rulepackVersion]
   );
 
   const refreshThreatFeed = useCallback(async () => {
@@ -259,26 +286,45 @@ export function App() {
       }
       const extItem = parseAutoIngestFromUrlHash();
       if (extItem) {
-        await ingestZeroManualItems([{ ...extItem, openInCheck: true }]);
+        setGatekeeperUrl(null);
+        setNativeApkReport(null);
+        setCheckSeedText(extItem.text);
+        setPendingExternalIngest(extItem);
+        setTab('check');
+        showToast('External capture ready for review — confirm before saving to Vault.');
       }
     }
 
     function onVisibilityOrHash() {
+      if (document.visibilityState === 'hidden') {
+        bgHiddenAtRef.current = Date.now();
+        return;
+      }
       if (document.visibilityState === 'visible') {
+        if (pinHashRef.current && bgHiddenAtRef.current && Date.now() - bgHiddenAtRef.current > 60_000) {
+          setIsLocked(true);
+        }
+        bgHiddenAtRef.current = null;
         void drainNativeAutomation();
       }
     }
 
     async function boot() {
       await services.vault.init();
-      const [savedTheme, savedAutoFile] = await Promise.all([
+      const [savedTheme, savedAutoFile, savedPinHash] = await Promise.all([
         services.vault.getPreference('theme'),
         services.vault.getPreference('auto_file'),
+        services.vault.getPreference('privacy_pin_hash'),
       ]);
       const valid = THEME_CATALOG.some((t) => t.id === savedTheme) ? (savedTheme as ThemeId) : 'atelier-ivory';
       setTheme(valid);
       applyTheme(valid);
       setAutoFileEnabled(savedAutoFile !== 'false');
+      if (savedPinHash && savedPinHash.startsWith('pbkdf2_v2:')) {
+        pinHashRef.current = savedPinHash;
+        setPinHash(savedPinHash);
+        setIsLocked(true);
+      }
 
       const [session, feedRes] = await Promise.all([
         services.auth.getSession(),
@@ -341,7 +387,10 @@ export function App() {
   async function handleInspectApkFromSheet(file: File) {
     const buf = await file.arrayBuffer();
     const parsed = await extractPermissionsFromApkBuffer(buf);
-    const rep = buildApkRiskReport(file.name, parsed.permissions, services.analyzer.rulepackVersion);
+    const rep = buildApkRiskReport(file.name, parsed.permissions, services.analyzer.rulepackVersion, {
+      hasEmbeddedApk: parsed.hasEmbeddedApk,
+      zipBombFlag: parsed.zipBombFlag,
+    });
     setNativeApkReport(rep);
     setTab('check');
     showToast(`APK "${file.name}" analyzed locally!`);
@@ -375,6 +424,37 @@ export function App() {
   function handleDisconnectGmail() {
     services.gmailSync.disconnect();
     showToast('Disconnected read-only Gmail access.');
+  }
+
+  async function handleSetPin(pin: string | null) {
+    if (!pin) {
+      pinHashRef.current = '';
+      setPinHash('');
+      setIsLocked(false);
+      await services.vault.setPreference('privacy_pin_hash', '');
+      showToast('App Privacy PIN disabled.');
+      return;
+    }
+    const nextHash = await hashSecretPbkdf2(pin);
+    pinHashRef.current = nextHash;
+    setPinHash(nextHash);
+    await services.vault.setPreference('privacy_pin_hash', nextHash);
+    showToast('App Privacy PIN enabled (PBKDF2-SHA256 210k).');
+  }
+
+  async function handleSetSyncPassphrase(pass: string) {
+    if (!pass) {
+      clearCloudSyncPassphrase();
+      setHasSyncPass(false);
+      showToast('Cleared in-memory Cloud E2EE Sync Key.');
+      return;
+    }
+    setCloudSyncPassphrase(pass);
+    setHasSyncPass(true);
+    showToast('Cloud E2EE Sync Key active for this session.');
+    if (user?.provider === 'supabase') {
+      await runSync(user);
+    }
   }
 
   async function handleScanScreenshotsNow() {
@@ -615,6 +695,42 @@ export function App() {
         </div>
 
         <main ref={stageRef} className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-4 pb-24 lg:pb-8">
+          {ready && pendingExternalIngest && (
+            <div
+              className="mb-4 card-atelier p-3.5 flex flex-wrap items-center justify-between gap-3"
+              style={{ backgroundColor: 'var(--warn-bg)', color: 'var(--warn-fg)' }}
+            >
+              <div className="min-w-0 flex-1 text-xs">
+                <div className="font-semibold">
+                  External Browser Capture Ready for Review — Not Saved to Vault Yet
+                </div>
+                <p className="opacity-85 truncate">
+                  {pendingExternalIngest.title ?? 'Captured item'} ({pendingExternalIngest.text.slice(0, 72)})
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const item = pendingExternalIngest;
+                    setPendingExternalIngest(null);
+                    void ingestZeroManualItems([{ ...item, openInCheck: true }]);
+                  }}
+                  className="tactile control-atelier px-3 py-1.5 text-xs font-semibold"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+                >
+                  Confirm &amp; Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingExternalIngest(null)}
+                  className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold"
+                >
+                  Inspect Only
+                </button>
+              </div>
+            </div>
+          )}
           {!ready ? (
             <div className="card-atelier p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
               Opening encrypted local IndexedDB vault...
@@ -723,10 +839,20 @@ export function App() {
         user={user}
         syncStatus={syncStatus}
         localItemCount={documents.length + deadlines.length}
+        pinEnabled={Boolean(pinHash)}
+        hasSyncPassphrase={hasSyncPass}
         auth={services.auth}
         onClose={() => setAuthOpen(false)}
         onSyncNow={() => runSync(user)}
+        onSetPin={handleSetPin}
+        onSetSyncPassphrase={handleSetSyncPassphrase}
         onToast={showToast}
+      />
+
+      <PrivacyLockOverlay
+        locked={ready && isLocked && Boolean(pinHash)}
+        pinHash={pinHash}
+        onUnlock={() => setIsLocked(false)}
       />
 
       {toast && (

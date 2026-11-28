@@ -139,6 +139,9 @@ export interface UrlXRayReport {
   isPunycode: boolean;
   isRawIp: boolean;
   isShortener: boolean;
+  hasAuthoritySpoof?: boolean;
+  spoofedBrand?: string;
+  isUpiCollect?: boolean;
   risk: RiskLevel;
   reasons: string[];
 }

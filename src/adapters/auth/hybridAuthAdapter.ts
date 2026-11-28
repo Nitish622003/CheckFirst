@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { UserSession } from '../../core/domain/types';
 import type { IAuthProvider } from '../../core/ports/interfaces';
 import { newId, nowUtc } from '../../core/utils/ids';
+import { hashSecretPbkdf2, verifySecretPbkdf2 } from '../../core/utils/vaultBackupCrypto';
 
 const LOCAL_ACCOUNTS_KEY = 'checkfirst.auth.local.accounts.v1';
 const LOCAL_SESSION_KEY = 'checkfirst.auth.local.session.v1';
@@ -27,7 +28,7 @@ export function getSupabaseClient(): SupabaseClient | null {
   return cachedSupabase;
 }
 
-async function hashPassword(password: string, email: string): Promise<string> {
+async function legacySha256Password(password: string, email: string): Promise<string> {
   const data = new TextEncoder().encode(`checkfirst::${email.toLowerCase()}::${password}`);
   const digest = await crypto.subtle.digest('SHA-256', data);
   return Array.from(new Uint8Array(digest))
@@ -125,7 +126,7 @@ export class HybridAuthAdapter implements IAuthProvider {
     if (accounts.some((a) => a.email === cleanEmail)) {
       throw new Error('An account with this email already exists on this device. Please log in.');
     }
-    const pwdHash = await hashPassword(password, cleanEmail);
+    const pwdHash = await hashSecretPbkdf2(password);
     const rec: LocalAccountRecord = {
       id: newId(),
       email: cleanEmail,
@@ -170,8 +171,24 @@ export class HybridAuthAdapter implements IAuthProvider {
     const accountsRaw = localStorage.getItem(LOCAL_ACCOUNTS_KEY);
     const accounts: LocalAccountRecord[] = accountsRaw ? JSON.parse(accountsRaw) : [];
     const found = accounts.find((a) => a.email === cleanEmail);
-    const pwdHash = await hashPassword(password, cleanEmail);
-    if (!found || found.passwordHash !== pwdHash) {
+    if (!found) {
+      throw new Error('Invalid email or password.');
+    }
+
+    let verified = false;
+    if (found.passwordHash.startsWith('pbkdf2_v2:')) {
+      verified = await verifySecretPbkdf2(password, found.passwordHash);
+    } else {
+      const legacyHash = await legacySha256Password(password, cleanEmail);
+      if (legacyHash === found.passwordHash) {
+        verified = true;
+        // Transparently upgrade legacy SHA-256 verifier to salted 210k PBKDF2-SHA256
+        found.passwordHash = await hashSecretPbkdf2(password);
+        localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(accounts));
+      }
+    }
+
+    if (!verified) {
       throw new Error('Invalid email or password.');
     }
     const session: UserSession = {

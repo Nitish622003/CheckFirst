@@ -3,6 +3,7 @@ import {
   BellRing,
   Camera,
   Chrome,
+  EyeOff,
   FileWarning,
   GlobeLock,
   RefreshCw,
@@ -57,6 +58,7 @@ export function PassiveShieldSheet({
     screenshotWatcherEnabled: false,
     mediaPermissionGranted: false,
     feedSyncEnabled: true,
+    flagSecureEnabled: true,
   });
 
   useEffect(() => {
@@ -347,6 +349,36 @@ export function PassiveShieldSheet({
             }}
           >
             Auto-File: {autoFileEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="surface-subtle p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0 flex-1">
+            <div className="text-xs font-semibold flex items-center gap-1.5">
+              <EyeOff className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              Screen Capture &amp; Recents Privacy (FLAG_SECURE)
+            </div>
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              Blocks Android screenshots, screen-recording apps, and recents preview thumbnails while viewing Vault documents.
+            </p>
+          </div>
+          <button
+            onClick={() =>
+              void updateNativeFlag(
+                { flagSecureEnabled: !nativeStatus.flagSecureEnabled },
+                !nativeStatus.flagSecureEnabled
+                  ? 'Screen Privacy (FLAG_SECURE) Enabled'
+                  : 'Screen Privacy paused (screenshots allowed)'
+              )
+            }
+            className="tactile control-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+            style={{
+              backgroundColor: nativeStatus.flagSecureEnabled ? 'var(--safe-bg)' : 'var(--bg-card)',
+              color: nativeStatus.flagSecureEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
+              border: 'var(--border-w) solid var(--border-line)',
+            }}
+          >
+            Screen Lock: {nativeStatus.flagSecureEnabled ? 'ON' : 'OFF'}
           </button>
         </div>
 

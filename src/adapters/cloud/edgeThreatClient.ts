@@ -14,19 +14,19 @@ export interface EdgeUnshortenResult {
   blockedReason?: string;
 }
 
-export async function syncLocalThreatFeed(publicKeyB64?: string): Promise<{ loaded: boolean; domains: number; verified: boolean }> {
+export async function syncLocalThreatFeed(publicKeyB64: string): Promise<{ loaded: boolean; domains: number; verified: boolean }> {
+  if (!publicKeyB64 || !publicKeyB64.trim()) {
+    return { loaded: false, domains: 0, verified: false };
+  }
   try {
     const endpoint = EDGE_API_URL ? `${EDGE_API_URL.replace(/\/$/, '')}/threat-feed.json` : '/threat-feed.json';
     const res = await fetch(endpoint, { cache: 'no-cache' });
     if (!res.ok) return { loaded: false, domains: 0, verified: false };
     const feed = (await res.json()) as SignedThreatFeed;
 
-    let verified = true;
-    if (publicKeyB64) {
-      verified = await verifyThreatFeedSignature(feed, publicKeyB64);
-      if (!verified) {
-        return { loaded: false, domains: 0, verified: false };
-      }
+    const verified = await verifyThreatFeedSignature(feed, publicKeyB64);
+    if (!verified) {
+      return { loaded: false, domains: 0, verified: false };
     }
 
     loadVerifiedBloomFeed(feed);

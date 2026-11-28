@@ -16,9 +16,7 @@ export interface SignedThreatFeed {
   signatureB64: string;
 }
 
-// Public Ed25519 verification key (SPKI DER base64) — safe to embed in client
-export const THREAT_FEED_PUBLIC_KEY_SPKI_B64 =
-  'MCowBQYDK2VwAyEAuS8b/F2oN+N0W5v5G+x4K1bS0F8z6d7v8w9x0y1z2a0='; // Overwritten cleanly by buildThreatFeed verify or dev key
+export { THREAT_FEED_PUBLIC_KEY_B64 } from './threatFeedKey';
 
 function fnv1a32(str: string, seed = 0x811c9dc5): number {
   let h = seed >>> 0;
@@ -136,8 +134,22 @@ let activeFeed: { bytes: Uint8Array; bitCount: number; hashCount: number } = {
 };
 
 export function loadVerifiedBloomFeed(feed: SignedThreatFeed): void {
+  if (
+    !Number.isInteger(feed.bitCount) ||
+    feed.bitCount < 1024 ||
+    feed.bitCount > 4_194_304 ||
+    !Number.isInteger(feed.hashCount) ||
+    feed.hashCount < 1 ||
+    feed.hashCount > 12
+  ) {
+    throw new Error('Rejected malformed Bloom threat feed bounds.');
+  }
+  const bytes = base64ToBytes(feed.bloomBase64);
+  if (bytes.length * 8 < feed.bitCount) {
+    throw new Error('Rejected truncated Bloom threat feed payload.');
+  }
   activeFeed = {
-    bytes: base64ToBytes(feed.bloomBase64),
+    bytes,
     bitCount: feed.bitCount,
     hashCount: feed.hashCount,
   };

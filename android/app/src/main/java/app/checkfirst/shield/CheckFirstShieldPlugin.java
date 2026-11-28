@@ -2,12 +2,14 @@ package app.checkfirst.shield;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.database.Cursor;
 import android.net.Uri;
 import android.net.VpnService;
@@ -15,7 +17,6 @@ import android.os.Build;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import androidx.activity.result.ActivityResult;
-import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -26,11 +27,16 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 @CapacitorPlugin(
     name = "CheckFirstShield",
@@ -120,12 +126,15 @@ public class CheckFirstShieldPlugin extends Plugin {
         return uri.getLastPathSegment();
     }
 
+    @SuppressWarnings("deprecation")
     private static JSObject inspectApkUri(Activity activity, Uri uri) {
         JSObject obj = new JSObject();
         obj.put("kind", "apk");
         String fileName = resolveFileName(activity, uri);
         obj.put("fileName", fileName != null ? fileName : "shared.apk");
         JSArray permsArray = new JSArray();
+        boolean hasEmbeddedApk = false;
+        boolean zipBombFlag = false;
 
         File tempApk = new File(activity.getCacheDir(), "inspect_temp.apk");
         try (InputStream in = activity.getContentResolver().openInputStream(uri);
@@ -140,13 +149,59 @@ public class CheckFirstShieldPlugin extends Plugin {
                 }
             }
             PackageManager pm = activity.getPackageManager();
+            int flags = PackageManager.GET_PERMISSIONS
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? PackageManager.GET_SIGNING_CERTIFICATES
+                    : PackageManager.GET_SIGNATURES);
             PackageInfo info = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                ? pm.getPackageArchiveInfo(tempApk.getAbsolutePath(), PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS))
-                : pm.getPackageArchiveInfo(tempApk.getAbsolutePath(), PackageManager.GET_PERMISSIONS);
-            if (info != null && info.requestedPermissions != null) {
-                for (String p : info.requestedPermissions) {
-                    permsArray.put(p);
+                ? pm.getPackageArchiveInfo(tempApk.getAbsolutePath(), PackageManager.PackageInfoFlags.of(flags))
+                : pm.getPackageArchiveInfo(tempApk.getAbsolutePath(), flags);
+            if (info != null) {
+                if (info.packageName != null) {
+                    obj.put("packageName", info.packageName);
                 }
+                if (info.requestedPermissions != null) {
+                    for (String p : info.requestedPermissions) {
+                        permsArray.put(p);
+                    }
+                }
+                Signature firstSig = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && info.signingInfo != null) {
+                    Signature[] sigs = info.signingInfo.hasMultipleSigners()
+                        ? info.signingInfo.getApkContentsSigners()
+                        : info.signingInfo.getSigningCertificateHistory();
+                    if (sigs != null && sigs.length > 0) firstSig = sigs[0];
+                } else if (info.signatures != null && info.signatures.length > 0) {
+                    firstSig = info.signatures[0];
+                }
+                if (firstSig != null) {
+                    byte[] digest = MessageDigest.getInstance("SHA-256").digest(firstSig.toByteArray());
+                    StringBuilder hex = new StringBuilder();
+                    for (byte b : digest) hex.append(String.format(Locale.ROOT, "%02x", b & 0xFF));
+                    obj.put("signerSha256", hex.toString());
+                }
+            }
+
+            try (ZipInputStream zis = new ZipInputStream(new FileInputStream(tempApk))) {
+                ZipEntry entry;
+                int count = 0;
+                while ((entry = zis.getNextEntry()) != null) {
+                    count++;
+                    if (count > 1500) {
+                        zipBombFlag = true;
+                        break;
+                    }
+                    long uncomp = entry.getSize();
+                    long comp = entry.getCompressedSize();
+                    if (uncomp > 64L * 1024L * 1024L || (comp > 0 && uncomp / comp > 120)) {
+                        zipBombFlag = true;
+                    }
+                    String low = entry.getName() != null ? entry.getName().toLowerCase(Locale.ROOT) : "";
+                    if (low.endsWith(".apk") || (low.startsWith("assets/") && (low.endsWith(".dex") || low.endsWith(".bin") || low.endsWith(".jar")))) {
+                        hasEmbeddedApk = true;
+                    }
+                }
+            } catch (Exception ignored) {
             }
         } catch (Exception ignored) {
         } finally {
@@ -154,6 +209,8 @@ public class CheckFirstShieldPlugin extends Plugin {
             tempApk.delete();
         }
         obj.put("permissions", permsArray);
+        obj.put("hasEmbeddedApk", hasEmbeddedApk);
+        obj.put("zipBombFlag", zipBombFlag);
         return obj;
     }
 
@@ -250,6 +307,7 @@ public class CheckFirstShieldPlugin extends Plugin {
         out.put("screenshotWatcherEnabled", p.getBoolean(NativeUrlFastGuard.KEY_SCREENSHOT_WATCHER, false));
         out.put("mediaPermissionGranted", ScreenshotWatcherWorker.hasMediaPermission(ctx));
         out.put("feedSyncEnabled", p.getBoolean(NativeUrlFastGuard.KEY_FEED_SYNC, true));
+        out.put("flagSecureEnabled", p.getBoolean(NativeUrlFastGuard.KEY_FLAG_SECURE, true));
         call.resolve(out);
     }
 
@@ -274,11 +332,18 @@ public class CheckFirstShieldPlugin extends Plugin {
             ed.putBoolean(NativeUrlFastGuard.KEY_FEED_SYNC, sync);
             ThreatFeedSyncWorker.scheduleDaily(ctx, sync);
         }
+        if (call.hasOption("flagSecureEnabled")) {
+            ed.putBoolean(NativeUrlFastGuard.KEY_FLAG_SECURE, Boolean.TRUE.equals(call.getBoolean("flagSecureEnabled", true)));
+        }
         if (call.hasOption("feedUrl")) {
             String url = call.getString("feedUrl", "");
             if (url != null) ed.putString(NativeUrlFastGuard.KEY_FEED_URL, url);
         }
         ed.apply();
+
+        if (call.hasOption("flagSecureEnabled") && getActivity() != null) {
+            getActivity().runOnUiThread(() -> MainActivity.applySecurityFlags(getActivity()));
+        }
 
         List<String> domains = toStringList(call.getArray("blockedDomains"));
         if (!domains.isEmpty()) {
@@ -332,6 +397,40 @@ public class CheckFirstShieldPlugin extends Plugin {
         JSObject out = new JSObject();
         out.put("queued", granted);
         out.put("granted", granted);
+        call.resolve(out);
+    }
+
+    @SuppressWarnings("deprecation")
+    @PluginMethod
+    public void authenticateDeviceLock(PluginCall call) {
+        Context ctx = getContext();
+        KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
+        if (km == null || !km.isDeviceSecure()) {
+            JSObject out = new JSObject();
+            out.put("authenticated", false);
+            out.put("reason", "No Android screen lock PIN or biometric configured on this device.");
+            call.resolve(out);
+            return;
+        }
+        String reason = call.getString("reason", "Unlock CheckFirst Privacy Vault");
+        Intent confirmIntent = km.createConfirmDeviceCredentialIntent("CheckFirst Vault", reason);
+        if (confirmIntent == null) {
+            JSObject out = new JSObject();
+            out.put("authenticated", false);
+            out.put("reason", "Device credential prompt unavailable.");
+            call.resolve(out);
+            return;
+        }
+        startActivityForResult(call, confirmIntent, "onDeviceLockResult");
+    }
+
+    @ActivityCallback
+    private void onDeviceLockResult(PluginCall call, ActivityResult result) {
+        JSObject out = new JSObject();
+        out.put("authenticated", result != null && result.getResultCode() == Activity.RESULT_OK);
+        if (result == null || result.getResultCode() != Activity.RESULT_OK) {
+            out.put("reason", "Unlock cancelled.");
+        }
         call.resolve(out);
     }
 

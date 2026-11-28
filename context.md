@@ -121,3 +121,26 @@
   * `src/core/engines/autoFilingEngine.ts` + `CheckTab.tsx` auto-file scanned bills, tickets & trial/warranty deadlines into Vault + Radar with 1-tap `Undo`.
   * `src/adapters/cloud/gmailAutoSyncAdapter.ts` (sharing `googleOAuthHelper.ts` with `googleDriveBackupAdapter.ts`) syncs read-only `gmail.readonly` transactional mail (`category:purchases`) locally into Vault & Radar with deduplication and offline sample inbox preview.
   * `extensions/chrome-shield/` adds 1-click floating **`CheckFirst: Auto-Save Bill / Trial`** capture (`#auto-ingest=`) on transactional web pages & Gmail.
+
+
+---
+
+### Milestone E — Defense-in-Depth Security & Anti-Penetration Hardening (Completed & Verified)
+* [x] **E1. Zero-Knowledge Vault E2EE, Keyring Separation & PBKDF2-SHA256 Auth (`vaultBackupCrypto.ts`, `localVaultAdapter.ts`, `hybridAuthAdapter.ts`, `supabaseSyncAdapter.ts`):**
+  * Removed plaintext `localStorage` fallback mirroring (`LEGACY_LS_KEY`) and encrypted IndexedDB snapshots at rest (`CF_E2EE_v1:...`) with a non-extractable WebCrypto `AES-256-GCM` key stored in an isolated `checkfirst_keyring_db` keystore.
+  * Upgraded offline credential verification from single-digest SHA-256 to salted `PBKDF2-HMAC-SHA256` (`210,000` rounds, `pbkdf2_v2:<saltB64>:<hashB64>`) with constant-time byte comparison and transparent one-time upgrade for legacy records.
+  * Added optional volatile-RAM **Zero-Knowledge Cloud Sync Passphrase** in `AuthModal.tsx` + `supabaseSyncAdapter.ts` so `title`, `merchant`, and `raw_text` are encrypted client-side before Supabase upload.
+* [x] **E2. App Privacy PIN Lock, Android Screen Lock & Untrusted Capture Review (`PrivacyLockOverlay.tsx`, `AuthModal.tsx`, `App.tsx`, `CheckFirstShieldPlugin.java`):**
+  * Added optional salted-PBKDF2 App Privacy PIN + Android `KeyguardManager.createConfirmDeviceCredentialIntent` unlock with automatic 60-second background re-lock.
+  * Replaced silent `#auto-ingest=` URL-hash ingestion with an interactive **`Confirm & Save`** vs **`Inspect Only`** review banner in `App.tsx`.
+* [x] **E3. Anti-Tamper Ed25519 Feeds & Dual-Stack IPv4/IPv6 DNS Sinkhole (`NativeUrlFastGuard.java`, `ThreatFeedSyncWorker.java`, `LocalDnsShieldVpnService.java`, `edgeThreatClient.ts`, `bloomThreatEngine.ts`):**
+  * Made the Ed25519 SPKI verification key mandatory in `syncLocalThreatFeed` and added strict Bloom bounds validation (`bitCount` `1024..4,194,304`, `hashCount` `1..12`).
+  * Added native JCA Ed25519 canonical JSON verification (`verifyAndStoreSignedFeed`) + shared FNV-1a Bloom lookup in Android Java.
+  * Hardened `LocalDnsShieldVpnService.java` with IPv6 ULA VPN routing (`fd00:88::2/128`, DNS `fd00:88::1`), IPv6 UDP:53 DNS parsing & RFC-compliant reply checksums, bounded RFC 1035 compression pointer handling (`0xC0`), and malware-filtering upstream DNS resolvers (`1.1.1.2`, `9.9.9.9`).
+* [x] **E4. Android Device Hardening, Anti-Evasion Phishing & APK Dropper Checks (`MainActivity.java`, `CheckFirstShieldPlugin.java`, `urlForensics.ts`, `scamEngine.ts`, `apkInspector.ts`):**
+  * Enabled `WindowManager.LayoutParams.FLAG_SECURE` by default in `MainActivity.java` (with toggle in `PassiveShieldSheet.tsx`) and hardened WebView settings (`allowFileAccess=false`, `allowFileAccessFromFileURLs=false`, `allowUniversalAccessFromFileURLs=false`, `geolocationEnabled=false`).
+  * Blocked `@` authority spoofing, homoglyph/Damerau-Levenshtein brand typosquatting, and `upi://` / `intent://` deep-link traps across TypeScript & native `NativeUrlFastGuard` + `LinkGatekeeperActivity`.
+  * Added ZIP-bomb bounds, embedded `.apk` / `assets/*.dex|bin|jar` dropper scanning, and Android `GET_SIGNING_CERTIFICATES` SHA-256 clone-signer detection (`CheckFirstShieldPlugin.java` + `apkInspector.ts`).
+* [x] **E5. Edge Worker SSRF Hardening & Strict CSP (`workers/edge-api/src/index.ts`, `index.html`, `engines.test.ts`):**
+  * Blocked `::ffff:*` IPv4-mapped IPv6, CGNAT `100.64.0.0/10`, decimal/hex IPv4, `.nip.io`/`.sslip.io` rebinding hosts, `@` redirect credentials, and response body leaks, alongside per-IP rate limiting (`30 req/min`) and CSP removal of `'unsafe-inline'` in `script-src`.
+  * Verified **14/14 Vitest tests**, `tsc -b && vite build`, `npx cap sync android`, and offline `gradle assembleDebug` (`android/app/build/outputs/apk/debug/app-debug.apk`).
