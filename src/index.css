@@ -329,6 +329,15 @@ body {
   box-shadow: var(--card-inset), var(--card-shadow);
 }
 
+@media (max-width: 639px) {
+  .sheet-atelier {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-top-left-radius: 24px;
+    border-top-right-radius: 24px;
+  }
+}
+
 .control-atelier {
   border-radius: var(--radius-control);
   box-shadow: var(--btn-shadow);
@@ -377,4 +386,13 @@ html[data-theme="neo-brutal"] .tactile:active {
   background-size: 5px 5px;
   opacity: var(--grain-opacity);
   pointer-events: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

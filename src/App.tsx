@@ -345,9 +345,16 @@ export function App() {
             </span>
             <div>
               <div className="display-serif text-lg leading-none">CheckFirst</div>
-              <div className="mono-tabular text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                {activeThemeMeta.name}
-              </div>
+              <button
+                type="button"
+                onClick={() => setSheetOpen(true)}
+                className="mono-tabular text-[10px] mt-0.5 inline-flex items-center gap-1 hover:underline"
+                style={{ color: 'var(--text-muted)' }}
+                aria-label="Open theme selector"
+              >
+                <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ backgroundColor: activeThemeMeta.swatches[3] }} />
+                {activeThemeMeta.name} ▾
+              </button>
             </div>
           </div>
 
@@ -367,7 +374,7 @@ export function App() {
       </header>
 
       <div className="relative z-10 flex-1 flex flex-col min-w-0">
-        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 flex items-center justify-between gap-2 overflow-x-auto">
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 hidden lg:flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-1.5 shrink-0">
             {QUICK_THEME_IDS.map((id) => {
               const meta = THEME_CATALOG.find((t) => t.id === id)!;
