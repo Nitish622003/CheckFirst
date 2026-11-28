@@ -306,8 +306,13 @@ html[data-theme="clarity-max"] {
   --grain-opacity: 0;
 }
 
+html {
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
+  overflow-x: hidden;
   background-color: var(--bg-canvas);
   background-image: var(--canvas-bg-image);
   background-size: var(--canvas-bg-size);
@@ -388,11 +393,19 @@ html[data-theme="neo-brutal"] .tactile:active {
   pointer-events: none;
 }
 
+html,
+body,
+*,
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar,
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
 }
