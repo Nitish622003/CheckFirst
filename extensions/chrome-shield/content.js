@@ -1,4 +1,5 @@
 (() => {
+  const DEFAULT_APP_URL = 'http://localhost:5173/';
   const SHORTENERS = new Set(['bit.ly', 'tinyurl.com', 't.co', 'rb.gy', 'cutt.ly', 'is.gd', 'ow.ly']);
   const RISKY_TLDS = new Set(['xyz', 'top', 'click', 'loan', 'buzz', 'support', 'tk', 'ml', 'ga', 'cf', 'gq']);
   const BRAND_OFFICIAL = {
@@ -11,6 +12,7 @@
     apple: ['apple.com', 'icloud.com'],
     uidai: ['uidai.gov.in'],
   };
+  const TRANSACTIONAL_RE = /\b(invoice|receipt|pnr|ticket|free\s+trial|subscription|warranty|return\s+window|order\s*#|grand\s+total)\b/i;
 
   function inspectHref(href) {
     try {
@@ -83,7 +85,49 @@
     });
   }
 
+  function ensureAutoCaptureButton() {
+    if (document.getElementById('cf-auto-capture-pill')) return;
+    const isGmail = location.hostname === 'mail.google.com';
+    const sampleText = (document.body?.innerText || '').slice(0, 8000);
+    if (!isGmail && !TRANSACTIONAL_RE.test(sampleText)) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'cf-auto-capture-pill';
+    btn.type = 'button';
+    btn.textContent = 'CheckFirst: Auto-Save Bill / Trial';
+    btn.style.cssText =
+      'position:fixed;right:18px;bottom:18px;z-index:2147483647;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,0.25);background:#0F5132;color:#FFFFFF;font:600 12px/1 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.22);cursor:pointer;';
+
+    btn.addEventListener('click', () => {
+      const mainRegion =
+        document.querySelector('[role="main"]') ||
+        document.querySelector('#main') ||
+        document.body;
+      const capturedText = (mainRegion?.innerText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000);
+      if (!capturedText) return;
+
+      const payload = encodeURIComponent(
+        JSON.stringify({
+          title: document.title.slice(0, 60),
+          text: capturedText,
+          sourceTag: `ext:${location.hostname}:${Date.now()}`,
+        })
+      );
+
+      chrome.storage?.local?.get(['checkfirstAppUrl'], (res) => {
+        const baseUrl = (res?.checkfirstAppUrl || DEFAULT_APP_URL).replace(/\/?$/, '/');
+        window.open(`${baseUrl}#auto-ingest=${payload}`, '_blank', 'noopener,noreferrer');
+      });
+    });
+
+    document.body?.appendChild(btn);
+  }
+
   scanLinks();
-  const observer = new MutationObserver(() => scanLinks());
+  ensureAutoCaptureButton();
+  const observer = new MutationObserver(() => {
+    scanLinks();
+    ensureAutoCaptureButton();
+  });
   observer.observe(document.body, { childList: true, subtree: true });
 })();

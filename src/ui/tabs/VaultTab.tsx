@@ -1,8 +1,9 @@
 import { useState, type ChangeEvent } from 'react';
-import { Cpu, FileUp, History, Pin, Search, ShieldAlert, Trash2 } from 'lucide-react';
+import { Camera, Cpu, FileUp, History, Mail, Pin, Search, ShieldAlert, Trash2, Unlink, Zap } from 'lucide-react';
 import type { CheckHistoryRecord, DocType, DocumentRecord, NeuralStatus } from '../../core/domain/types';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
+import { isNativeAndroidApp } from '../../platform/nativeShieldBridge';
 
 interface VaultTabProps {
   services: AppServices;
@@ -12,6 +13,11 @@ interface VaultTabProps {
   query: string;
   filterType: DocType | 'all';
   pinnedOnly: boolean;
+  autoFileEnabled: boolean;
+  onToggleAutoFile: (next: boolean) => void;
+  onGmailAutoSync: (useSample?: boolean) => Promise<void>;
+  onDisconnectGmail: () => void;
+  onScanScreenshotsNow: () => Promise<void>;
   onQueryChange: (q: string) => void;
   onFilterChange: (f: DocType | 'all') => void;
   onPinnedOnlyChange: (p: boolean) => void;
@@ -37,6 +43,11 @@ export function VaultTab({
   query,
   filterType,
   pinnedOnly,
+  autoFileEnabled,
+  onToggleAutoFile,
+  onGmailAutoSync,
+  onDisconnectGmail,
+  onScanScreenshotsNow,
   onQueryChange,
   onFilterChange,
   onPinnedOnlyChange,
@@ -46,6 +57,16 @@ export function VaultTab({
 }: VaultTabProps) {
   const [subView, setSubView] = useState<'docs' | 'history'>('docs');
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [gmailBusy, setGmailBusy] = useState(false);
+
+  async function triggerGmailSync(useSample = false) {
+    setGmailBusy(true);
+    try {
+      await onGmailAutoSync(useSample);
+    } finally {
+      setGmailBusy(false);
+    }
+  }
 
   async function handleAddFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -136,6 +157,60 @@ export function VaultTab({
 
       {subView === 'docs' ? (
         <>
+          <div className="card-atelier p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-semibold flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                Zero-Manual Inbox (Gmail Purchases + Phone Screenshots)
+              </div>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Pulls receipts, IRCTC/flight tickets &amp; trial deadlines directly on-device—skip manual PDF uploads.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                disabled={gmailBusy}
+                onClick={() => void triggerGmailSync(!services.gmailSync.isConfigured)}
+                className="tactile control-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+              >
+                <Mail className="w-3.5 h-3.5" />
+                {gmailBusy
+                  ? 'Syncing...'
+                  : services.gmailSync.isConfigured
+                    ? services.gmailSync.isConnected
+                      ? 'Sync Gmail Now'
+                      : 'Connect Gmail Receipts'
+                    : 'Auto-Import Sample Inbox'}
+              </button>
+              {services.gmailSync.isConnected && (
+                <button
+                  onClick={onDisconnectGmail}
+                  className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+                >
+                  <Unlink className="w-3 h-3" /> Revoke
+                </button>
+              )}
+              <button
+                onClick={() => void onScanScreenshotsNow()}
+                className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                {isNativeAndroidApp() ? 'Scan Screenshots' : 'Screenshots (APK)'}
+              </button>
+              <button
+                onClick={() => onToggleAutoFile(!autoFileEnabled)}
+                className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold"
+                style={{
+                  backgroundColor: autoFileEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                  color: autoFileEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
+                }}
+              >
+                Auto-File: {autoFileEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />

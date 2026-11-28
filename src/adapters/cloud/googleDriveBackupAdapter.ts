@@ -1,31 +1,14 @@
 import type { VaultBackupPackage } from '../../core/domain/types';
 import type { IVaultStore } from '../../core/ports/interfaces';
 import { createEncryptedBackup, decryptBackupPackage } from '../../core/utils/vaultBackupCrypto';
+import {
+  getGoogleClientId,
+  requestGoogleAccessToken,
+  revokeGoogleAccessToken,
+} from './googleOAuthHelper';
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const BACKUP_FILE_NAME = 'checkfirst-encrypted-vault.vaultbak';
-
-interface GisTokenClient {
-  requestAccessToken: (opts?: { prompt?: string }) => void;
-}
-
-declare global {
-  interface Window {
-    google?: {
-      accounts?: {
-        oauth2?: {
-          initTokenClient: (config: {
-            client_id: string;
-            scope: string;
-            callback: (resp: { access_token?: string; error?: string }) => void;
-          }) => GisTokenClient;
-          revoke: (token: string, done?: () => void) => void;
-        };
-      };
-    };
-  }
-}
 
 /**
  * Restricted Google Drive Backup Adapter.
@@ -36,69 +19,23 @@ declare global {
  */
 export class GoogleDriveBackupAdapter {
   private accessToken: string | null = null;
-  private scriptLoaded = false;
 
   get isConfigured(): boolean {
-    return Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_ID.trim().length > 10);
+    return Boolean(getGoogleClientId());
   }
 
   get isConnected(): boolean {
     return this.accessToken !== null;
   }
 
-  private async loadGisScript(): Promise<void> {
-    if (this.scriptLoaded || window.google?.accounts?.oauth2) {
-      this.scriptLoaded = true;
-      return;
-    }
-    await new Promise<void>((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'https://accounts.google.com/gsi/client';
-      s.async = true;
-      s.defer = true;
-      s.onload = () => {
-        this.scriptLoaded = true;
-        resolve();
-      };
-      s.onerror = () => reject(new Error('Could not load Google Identity Services.'));
-      document.head.appendChild(s);
-    });
-  }
-
   async connectRestrictedDrive(): Promise<boolean> {
-    if (!this.isConfigured) {
-      throw new Error('Set VITE_GOOGLE_CLIENT_ID in .env to connect live Google Drive restricted backup.');
-    }
-    await this.loadGisScript();
-    return new Promise((resolve, reject) => {
-      const oauth2 = window.google?.accounts?.oauth2;
-      if (!oauth2) {
-        reject(new Error('Google OAuth client unavailable.'));
-        return;
-      }
-      const client = oauth2.initTokenClient({
-        client_id: GOOGLE_CLIENT_ID!,
-        scope: DRIVE_FILE_SCOPE,
-        callback: (resp) => {
-          if (resp.error || !resp.access_token) {
-            reject(new Error(resp.error ?? 'Permission declined.'));
-            return;
-          }
-          // Strictly volatile RAM only — never written to disk or CheckFirst servers
-          this.accessToken = resp.access_token;
-          resolve(true);
-        },
-      });
-      client.requestAccessToken({ prompt: 'consent' });
-    });
+    this.accessToken = await requestGoogleAccessToken(DRIVE_FILE_SCOPE, 'consent');
+    return true;
   }
 
   disconnect(): void {
-    const tok = this.accessToken;
+    revokeGoogleAccessToken(this.accessToken);
     this.accessToken = null;
-    if (tok && window.google?.accounts?.oauth2) {
-      window.google.accounts.oauth2.revoke(tok);
-    }
   }
 
   private async findExistingBackupFileId(): Promise<string | null> {

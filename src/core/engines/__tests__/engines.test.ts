@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { GmailAutoSyncAdapter, decodeBase64UrlUtf8, parseGmailApiPayloadToText } from '../../../adapters/cloud/gmailAutoSyncAdapter';
+import type { CheckHistoryRecord, DeadlineRecord, DocumentRecord, NeuralStatus } from '../../domain/types';
+import type { INotifier, IVaultStore } from '../../ports/interfaces';
 import { isPrivateOrBlockedHost } from '../../../../workers/edge-api/src/index';
-import type { DocumentRecord } from '../../domain/types';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../apkInspector';
+import { buildAutoDeadlines, buildAutoVaultDocument, hasMatchingDocument, shouldAutoFileAnalysis } from '../autoFilingEngine';
 import { analyzeBillMath } from '../billMathEngine';
 import { buildBloomFilterBytes, checkDomainInBloom, isKnownThreatDomain } from '../bloomThreatEngine';
 import { analyzeFinePrint } from '../finePrintEngine';
 import { classifyTextWithMl } from '../mlClassifier';
 import { buildIcsContent, extractDeadlineHints } from '../radarEngine';
 import { analyzeScamMessage } from '../scamEngine';
+import { DeterministicAnalyzer } from '../unifiedAnalyzer';
 import { inspectUrlsXRay } from '../urlForensics';
 import { cosineSimilarity, searchVaultDocuments } from '../vaultSearchEngine';
 
@@ -159,5 +163,103 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
 
     const xray = inspectUrlsXRay('https://example.com/item?utm_source=x&fbclid=y');
     expect(xray[0]?.cleanUrl).toBe('https://example.com/item');
+  });
+
+  it('auto-files bills/tickets/trials with deduplication while excluding phishing lures from Vault', () => {
+    const analyzer = new DeterministicAnalyzer();
+    const ticketText = 'IRCTC PNR 641-9920144 Vande Bharat Express Coach C2 Seat 18 Total ₹1,575';
+    const ticketReport = analyzer.analyze(ticketText);
+    const ticketDecision = shouldAutoFileAnalysis(ticketText, ticketReport);
+    expect(ticketDecision.shouldSaveDocument).toBe(true);
+    expect(ticketDecision.docType).toBe('ticket');
+
+    const doc = buildAutoVaultDocument({ text: ticketText, report: ticketReport, decision: ticketDecision, sourceTag: 'auto:1' });
+    expect(hasMatchingDocument([doc], ticketText, 'auto:1')).toBe(true);
+
+    const scamText = 'URGENT: Your SBI KYC is blocked! Verify immediately at http://sbi-yono-update.xyz';
+    const scamReport = analyzer.analyze(scamText, 'scam');
+    expect(shouldAutoFileAnalysis(scamText, scamReport).shouldSaveDocument).toBe(false);
+
+    const trialText = 'Notion Plus 14-day free trial. Renews monthly unless cancelled.';
+    const trialReport = analyzer.analyze(trialText, 'fine_print');
+    const created1 = buildAutoDeadlines(trialReport, undefined, [], trialText);
+    const created2 = buildAutoDeadlines(trialReport, undefined, created1, trialText);
+    expect(created1.length).toBeGreaterThan(0);
+    expect(created2.length).toBe(0);
+  });
+
+  it('decodes Gmail payloads and auto-syncs sample receipts + trials cleanly with zero duplicates', async () => {
+    const encoded = 'VEVTVF9SRUNFSVBU'; // TEST_RECEIPT
+    expect(decodeBase64UrlUtf8(encoded)).toBe('TEST_RECEIPT');
+
+    const parsed = parseGmailApiPayloadToText({
+      id: 'msg-42',
+      payload: {
+        headers: [
+          { name: 'From', value: 'billing@example.com' },
+          { name: 'Subject', value: 'Invoice #991' },
+        ],
+        mimeType: 'text/plain',
+        body: { data: encoded },
+      },
+    });
+    expect(parsed.sourceTag).toBe('gmail:msg-42');
+    expect(parsed.combinedText).toContain('Invoice #991');
+
+    const storedDocs: DocumentRecord[] = [];
+    const storedDeadlines: DeadlineRecord[] = [];
+    const storedHist: CheckHistoryRecord[] = [];
+    const mockVault: IVaultStore = {
+      init: async () => {},
+      listDocuments: async () => storedDocs,
+      saveDocument: async (d) => { storedDocs.push(d); },
+      togglePinDocument: async () => {},
+      deleteDocument: async () => {},
+      listDeadlines: async () => storedDeadlines,
+      saveDeadline: async (dl) => { storedDeadlines.push(dl); },
+      updateDeadlineStatus: async () => {},
+      deleteDeadline: async () => {},
+      listCheckHistory: async () => storedHist,
+      saveCheckHistory: async (h) => { storedHist.push(h); },
+      getPreference: async () => null,
+      setPreference: async () => {},
+      exportRawSnapshot: async () => ({ documents: storedDocs, deadlines: storedDeadlines, checkHistory: storedHist }),
+      importRawSnapshot: async () => 0,
+    };
+    const mockNeural = {
+      getStatus: (): NeuralStatus => ({ state: 'idle', progressPct: 0, detail: 'Idle', modelName: 'test-model' }),
+      subscribe: () => () => {},
+      warmUp: async () => false,
+      embed: async () => null,
+      scoreSemantics: async () => null,
+    };
+    const mockNotifier: INotifier = {
+      channel: 'test',
+      downloadIcs: () => {},
+      requestLocalNotificationPermission: async () => false,
+      scheduleLocalPreview: async () => false,
+    };
+
+    const gmail = new GmailAutoSyncAdapter();
+    const first = await gmail.syncPurchasesToVault({
+      vault: mockVault,
+      analyzer: new DeterministicAnalyzer(),
+      neural: mockNeural,
+      notifier: mockNotifier,
+      useSampleFallback: true,
+    });
+    expect(first.mode).toBe('sample-inbox');
+    expect(first.importedDocs).toBe(3);
+    expect(first.importedDeadlines).toBeGreaterThanOrEqual(2);
+
+    const second = await gmail.syncPurchasesToVault({
+      vault: mockVault,
+      analyzer: new DeterministicAnalyzer(),
+      neural: mockNeural,
+      notifier: mockNotifier,
+      useSampleFallback: true,
+    });
+    expect(second.importedDocs).toBe(0);
+    expect(second.skippedDuplicates).toBe(3);
   });
 });

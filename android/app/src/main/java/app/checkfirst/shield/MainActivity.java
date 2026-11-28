@@ -16,6 +16,6 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        CheckFirstShieldPlugin.captureIntent(this, intent);
+        CheckFirstShieldPlugin.captureAndEmit(this, intent);
     }
 }

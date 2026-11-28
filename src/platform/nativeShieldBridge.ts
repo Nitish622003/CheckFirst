@@ -8,10 +8,34 @@ export interface PendingShieldPayload {
   permissions?: string[];
 }
 
+export interface AutoCapturedNativeItem {
+  kind: 'scam_alert' | 'screenshot_ocr';
+  title: string;
+  text: string;
+  sourceTag: string;
+  riskReason?: string;
+  capturedAtMs: number;
+}
+
 export interface ShieldStatusNative {
   isNativeAndroid: boolean;
   dnsShieldActive: boolean;
   isDefaultBrowserRole: boolean;
+  silentPassEnabled: boolean;
+  notifScannerEnabled: boolean;
+  notificationAccessGranted: boolean;
+  screenshotWatcherEnabled: boolean;
+  mediaPermissionGranted: boolean;
+  feedSyncEnabled: boolean;
+}
+
+export interface NativeAutomationConfig {
+  silentPassEnabled?: boolean;
+  notifScannerEnabled?: boolean;
+  screenshotWatcherEnabled?: boolean;
+  feedSyncEnabled?: boolean;
+  feedUrl?: string;
+  blockedDomains?: string[];
 }
 
 interface CheckFirstShieldPlugin {
@@ -19,10 +43,30 @@ interface CheckFirstShieldPlugin {
   openUrlInExternalBrowser(options: { url: string }): Promise<{ opened: boolean }>;
   toggleDnsShield(options: { enable: boolean; blockedDomains: string[] }): Promise<{ active: boolean; reason?: string }>;
   getShieldStatus(): Promise<ShieldStatusNative>;
+  setAutomationConfig(options: NativeAutomationConfig): Promise<ShieldStatusNative>;
+  consumeAutoCapturedItems(): Promise<{ items: AutoCapturedNativeItem[] }>;
+  triggerScreenshotSweepNow(): Promise<{ queued: boolean; granted?: boolean }>;
   openLinkHandlerSettings(): Promise<void>;
+  openNotificationListenerSettings(): Promise<void>;
+  addListener(
+    eventName: 'shieldIntentReceived',
+    listenerFunc: (payload: PendingShieldPayload) => void
+  ): Promise<{ remove: () => Promise<void> }>;
 }
 
 const NativeShield = registerPlugin<CheckFirstShieldPlugin>('CheckFirstShield');
+
+const DEFAULT_STATUS: ShieldStatusNative = {
+  isNativeAndroid: false,
+  dnsShieldActive: false,
+  isDefaultBrowserRole: false,
+  silentPassEnabled: true,
+  notifScannerEnabled: false,
+  notificationAccessGranted: false,
+  screenshotWatcherEnabled: false,
+  mediaPermissionGranted: false,
+  feedSyncEnabled: true,
+};
 
 export function isNativeAndroidApp(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -34,6 +78,20 @@ export async function consumePendingShieldIntent(): Promise<PendingShieldPayload
     return await NativeShield.getPendingLaunchAction();
   } catch {
     return { kind: 'none' };
+  }
+}
+
+export async function addShieldIntentListener(
+  cb: (payload: PendingShieldPayload) => void
+): Promise<() => void> {
+  if (!isNativeAndroidApp()) return () => {};
+  try {
+    const handle = await NativeShield.addListener('shieldIntentReceived', cb);
+    return () => {
+      void handle.remove();
+    };
+  } catch {
+    return () => {};
   }
 }
 
@@ -50,7 +108,10 @@ export async function forwardSafeLinkToBrowser(url: string): Promise<boolean> {
   }
 }
 
-export async function toggleAndroidDnsShield(enable: boolean, blockedDomains: string[]): Promise<{ active: boolean; reason?: string }> {
+export async function toggleAndroidDnsShield(
+  enable: boolean,
+  blockedDomains: string[]
+): Promise<{ active: boolean; reason?: string }> {
   if (!isNativeAndroidApp()) {
     return { active: false, reason: 'Local DNS VPN Shield runs on the Android APK build.' };
   }
@@ -58,17 +119,64 @@ export async function toggleAndroidDnsShield(enable: boolean, blockedDomains: st
 }
 
 export async function fetchNativeShieldStatus(): Promise<ShieldStatusNative> {
-  if (!isNativeAndroidApp()) {
-    return { isNativeAndroid: false, dnsShieldActive: false, isDefaultBrowserRole: false };
-  }
+  if (!isNativeAndroidApp()) return DEFAULT_STATUS;
   try {
     return await NativeShield.getShieldStatus();
   } catch {
-    return { isNativeAndroid: true, dnsShieldActive: false, isDefaultBrowserRole: false };
+    return { ...DEFAULT_STATUS, isNativeAndroid: true };
+  }
+}
+
+export async function configureNativeAutomation(config: NativeAutomationConfig): Promise<ShieldStatusNative> {
+  if (!isNativeAndroidApp()) return DEFAULT_STATUS;
+  try {
+    return await NativeShield.setAutomationConfig(config);
+  } catch {
+    return { ...DEFAULT_STATUS, isNativeAndroid: true };
+  }
+}
+
+export async function consumeNativeAutoCapturedItems(): Promise<AutoCapturedNativeItem[]> {
+  if (!isNativeAndroidApp()) return [];
+  try {
+    const res = await NativeShield.consumeAutoCapturedItems();
+    return Array.isArray(res?.items) ? res.items : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function triggerNativeScreenshotSweep(): Promise<{ queued: boolean; granted?: boolean }> {
+  if (!isNativeAndroidApp()) {
+    return { queued: false, granted: false };
+  }
+  try {
+    return await NativeShield.triggerScreenshotSweepNow();
+  } catch {
+    return { queued: false, granted: false };
   }
 }
 
 export async function openAndroidLinkHandlerSettings(): Promise<void> {
   if (!isNativeAndroidApp()) return;
   await NativeShield.openLinkHandlerSettings();
+}
+
+export async function openAndroidNotificationListenerSettings(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  await NativeShield.openNotificationListenerSettings();
+}
+
+export function parseAutoIngestFromUrlHash(): { title?: string; text: string; sourceTag?: string } | null {
+  try {
+    const hash = window.location.hash || '';
+    if (!hash.startsWith('#auto-ingest=')) return null;
+    const raw = decodeURIComponent(hash.slice('#auto-ingest='.length));
+    const parsed = JSON.parse(raw) as { title?: string; text?: string; sourceTag?: string };
+    if (!parsed?.text || !parsed.text.trim()) return null;
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    return { title: parsed.title, text: parsed.text.trim(), sourceTag: parsed.sourceTag };
+  } catch {
+    return null;
+  }
 }

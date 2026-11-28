@@ -47,6 +47,8 @@ public class LocalDnsShieldVpnService extends VpnService {
                     }
                 }
             }
+        } else if (blockedDomains.isEmpty()) {
+            blockedDomains.addAll(NativeUrlFastGuard.getBlockedDomains(this));
         }
 
         if (vpnInterface == null) {

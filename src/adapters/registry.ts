@@ -1,6 +1,7 @@
 import { DeterministicAnalyzer } from '../core/engines/unifiedAnalyzer';
 import type { AppServices } from '../core/ports/interfaces';
 import { HybridAuthAdapter } from './auth/hybridAuthAdapter';
+import { GmailAutoSyncAdapter } from './cloud/gmailAutoSyncAdapter';
 import { GoogleDriveBackupAdapter } from './cloud/googleDriveBackupAdapter';
 import { LocalNotifierAdapter } from './free/localNotifierAdapter';
 import { LocalOcrAdapter } from './free/localOcrAdapter';
@@ -17,6 +18,7 @@ export function createAppServices(): AppServices {
     auth: new HybridAuthAdapter(),
     sync: new SupabaseSyncAdapter(),
     driveBackup: new GoogleDriveBackupAdapter(),
+    gmailSync: new GmailAutoSyncAdapter(),
     notifier: new LocalNotifierAdapter(),
     entitlements: {
       getCapabilities: () => ({

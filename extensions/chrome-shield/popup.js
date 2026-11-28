@@ -1,3 +1,22 @@
+const DEFAULT_APP_URL = 'http://localhost:5173/';
+
+const appUrlInput = document.getElementById('appUrlInput');
+
+chrome.storage?.local?.get(['checkfirstAppUrl'], (res) => {
+  appUrlInput.value = res?.checkfirstAppUrl || DEFAULT_APP_URL;
+});
+
+appUrlInput.addEventListener('change', () => {
+  const val = appUrlInput.value.trim() || DEFAULT_APP_URL;
+  chrome.storage?.local?.set({ checkfirstAppUrl: val });
+});
+
+document.getElementById('captureBtn').addEventListener('click', () => {
+  const target = (appUrlInput.value.trim() || DEFAULT_APP_URL).replace(/\/?$/, '/');
+  chrome.storage?.local?.set({ checkfirstAppUrl: target });
+  chrome.tabs.create({ url: target });
+});
+
 document.getElementById('checkBtn').addEventListener('click', () => {
   const raw = document.getElementById('urlInput').value.trim();
   const out = document.getElementById('out');
@@ -12,8 +31,8 @@ document.getElementById('checkBtn').addEventListener('click', () => {
     const alerts = [];
     if (host.includes('xn--') || /[^\x20-\x7E]/.test(host)) alerts.push('Lookalike Punycode chars');
     if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) alerts.push('Raw IP address link');
-    if (/\.(xyz|top|click|loan|buzz|tk)$/i.test(host)) alerts.push('High-risk domain extension');
-    if (/(hdfc|sbi|icici|paypal|amazon)/i.test(host) && !/(hdfcbank\.com|sbi\.co\.in|icicibank\.com|paypal\.com|amazon\.)/i.test(host)) {
+    if (/\.(xyz|top|click|loan|buzz|support|tk|ml|ga|cf|gq)$/i.test(host)) alerts.push('High-risk domain extension');
+    if (/(hdfc|sbi|icici|paypal|amazon|netflix|apple|uidai)/i.test(host) && !/(hdfcbank\.com|sbi\.co\.in|onlinesbi\.|icicibank\.com|paypal\.com|amazon\.|netflix\.com|apple\.com|uidai\.gov\.in)/i.test(host)) {
       alerts.push('Brand impersonation mismatch');
     }
     if (/\.apk(\?|$)/i.test(u.pathname)) alerts.push('Direct Android APK download');

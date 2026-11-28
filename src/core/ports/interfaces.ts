@@ -93,6 +93,26 @@ export interface IRestrictedCloudBackup {
   restoreEncryptedSnapshot(passphrase: string, vault: IVaultStore): Promise<number>;
 }
 
+export interface IGmailAutoSyncAdapter {
+  readonly isConfigured: boolean;
+  readonly isConnected: boolean;
+  connectGmailReadonly(): Promise<boolean>;
+  disconnect(): void;
+  syncPurchasesToVault(params: {
+    vault: IVaultStore;
+    analyzer: IAnalyzerEngine;
+    neural: INeuralEngine;
+    notifier: INotifier;
+    useSampleFallback?: boolean;
+  }): Promise<{
+    importedDocs: number;
+    importedDeadlines: number;
+    flaggedAlerts: number;
+    skippedDuplicates: number;
+    mode: 'live-gmail' | 'sample-inbox';
+  }>;
+}
+
 export interface INotifier {
   readonly channel: string;
   downloadIcs(deadline: DeadlineRecord): void;
@@ -112,6 +132,7 @@ export interface AppServices {
   auth: IAuthProvider;
   sync: ISyncEngine;
   driveBackup: IRestrictedCloudBackup;
+  gmailSync: IGmailAutoSyncAdapter;
   notifier: INotifier;
   entitlements: IEntitlementProvider;
 }

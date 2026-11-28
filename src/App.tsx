@@ -15,8 +15,25 @@ import type {
   UserSession,
 } from './core/domain/types';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from './core/engines/apkInspector';
+import {
+  buildAutoDeadlines,
+  buildAutoVaultDocument,
+  buildCheckHistoryEntry,
+  hasMatchingDocument,
+  shouldAutoFileAnalysis,
+} from './core/engines/autoFilingEngine';
 import { THREAT_FEED_PUBLIC_KEY_B64 } from './core/engines/threatFeedKey';
-import { consumePendingShieldIntent } from './platform/nativeShieldBridge';
+import { SEED_THREAT_DOMAINS_LIST } from './core/engines/threatSeedList';
+import {
+  addShieldIntentListener,
+  configureNativeAutomation,
+  consumeNativeAutoCapturedItems,
+  consumePendingShieldIntent,
+  parseAutoIngestFromUrlHash,
+  triggerNativeScreenshotSweep,
+  type AutoCapturedNativeItem,
+  type PendingShieldPayload,
+} from './platform/nativeShieldBridge';
 import { applyTheme, THEME_CATALOG } from './themes/themes';
 import { AuthModal } from './ui/components/AuthModal';
 import { PassiveShieldSheet } from './ui/components/PassiveShieldSheet';
@@ -45,7 +62,8 @@ export function App() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [shieldOpen, setShieldOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; undo?: () => Promise<void> } | null>(null);
+  const [autoFileEnabled, setAutoFileEnabled] = useState(true);
 
   const [user, setUser] = useState<UserSession | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(services.sync.getStatus());
@@ -63,12 +81,14 @@ export function App() {
   const [nativeApkReport, setNativeApkReport] = useState<AnalysisReport | null>(null);
 
   const stageRef = useRef<HTMLElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 2600);
+  const showToast = useCallback((msg: string, undo?: () => Promise<void>) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast({ msg, undo });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((curr) => (curr?.msg === msg ? null : curr));
+    }, undo ? 5000 : 2600);
   }, []);
 
   const refreshVault = useCallback(
@@ -101,9 +121,110 @@ export function App() {
     [services, user, refreshVault, refreshRadar]
   );
 
+  const ingestZeroManualItems = useCallback(
+    async (items: Array<{ kind?: string; title?: string; text: string; sourceTag?: string; openInCheck?: boolean }>) => {
+      if (items.length === 0) return;
+      const [existingDocs, existingDeadlines] = await Promise.all([
+        services.vault.listDocuments(),
+        services.vault.listDeadlines(),
+      ]);
+      const docsCopy = [...existingDocs];
+      const deadlinesCopy = [...existingDeadlines];
+      let savedDocsCount = 0;
+      let savedDeadlinesCount = 0;
+      let lastText: string | undefined;
+
+      for (const item of items) {
+        if (!item.text?.trim()) continue;
+        lastText = item.text;
+
+        if (item.sourceTag && hasMatchingDocument(docsCopy, item.text, item.sourceTag)) {
+          continue;
+        }
+
+        const neuralScore = services.neural.getStatus().state === 'ready'
+          ? await services.neural.scoreSemantics(item.text)
+          : null;
+        const report = services.analyzer.analyze(item.text, undefined, neuralScore);
+        await services.vault.saveCheckHistory(buildCheckHistoryEntry(item.text, report));
+
+        const decision = shouldAutoFileAnalysis(item.text, report);
+        if ((decision.shouldSaveDocument || decision.shouldTrackDeadlines) && !hasMatchingDocument(docsCopy, item.text, item.sourceTag)) {
+          let docId: string | undefined;
+          if (decision.shouldSaveDocument) {
+            const emb = services.neural.getStatus().state === 'ready'
+              ? (await services.neural.embed(item.text)) ?? undefined
+              : undefined;
+            const doc = buildAutoVaultDocument({
+              text: item.text,
+              report,
+              decision: {
+                ...decision,
+                title: item.title?.trim() ? item.title.trim().slice(0, 64) : decision.title,
+              },
+              sourceTag: item.sourceTag,
+              embedding: emb,
+            });
+            await services.vault.saveDocument(doc);
+            docsCopy.push(doc);
+            docId = doc.id;
+            savedDocsCount++;
+          }
+          if (decision.shouldTrackDeadlines) {
+            const newDeadlines = buildAutoDeadlines(report, docId, deadlinesCopy, item.text);
+            for (const dl of newDeadlines) {
+              await services.vault.saveDeadline(dl);
+              deadlinesCopy.push(dl);
+              savedDeadlinesCount++;
+              if (dl.deadlineType === 'trial' || dl.deadlineType === 'return') {
+                void services.notifier.scheduleLocalPreview(dl);
+              }
+            }
+          }
+        }
+      }
+
+      if (savedDocsCount > 0 || savedDeadlinesCount > 0) {
+        await Promise.all([refreshVault(), refreshRadar()]);
+        showToast(
+          `Zero-Manual Captured: ${savedDocsCount} Vault item${savedDocsCount === 1 ? '' : 's'} + ${savedDeadlinesCount} Radar alert${savedDeadlinesCount === 1 ? '' : 's'}`
+        );
+      } else if (items.length > 0) {
+        await refreshVault();
+      }
+      if (lastText && items.some((i) => i.openInCheck)) {
+        setCheckSeedText(lastText);
+        setTab('check');
+      }
+    },
+    [services, refreshVault, refreshRadar, showToast]
+  );
+
+  const applyPendingIntent = useCallback(
+    async (pendingIntent: PendingShieldPayload) => {
+      if (pendingIntent.kind === 'url' && pendingIntent.url) {
+        setGatekeeperUrl(pendingIntent.url);
+        setCheckSeedText(pendingIntent.url);
+        setTab('check');
+      } else if (pendingIntent.kind === 'text' && pendingIntent.text) {
+        setGatekeeperUrl(null);
+        setNativeApkReport(null);
+        setCheckSeedText(pendingIntent.text);
+        setTab('check');
+        await ingestZeroManualItems([{ text: pendingIntent.text, sourceTag: `share:${Date.now()}`, openInCheck: true }]);
+      } else if (pendingIntent.kind === 'apk') {
+        const rep = buildApkRiskReport(pendingIntent.fileName ?? 'shared.apk', pendingIntent.permissions ?? []);
+        setNativeApkReport(rep);
+        setTab('check');
+      }
+    },
+    [ingestZeroManualItems]
+  );
+
   const refreshThreatFeed = useCallback(async () => {
     const res = await syncLocalThreatFeed(THREAT_FEED_PUBLIC_KEY_B64);
     setThreatFeedInfo(res);
+    void configureNativeAutomation({ blockedDomains: SEED_THREAT_DOMAINS_LIST });
     if (res.loaded) {
       showToast(`Signed threat feed active (${res.domains} domains verified)`);
     }
@@ -116,36 +237,65 @@ export function App() {
       setUser(u);
       void services.sync.syncNow(u, services.vault);
     });
+    let removeIntentListener: () => void = () => {};
+
+    async function drainNativeAutomation() {
+      const [pending, captured] = await Promise.all([
+        consumePendingShieldIntent(),
+        consumeNativeAutoCapturedItems(),
+      ]);
+      if (pending.kind !== 'none') {
+        await applyPendingIntent(pending);
+      }
+      if (captured.length > 0) {
+        await ingestZeroManualItems(
+          captured.map((c: AutoCapturedNativeItem) => ({
+            title: c.title,
+            text: c.text,
+            sourceTag: c.sourceTag,
+            openInCheck: c.kind === 'scam_alert',
+          }))
+        );
+      }
+      const extItem = parseAutoIngestFromUrlHash();
+      if (extItem) {
+        await ingestZeroManualItems([{ ...extItem, openInCheck: true }]);
+      }
+    }
+
+    function onVisibilityOrHash() {
+      if (document.visibilityState === 'visible') {
+        void drainNativeAutomation();
+      }
+    }
 
     async function boot() {
       await services.vault.init();
-      const savedTheme = (await services.vault.getPreference('theme')) as ThemeId | null;
+      const [savedTheme, savedAutoFile] = await Promise.all([
+        services.vault.getPreference('theme'),
+        services.vault.getPreference('auto_file'),
+      ]);
       const valid = THEME_CATALOG.some((t) => t.id === savedTheme) ? (savedTheme as ThemeId) : 'atelier-ivory';
       setTheme(valid);
       applyTheme(valid);
+      setAutoFileEnabled(savedAutoFile !== 'false');
 
-      const [session, feedRes, pendingIntent] = await Promise.all([
+      const [session, feedRes] = await Promise.all([
         services.auth.getSession(),
         syncLocalThreatFeed(THREAT_FEED_PUBLIC_KEY_B64),
-        consumePendingShieldIntent(),
       ]);
 
       setUser(session);
       setThreatFeedInfo(feedRes);
+      void configureNativeAutomation({ blockedDomains: SEED_THREAT_DOMAINS_LIST });
 
-      if (pendingIntent.kind === 'url' && pendingIntent.url) {
-        setGatekeeperUrl(pendingIntent.url);
-        setCheckSeedText(pendingIntent.url);
-        setTab('check');
-      } else if (pendingIntent.kind === 'text' && pendingIntent.text) {
-        setCheckSeedText(pendingIntent.text);
-        setTab('check');
-      } else if (pendingIntent.kind === 'apk') {
-        const rep = buildApkRiskReport(pendingIntent.fileName ?? 'shared.apk', pendingIntent.permissions ?? []);
-        setNativeApkReport(rep);
-        setTab('check');
-      }
+      removeIntentListener = await addShieldIntentListener((payload) => {
+        void applyPendingIntent(payload);
+      });
+      document.addEventListener('visibilitychange', onVisibilityOrHash);
+      window.addEventListener('hashchange', onVisibilityOrHash);
 
+      await drainNativeAutomation();
       await Promise.all([refreshVault('', 'all', false), refreshRadar()]);
       if (session) {
         await services.sync.syncNow(session, services.vault);
@@ -158,8 +308,11 @@ export function App() {
       unsubNeural();
       unsubSync();
       unsubAuth();
+      removeIntentListener();
+      document.removeEventListener('visibilitychange', onVisibilityOrHash);
+      window.removeEventListener('hashchange', onVisibilityOrHash);
     };
-  }, [services, refreshVault, refreshRadar]);
+  }, [services, refreshVault, refreshRadar, applyPendingIntent, ingestZeroManualItems]);
 
   useEffect(() => {
     if (ready) {
@@ -192,6 +345,62 @@ export function App() {
     setNativeApkReport(rep);
     setTab('check');
     showToast(`APK "${file.name}" analyzed locally!`);
+  }
+
+  async function handleToggleAutoFile(next: boolean) {
+    setAutoFileEnabled(next);
+    await services.vault.setPreference('auto_file', next ? 'true' : 'false');
+    showToast(next ? 'Auto-File Bills & Radar: ON' : 'Auto-File paused (manual save only)');
+  }
+
+  async function handleGmailAutoSync(useSample = false) {
+    try {
+      const summary = await services.gmailSync.syncPurchasesToVault({
+        vault: services.vault,
+        analyzer: services.analyzer,
+        neural: services.neural,
+        notifier: services.notifier,
+        useSampleFallback: useSample,
+      });
+      await Promise.all([refreshVault(), refreshRadar()]);
+      const tag = summary.mode === 'live-gmail' ? 'Gmail' : 'Sample Inbox';
+      showToast(
+        `${tag} Sync: +${summary.importedDocs} Vault item(s), +${summary.importedDeadlines} Radar date(s) (${summary.skippedDuplicates} skipped)`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gmail Auto-Sync failed.');
+    }
+  }
+
+  function handleDisconnectGmail() {
+    services.gmailSync.disconnect();
+    showToast('Disconnected read-only Gmail access.');
+  }
+
+  async function handleScanScreenshotsNow() {
+    const res = await triggerNativeScreenshotSweep();
+    if (!res.queued) {
+      showToast(
+        res.granted === false
+          ? 'Grant Photos/Images access in Android to auto-scan receipt screenshots.'
+          : 'Screenshot ML Kit Auto-Watcher runs on the Android APK build.'
+      );
+      return;
+    }
+    showToast('Scanning recent phone screenshots with on-device ML Kit...');
+    window.setTimeout(async () => {
+      const captured = await consumeNativeAutoCapturedItems();
+      if (captured.length > 0) {
+        await ingestZeroManualItems(
+          captured.map((c) => ({
+            title: c.title,
+            text: c.text,
+            sourceTag: c.sourceTag,
+            openInCheck: c.kind === 'scam_alert',
+          }))
+        );
+      }
+    }, 2800);
   }
 
   const activeThemeMeta = THEME_CATALOG.find((t) => t.id === theme) ?? THEME_CATALOG[0];
@@ -415,6 +624,9 @@ export function App() {
               services={services}
               neuralStatus={neuralStatus}
               checkHistory={checkHistory}
+              documents={documents}
+              deadlines={deadlines}
+              autoFileEnabled={autoFileEnabled}
               initialText={checkSeedText}
               gatekeeperUrl={gatekeeperUrl}
               nativeApkReport={nativeApkReport}
@@ -435,6 +647,11 @@ export function App() {
               query={vaultQuery}
               filterType={vaultFilter}
               pinnedOnly={pinnedOnly}
+              autoFileEnabled={autoFileEnabled}
+              onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+              onGmailAutoSync={handleGmailAutoSync}
+              onDisconnectGmail={handleDisconnectGmail}
+              onScanScreenshotsNow={handleScanScreenshotsNow}
               onQueryChange={setVaultQuery}
               onFilterChange={setVaultFilter}
               onPinnedOnlyChange={setPinnedOnly}
@@ -492,6 +709,9 @@ export function App() {
       <PassiveShieldSheet
         open={shieldOpen}
         threatFeedInfo={threatFeedInfo}
+        autoFileEnabled={autoFileEnabled}
+        onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+        onScanScreenshotsNow={handleScanScreenshotsNow}
         onApkSelected={handleInspectApkFromSheet}
         onRefreshThreatFeed={refreshThreatFeed}
         onClose={() => setShieldOpen(false)}
@@ -511,10 +731,24 @@ export function App() {
 
       {toast && (
         <div
-          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 control-atelier text-xs font-semibold shadow-lg max-w-[90vw] text-center"
+          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 control-atelier text-xs font-semibold shadow-lg max-w-[90vw] flex items-center gap-3"
           style={{ backgroundColor: 'var(--text-main)', color: 'var(--bg-card)' }}
         >
-          {toast}
+          <span>{toast.msg}</span>
+          {toast.undo && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.undo;
+                setToast(null);
+                if (fn) void fn();
+              }}
+              className="underline font-bold shrink-0"
+              style={{ color: 'var(--accent)' }}
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
     </div>

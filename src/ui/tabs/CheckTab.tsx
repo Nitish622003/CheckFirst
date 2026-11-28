@@ -28,6 +28,12 @@ import type {
   NeuralStatus,
 } from '../../core/domain/types';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../../core/engines/apkInspector';
+import {
+  buildAutoDeadlines,
+  buildAutoVaultDocument,
+  hasMatchingDocument,
+  shouldAutoFileAnalysis,
+} from '../../core/engines/autoFilingEngine';
 import { detectCheckKind } from '../../core/engines/unifiedAnalyzer';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
@@ -74,6 +80,9 @@ interface CheckTabProps {
   services: AppServices;
   neuralStatus: NeuralStatus;
   checkHistory: CheckHistoryRecord[];
+  documents: DocumentRecord[];
+  deadlines: DeadlineRecord[];
+  autoFileEnabled: boolean;
   initialText?: string;
   gatekeeperUrl?: string | null;
   nativeApkReport?: AnalysisReport | null;
@@ -81,13 +90,16 @@ interface CheckTabProps {
   onSavedToVault: () => Promise<void>;
   onSavedToRadar: () => Promise<void>;
   onHistoryAdded: () => Promise<void>;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, undoAction?: () => Promise<void>) => void;
 }
 
 export function CheckTab({
   services,
   neuralStatus,
   checkHistory,
+  documents,
+  deadlines,
+  autoFileEnabled,
   initialText,
   gatekeeperUrl,
   nativeApkReport,
@@ -119,7 +131,7 @@ export function CheckTab({
     return { chars: inputText.length, links, amounts, detected };
   }, [inputText, preferredMode]);
 
-  async function executeAnalysis(text: string, mode: 'auto' | CheckKind, saveLog = false) {
+  async function executeAnalysis(text: string, mode: 'auto' | CheckKind, saveLog = false, allowAutoFile = false, previewUrl?: string) {
     if (!text.trim()) {
       onToast('Paste a message, bill, or upload a photo/PDF/.apk first.');
       return;
@@ -146,6 +158,52 @@ export function CheckTab({
         analyzedAtUtc: res.analyzedAtUtc,
       });
       await onHistoryAdded();
+    }
+
+    if (allowAutoFile && autoFileEnabled) {
+      const decision = shouldAutoFileAnalysis(text, res);
+      if ((decision.shouldSaveDocument || decision.shouldTrackDeadlines) && !hasMatchingDocument(documents, text)) {
+        let savedDocId: string | undefined;
+        const createdDeadlineIds: string[] = [];
+
+        if (decision.shouldSaveDocument) {
+          const embedding = neuralStatus.state === 'ready' ? (await services.neural.embed(text)) ?? undefined : undefined;
+          const doc = buildAutoVaultDocument({
+            text,
+            report: res,
+            decision,
+            previewDataUrl: previewUrl ?? previewOrig ?? undefined,
+            embedding,
+          });
+          await services.vault.saveDocument(doc);
+          savedDocId = doc.id;
+          await onSavedToVault();
+        }
+
+        if (decision.shouldTrackDeadlines) {
+          const newDeadlines = buildAutoDeadlines(res, savedDocId, deadlines, text);
+          for (const dl of newDeadlines) {
+            await services.vault.saveDeadline(dl);
+            createdDeadlineIds.push(dl.id);
+            if (dl.deadlineType === 'trial' || dl.deadlineType === 'return') {
+              void services.notifier.scheduleLocalPreview(dl);
+            }
+          }
+          if (newDeadlines.length > 0) await onSavedToRadar();
+        }
+
+        if (savedDocId || createdDeadlineIds.length > 0) {
+          const parts: string[] = [];
+          if (savedDocId) parts.push(`Saved to Vault (${decision.docType})`);
+          if (createdDeadlineIds.length > 0) parts.push(`${createdDeadlineIds.length} Radar date${createdDeadlineIds.length > 1 ? 's' : ''}`);
+          onToast(`Auto-filed: ${parts.join(' + ')}`, async () => {
+            if (savedDocId) await services.vault.deleteDocument(savedDocId);
+            for (const dlId of createdDeadlineIds) await services.vault.deleteDeadline(dlId);
+            await Promise.all([onSavedToVault(), onSavedToRadar()]);
+            onToast('Auto-filing undone.');
+          });
+        }
+      }
     }
   }
 
@@ -229,8 +287,10 @@ export function CheckTab({
       setPreviewOrig(extracted.previewDataUrl ?? null);
       setPreviewEnhanced(extracted.enhancedPreviewDataUrl ?? null);
       setInputText(extracted.text);
-      await executeAnalysis(extracted.text, preferredMode, true);
-      onToast(`CV + OCR scanned ${file.name} (${Math.round(extracted.confidence * 100)}% confidence)`);
+      await executeAnalysis(extracted.text, preferredMode, true, true, extracted.previewDataUrl);
+      if (!autoFileEnabled) {
+        onToast(`CV + OCR scanned ${file.name} (${Math.round(extracted.confidence * 100)}% confidence)`);
+      }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not scan file.');
     } finally {
@@ -537,7 +597,7 @@ export function CheckTab({
               </div>
 
               <button
-                onClick={() => void executeAnalysis(inputText, preferredMode, true)}
+                onClick={() => void executeAnalysis(inputText, preferredMode, true, true)}
                 className="tactile control-atelier px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
               >

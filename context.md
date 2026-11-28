@@ -104,3 +104,20 @@
   * [x] Android `ACTION_VIEW` Link Gatekeeper (`MainActivity.java`, `CheckFirstShieldPlugin.java`, `src/platform/nativeShieldBridge.ts`, `PassiveShieldSheet.tsx`) + external browser handoff (`openUrlInExternalBrowser`).
   * [x] On-device loopback DNS Shield (`LocalDnsShieldVpnService.java` blocking flagged domains locally over `VpnService` with zero remote DNS servers).
   * [x] Chrome / Edge MV3 passive shield extension (`extensions/chrome-shield/`) flagging deceptive/shortened/APK links directly inside WhatsApp Web & Gmail.
+
+---
+
+### Milestone D — Zero-Manual Automation & Mobile Polish (Completed & Verified)
+* [x] **D1. Invisible Mobile Scrollbars & Bottom Sheet UI (`src/index.css`, `src/App.tsx`, `src/ui/tabs/VaultTab.tsx`, `ThemeBackupSheet.tsx`):**
+  * Removed clunky mobile horizontal theme bar (`hidden lg:flex`), made mobile header theme badge tappable, wrapped Vault filter chips (`flex-wrap`), added rounded-top bottom-sheet styling (`.sheet-atelier`), and hid all scrollbars cleanly across the UI.
+* [x] **D2. Headless `<5ms` Safe-Link Pass-Through & Live Warm `onNewIntent` (`LinkGatekeeperActivity.java`, `NativeUrlFastGuard.java`):**
+  * Safe `https://` taps strip tracking params and launch Chrome invisibly (`Theme.NoDisplay`) with zero WebView flash; suspicious, shortened, Punycode, `.apk`, or lookalike domains open `MainActivity` with the full Ensemble warning card.
+  * Warm resumes & shares emit live `shieldIntentReceived` events into React without needing a cold restart.
+* [x] **D3. Background Feed Sync, Opt-In Notification Pre-Scanner & ML Kit Screenshot Auto-Watcher:**
+  * `ThreatFeedSyncWorker.java` (`WorkManager` 24h periodic sync) keeps offline threat lists and DNS Shield updated automatically.
+  * `CheckFirstNotificationListenerService.java` (opt-in `NotificationListenerService` with Prominent Disclosure) inspects incoming SMS/WhatsApp/Telegram banners in RAM and alerts users *before* they tap malicious links or `.apk` lures.
+  * `ScreenshotWatcherWorker.java` (`MediaStore` + Google Play Services `play-services-mlkit-text-recognition:19.0.1`) runs on-device OCR on new receipt/ticket screenshots and queues them automatically into Vault & Radar.
+* [x] **D4. Zero-Upload Gmail Purchases/Trials Auto-Sync, Auto-Filing (+ Undo) & Extension Auto-Capture:**
+  * `src/core/engines/autoFilingEngine.ts` + `CheckTab.tsx` auto-file scanned bills, tickets & trial/warranty deadlines into Vault + Radar with 1-tap `Undo`.
+  * `src/adapters/cloud/gmailAutoSyncAdapter.ts` (sharing `googleOAuthHelper.ts` with `googleDriveBackupAdapter.ts`) syncs read-only `gmail.readonly` transactional mail (`category:purchases`) locally into Vault & Radar with deduplication and offline sample inbox preview.
+  * `extensions/chrome-shield/` adds 1-click floating **`CheckFirst: Auto-Save Bill / Trial`** capture (`#auto-ingest=`) on transactional web pages & Gmail.
