@@ -1,5 +1,6 @@
 import type { AnalysisReport, BillMathSummary, FindingItem, MathLineItem, RiskLevel } from '../domain/types';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc, parseAmountToMinor } from '../utils/ids';
+import { classifyTextWithMl } from './mlClassifier';
 
 const MAX_LINES = 250;
 
@@ -25,7 +26,6 @@ function extractTrailingAmount(line: string): { label: string; amountMinor: numb
   const labelPart = trimmed.slice(0, amtMatch.index).replace(/[-:.\s]+$/, '').trim();
   if (!labelPart) return null;
 
-  // Detect qty like "2 x Burger" or "Butter Naan x2"
   let qty = 1;
   const qtyFront = labelPart.match(/^(\d{1,3})\s*[x×]\s+(.+)$/i);
   const qtyBack = labelPart.match(/^(.+?)\s+[x×]\s*(\d{1,3})$/i);
@@ -45,7 +45,7 @@ function extractTrailingAmount(line: string): { label: string; amountMinor: numb
   };
 }
 
-export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.1'): AnalysisReport {
+export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.2'): AnalysisReport {
   const currency = detectCurrencySymbol(rawText);
   const lines = rawText.split(/\r?\n/).slice(0, MAX_LINES);
   const findings: FindingItem[] = [];
@@ -81,12 +81,22 @@ export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.1'):
     if (FEE_KEYWORD.test(label)) {
       feesMinor += amountMinor;
       const isOptionalService = /service\s*charge/i.test(label);
+      items.push({
+        id: newId(),
+        label,
+        qty: 1,
+        unitMinor: amountMinor,
+        totalMinor: amountMinor,
+        isFee: true,
+        included: true,
+      });
       findings.push({
         tag: isOptionalService ? 'OPTIONAL FEE' : 'EXTRA FEE',
+        source: 'rule',
         severity: 'warn',
         title: `${label} (${formatMinorCurrency(amountMinor, currency)}) added`,
         detail: isOptionalService
-          ? 'Restaurant service charges are optional in many regions—check if you meant to pay both service charge and tip.'
+          ? 'Restaurant service charges are optional in many regions—toggle it off below to preview your fair total.'
           : 'Extra surcharge/convenience fee spotted on this bill.',
         excerpt: line.trim(),
       });
@@ -94,20 +104,23 @@ export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.1'):
     }
 
     items.push({
+      id: newId(),
       label,
       qty,
       unitMinor: Math.round(amountMinor / qty),
       totalMinor: amountMinor,
+      isFee: false,
+      included: true,
     });
   }
 
-  const computedItemsSubtotal = items.reduce((sum, it) => sum + it.totalMinor, 0);
-  const effectiveSubtotal = items.length > 0 ? computedItemsSubtotal : printedSubtotalMinor ?? 0;
+  const productItems = items.filter((i) => !i.isFee);
+  const computedItemsSubtotal = productItems.reduce((sum, it) => sum + it.totalMinor, 0);
+  const effectiveSubtotal = productItems.length > 0 ? computedItemsSubtotal : printedSubtotalMinor ?? 0;
   const expectedTotalMinor = Math.max(0, effectiveSubtotal + taxMinor + feesMinor - discountMinor);
 
-  // Check duplicate items
   const seen = new Map<string, number>();
-  for (const item of items) {
+  for (const item of productItems) {
     const key = `${item.label.toLowerCase()}::${item.totalMinor}`;
     seen.set(key, (seen.get(key) ?? 0) + 1);
   }
@@ -116,33 +129,34 @@ export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.1'):
       const [label, minorStr] = key.split('::');
       findings.push({
         tag: 'DUPLICATE LINE',
+        source: 'rule',
         severity: 'warn',
         title: `"${label}" (${formatMinorCurrency(Number(minorStr), currency)}) appears ${count} times`,
-        detail: 'Check whether you ordered this twice or it was billed twice by mistake.',
+        detail: 'Check whether you ordered this twice or it was double-billed.',
       });
     }
   }
 
-  // Check subtotal discrepancy if both exist
-  if (items.length > 0 && printedSubtotalMinor !== null && printedSubtotalMinor !== computedItemsSubtotal) {
+  if (productItems.length > 0 && printedSubtotalMinor !== null && printedSubtotalMinor !== computedItemsSubtotal) {
     const diff = printedSubtotalMinor - computedItemsSubtotal;
     findings.push({
       tag: 'SUBTOTAL OFF',
+      source: 'rule',
       severity: 'high',
-      title: `Printed subtotal (${formatMinorCurrency(printedSubtotalMinor, currency)}) doesn't match item sum (${formatMinorCurrency(computedItemsSubtotal, currency)})`,
-      detail: `Difference of ${formatMinorCurrency(Math.abs(diff), currency)} detected before taxes.`,
+      title: `Printed subtotal (${formatMinorCurrency(printedSubtotalMinor, currency)}) differs from item sum (${formatMinorCurrency(computedItemsSubtotal, currency)})`,
+      detail: `Difference of ${formatMinorCurrency(Math.abs(diff), currency)} before taxes.`,
     });
   }
 
-  // Check tax sanity
   if (effectiveSubtotal > 0 && taxMinor > 0) {
     const taxPct = (taxMinor / effectiveSubtotal) * 100;
     if (taxPct > 28) {
       findings.push({
         tag: 'HIGH TAX %',
+        source: 'rule',
         severity: 'warn',
         title: `Effective tax looks unusually high (${taxPct.toFixed(1)}%)`,
-        detail: 'Verify whether taxes were applied twice or calculated on top of extra fees.',
+        detail: 'Verify taxes were not charged twice or stacked on optional fees.',
       });
     }
   }
@@ -154,6 +168,7 @@ export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.1'):
       const over = discrepancyMinor > 0;
       findings.unshift({
         tag: over ? 'OVERCHARGE' : 'MATH MISMATCH',
+        source: 'rule',
         severity: over ? 'high' : 'warn',
         title: `Bill total is ${formatMinorCurrency(Math.abs(discrepancyMinor), currency)} ${over ? 'higher' : 'lower'} than itemized math`,
         detail: `Printed ${formatMinorCurrency(printedTotalMinor, currency)} vs calculated ${formatMinorCurrency(expectedTotalMinor, currency)}.`,
@@ -161,6 +176,7 @@ export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.1'):
     }
   }
 
+  const ml = classifyTextWithMl(rawText);
   const mathSummary: BillMathSummary = {
     currency,
     itemsSubtotalMinor: effectiveSubtotal,
@@ -176,49 +192,56 @@ export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.1'):
   const hasHigh = findings.some((f) => f.severity === 'high');
   const hasWarn = findings.some((f) => f.severity === 'warn');
   const riskLevel: RiskLevel = hasHigh ? 'high' : hasWarn ? 'warn' : 'low';
+  const detScore = riskLevel === 'high' ? 84 : riskLevel === 'warn' ? 46 : 8;
 
   if (findings.length === 0) {
     findings.push({
-      tag: items.length > 0 ? 'MATH VERIFIED' : 'NEED CLEARER LINES',
+      tag: productItems.length > 0 ? 'MATH VERIFIED' : 'NEED CLEARER LINES',
+      source: 'rule',
       severity: 'low',
       title:
-        items.length > 0
-          ? `All ${items.length} line items add up cleanly`
+        productItems.length > 0
+          ? `All ${productItems.length} line items add up cleanly`
           : 'Not enough itemized price lines found to verify sum',
       detail:
-        items.length > 0
+        productItems.length > 0
           ? `Calculated total matches ${formatMinorCurrency(expectedTotalMinor, currency)} with no extra fees.`
-          : 'Try pasting lines formatted like "Item Name  240" or scanning a clearer crop of the bill.',
+          : 'Paste lines formatted like "Item Name  240" or scan a crisp bill photo.',
     });
   }
-
-  const headline =
-    riskLevel === 'high' && discrepancyMinor
-      ? `Check Before Paying — ${formatMinorCurrency(Math.abs(discrepancyMinor), currency)} Math Mismatch`
-      : riskLevel === 'warn'
-        ? `Caution — ${findings.length} Bill Note${findings.length > 1 ? 's' : ''} Found`
-        : items.length > 0
-          ? 'Bill Math Verified — Looks Fair'
-          : 'Add Item Lines for Full Verification';
-
-  const suggestedReply =
-    riskLevel !== 'low'
-      ? `Hi, could you please review this bill? My itemized sum comes to ${formatMinorCurrency(expectedTotalMinor, currency)}${feesMinor > 0 ? ` (including ${formatMinorCurrency(feesMinor, currency)} in extra fees)` : ''}, whereas the total shows ${printedTotalMinor !== null ? formatMinorCurrency(printedTotalMinor, currency) : 'a different amount'}.`
-      : undefined;
 
   return {
     id: newId(),
     kind: 'bill_math',
     riskLevel,
-    score: riskLevel === 'high' ? 80 : riskLevel === 'warn' ? 45 : 5,
-    headline,
+    score: detScore,
+    headline:
+      riskLevel === 'high' && discrepancyMinor
+        ? `Check Before Paying — ${formatMinorCurrency(Math.abs(discrepancyMinor), currency)} Math Mismatch`
+        : riskLevel === 'warn'
+          ? `Caution — ${findings.length} Bill Note${findings.length > 1 ? 's' : ''} Found`
+          : productItems.length > 0
+            ? 'Bill Math Verified — Looks Fair'
+            : 'Add Item Lines for Full Verification',
     summary:
       printedTotalMinor !== null
         ? `Printed total: ${formatMinorCurrency(printedTotalMinor, currency)} • Calculated: ${formatMinorCurrency(expectedTotalMinor, currency)}`
-        : `Calculated from ${items.length} detected item line${items.length === 1 ? '' : 's'}.`,
+        : `Calculated from ${productItems.length} detected item line${productItems.length === 1 ? '' : 's'}.`,
     findings,
+    ensemble: {
+      deterministicScore: detScore,
+      mlScore: Math.round(ml.probs.bill * 100),
+      neuralScore: null,
+      neuralActive: false,
+      mlLabel: ml.predicted,
+      finalScore: detScore,
+    },
+    urlXRay: [],
     mathSummary,
-    suggestedReply,
+    suggestedReply:
+      riskLevel !== 'low'
+        ? `Hi, could you please review this bill? My itemized sum comes to ${formatMinorCurrency(expectedTotalMinor, currency)}${feesMinor > 0 ? ` (including ${formatMinorCurrency(feesMinor, currency)} in extra fees)` : ''}, whereas the total shows ${printedTotalMinor !== null ? formatMinorCurrency(printedTotalMinor, currency) : 'a different amount'}.`
+        : undefined,
     deadlineHints: [],
     rulepackVersion,
     analyzedAtUtc: nowUtc(),

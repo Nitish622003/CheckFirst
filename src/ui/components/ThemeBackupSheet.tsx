@@ -1,8 +1,8 @@
 import { useState, type ChangeEvent } from 'react';
 import { Check, Download, Lock, ShieldCheck, Upload, X } from 'lucide-react';
 import type { ThemeId, VaultBackupPackage } from '../../core/domain/types';
-import { createEncryptedBackup, decryptBackupPackage } from '../../core/utils/vaultBackupCrypto';
 import type { IVaultStore } from '../../core/ports/interfaces';
+import { createEncryptedBackup, decryptBackupPackage } from '../../core/utils/vaultBackupCrypto';
 import { THEME_CATALOG } from '../../themes/themes';
 
 interface ThemeBackupSheetProps {
@@ -29,12 +29,6 @@ export function ThemeBackupSheet({
 
   if (!open) return null;
 
-  const groups: Array<{ label: string; tiers: Array<'Signature' | 'Ultra-Luxury' | 'Modern' | 'Accessible'> }> = [
-    { label: 'Ultra-Luxury Collection', tiers: ['Ultra-Luxury'] },
-    { label: 'Signature & Modern', tiers: ['Signature', 'Modern'] },
-    { label: 'Accessibility', tiers: ['Accessible'] },
-  ];
-
   async function handleExport() {
     if (passphrase.trim().length < 6) {
       onToast('Enter a passphrase (min 6 characters) to encrypt backup.');
@@ -48,7 +42,7 @@ export function ThemeBackupSheet({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `clearledger-${new Date().toISOString().slice(0, 10)}.vaultbak`;
+      a.download = `checkfirst-${new Date().toISOString().slice(0, 10)}.vaultbak`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -87,112 +81,92 @@ export function ThemeBackupSheet({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      style={{ background: 'rgba(0, 0, 0, 0.56)', backdropFilter: 'blur(4px)' }}
+      style={{ background: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(6px)' }}
     >
       <div className="absolute inset-0" onClick={onClose} />
       <div
-        className="relative z-10 w-full sm:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-[26px] sm:rounded-[24px] p-5 sm:p-6 space-y-5"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          color: 'var(--text-main)',
-          border: 'var(--border-w) solid var(--border-line)',
-        }}
+        className="relative z-10 w-full sm:max-w-xl max-h-[90vh] overflow-y-auto card-atelier p-5 sm:p-6 space-y-5"
+        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
       >
         <div className="flex items-start justify-between gap-4 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
           <div>
-            <h2 className="display-serif text-2xl leading-tight">Studio Themes &amp; Vault Backup</h2>
+            <h2 className="display-serif text-2xl leading-tight">Atelier Themes &amp; Portable Backup</h2>
             <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-              Zero-reload perceptual themes &amp; encrypted local backups.
+              Each theme transforms surface geometry, border physics, glass/linen materiality &amp; typography.
             </p>
           </div>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="tactile p-2 rounded-full"
+            className="tactile p-2 pill-atelier"
             style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* THEME GROUPS */}
-        <div className="space-y-4">
-          {groups.map((grp) => {
-            const items = THEME_CATALOG.filter((t) => grp.tiers.includes(t.tierLabel));
+        {/* DISTINCT ARCHITECTURAL THEMES */}
+        <div className="grid grid-cols-1 gap-2.5">
+          {THEME_CATALOG.map((t) => {
+            const selected = activeTheme === t.id;
             return (
-              <div key={grp.label} className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                  {grp.label}
-                </div>
-                <div className="grid grid-cols-1 gap-2">
-                  {items.map((t) => {
-                    const selected = activeTheme === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => onSelectTheme(t.id)}
-                        className="tactile w-full p-3 rounded-2xl flex items-center justify-between gap-3 text-left"
-                        style={{
-                          backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                          border: `var(--border-w) solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
-                        }}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="flex -space-x-1.5 shrink-0">
-                            {t.swatches.map((hex, i) => (
-                              <span
-                                key={i}
-                                className="w-5 h-5 rounded-full border border-black/20"
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-sm truncate">{t.name}</span>
-                              {t.tierLabel === 'Ultra-Luxury' && (
-                                <span
-                                  className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
-                                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-                                >
-                                  Luxury
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
-                              {t.tagline}
-                            </div>
-                          </div>
-                        </div>
+              <button
+                key={t.id}
+                onClick={() => onSelectTheme(t.id)}
+                className="tactile w-full p-3.5 control-atelier flex items-center justify-between gap-3 text-left"
+                style={{
+                  backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                  border: `var(--border-w) solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
+                }}
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="grid grid-cols-2 gap-0.5 shrink-0 p-1 rounded-lg bg-black/10">
+                    {t.swatches.map((hex, i) => (
+                      <span key={i} className="w-3.5 h-3.5 rounded-sm" style={{ backgroundColor: hex }} />
+                    ))}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm">{t.name}</span>
+                      <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--accent)' }}>
+                        {t.era}
+                      </span>
+                      {t.tierLabel === 'Ultra-Luxury' && (
                         <span
-                          className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-                          style={{
-                            backgroundColor: selected ? 'var(--accent)' : 'transparent',
-                            color: selected ? 'var(--accent-ink)' : 'var(--text-muted)',
-                          }}
+                          className="text-[9px] font-bold uppercase px-1.5 py-0.5 pill-atelier"
+                          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
                         >
-                          {selected && <Check className="w-3.5 h-3.5" />}
+                          Luxury
                         </span>
-                      </button>
-                    );
-                  })}
+                      )}
+                    </div>
+                    <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                      {t.tagline}
+                    </div>
+                  </div>
                 </div>
-              </div>
+                <span
+                  className="w-6 h-6 pill-atelier flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: selected ? 'var(--accent)' : 'transparent',
+                    color: selected ? 'var(--accent-ink)' : 'var(--text-muted)',
+                  }}
+                >
+                  {selected && <Check className="w-3.5 h-3.5" />}
+                </span>
+              </button>
             );
           })}
         </div>
 
-        {/* ENCRYPTED VAULTBAK BACKUP */}
-        <div
-          className="p-4 rounded-2xl space-y-3"
-          style={{ backgroundColor: 'var(--bg-subtle)', border: 'var(--border-w) solid var(--border-line)' }}
-        >
+        {/* ENCRYPTED BACKUP */}
+        <div className="surface-subtle p-4 space-y-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <div className="text-sm font-semibold">Encrypted Backup (.vaultbak)</div>
+            <div className="text-sm font-semibold">Portable Encrypted Backup (.vaultbak)</div>
           </div>
           <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            Export everything encrypted on your device with AES-256-GCM so you can save it to Google Drive or another phone at $0 server cost.
+            Save a PBKDF2 + AES-256-GCM encrypted snapshot anywhere (Google Drive, iCloud, PC) in addition to your account sync.
           </p>
           <div className="relative">
             <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
@@ -201,7 +175,7 @@ export function ThemeBackupSheet({
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
               placeholder="Backup passphrase (min 6 chars)"
-              className="w-full pl-8 pr-3 py-2 rounded-xl text-xs outline-none"
+              className="w-full pl-8 pr-3 py-2 control-atelier text-xs outline-none"
               style={{
                 backgroundColor: 'var(--bg-card)',
                 color: 'var(--text-main)',
@@ -213,13 +187,13 @@ export function ThemeBackupSheet({
             <button
               disabled={busy}
               onClick={handleExport}
-              className="tactile py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="tactile control-atelier py-2 px-3 text-xs font-semibold flex items-center justify-center gap-1.5"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
               <Download className="w-3.5 h-3.5" /> Export File
             </button>
             <label
-              className="tactile py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="tactile control-atelier py-2 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg-card)',
                 color: 'var(--text-main)',

@@ -1,16 +1,20 @@
 import { useState, type ChangeEvent } from 'react';
-import { FileUp, Search, ShieldAlert, Trash2 } from 'lucide-react';
-import type { DocType, DocumentRecord } from '../../core/domain/types';
+import { Cpu, FileUp, History, Pin, Search, ShieldAlert, Trash2 } from 'lucide-react';
+import type { CheckHistoryRecord, DocType, DocumentRecord, NeuralStatus } from '../../core/domain/types';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
 
 interface VaultTabProps {
   services: AppServices;
-  documents: DocumentRecord[];
+  neuralStatus: NeuralStatus;
+  documents: Array<DocumentRecord & { semanticScore?: number }>;
+  checkHistory: CheckHistoryRecord[];
   query: string;
   filterType: DocType | 'all';
+  pinnedOnly: boolean;
   onQueryChange: (q: string) => void;
   onFilterChange: (f: DocType | 'all') => void;
+  onPinnedOnlyChange: (p: boolean) => void;
   onRefresh: () => Promise<void>;
   onSendToCheck: (text: string) => void;
   onToast: (msg: string) => void;
@@ -27,16 +31,21 @@ const FILTERS: Array<{ id: DocType | 'all'; label: string }> = [
 
 export function VaultTab({
   services,
+  neuralStatus,
   documents,
+  checkHistory,
   query,
   filterType,
+  pinnedOnly,
   onQueryChange,
   onFilterChange,
+  onPinnedOnlyChange,
   onRefresh,
   onSendToCheck,
   onToast,
 }: VaultTabProps) {
-  const [selectedDoc, setSelectedDoc] = useState<DocumentRecord | null>(null);
+  const [subView, setSubView] = useState<'docs' | 'history'>('docs');
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
 
   async function handleAddFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -44,7 +53,7 @@ export function VaultTab({
     if (!file) return;
     try {
       onToast(`Indexing ${file.name} locally...`);
-      const extracted = await services.ocr.extractFromFile(file);
+      const extracted = await services.ocr.extractFromFile(file, { enhanceContrast: true });
       const lower = extracted.text.toLowerCase();
       const inferredType: DocType = /pnr|boarding|flight|train|seat/.test(lower)
         ? 'ticket'
@@ -54,12 +63,20 @@ export function VaultTab({
             ? 'bill'
             : 'receipt';
 
+      let embedding: number[] | undefined;
+      if (neuralStatus.state === 'ready') {
+        const vec = await services.neural.embed(extracted.text);
+        if (vec) embedding = vec;
+      }
+
       await services.vault.saveDocument({
         id: newId(),
-        schemaVersion: 1,
+        schemaVersion: 2,
         docType: inferredType,
         title: file.name.replace(/\.[^.]+$/, ''),
         rawText: extracted.text,
+        imagePreviewDataUrl: extracted.previewDataUrl,
+        embedding,
         mimeType: file.type,
         currency: detectCurrencySymbol(extracted.text),
         docDateUtc: nowUtc(),
@@ -73,138 +90,249 @@ export function VaultTab({
     }
   }
 
-  async function handleDelete(id: string) {
-    await services.vault.deleteDocument(id);
-    if (selectedDoc?.id === id) setSelectedDoc(null);
-    await onRefresh();
-    onToast('Removed from Vault.');
-  }
-
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
         <div>
-          <h1 className="display-serif text-2xl sm:text-3xl leading-tight">Personal Memory Vault</h1>
-          <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
-            Try searching naturally: &ldquo;train&rdquo;, &ldquo;bill&rdquo;, &ldquo;last week&rdquo;, or &ldquo;lease&rdquo;.
-          </p>
+          <div className="mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
+            03 / Memory Vault &amp; Log
+          </div>
+          <h1 className="display-serif text-3xl sm:text-4xl leading-tight mt-0.5">Find any document in 1 second.</h1>
         </div>
-        <label
-          className="tactile px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-        >
-          <FileUp className="w-3.5 h-3.5" /> Add File / Photo
-          <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleAddFile} className="hidden" />
-        </label>
-      </div>
 
-      {/* SEARCH INPUT */}
-      <div className="relative">
-        <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          placeholder="Where did I put that ticket, bill, or contract?"
-          className="w-full pl-10 pr-4 py-3 rounded-2xl text-sm outline-none"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            color: 'var(--text-main)',
-            border: 'var(--border-w) solid var(--border-line)',
-          }}
-        />
-      </div>
-
-      {/* CATEGORY CHIPS */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {FILTERS.map((f) => {
-          const active = filterType === f.id;
-          return (
+        <div className="flex items-center gap-2">
+          <div className="p-1 surface-subtle flex gap-1">
             <button
-              key={f.id}
-              onClick={() => onFilterChange(f.id)}
-              className="tactile px-3 py-1.5 rounded-full text-xs font-semibold shrink-0"
+              onClick={() => setSubView('docs')}
+              className="px-3 py-1 control-atelier text-xs font-semibold"
               style={{
-                backgroundColor: active ? 'var(--accent)' : 'var(--bg-subtle)',
-                color: active ? 'var(--accent-ink)' : 'var(--text-main)',
-                border: `var(--border-w) solid ${active ? 'var(--accent)' : 'var(--border-line)'}`,
+                backgroundColor: subView === 'docs' ? 'var(--bg-card)' : 'transparent',
+                color: subView === 'docs' ? 'var(--text-main)' : 'var(--text-muted)',
               }}
             >
-              {f.label}
+              Documents ({documents.length})
             </button>
-          );
-        })}
+            <button
+              onClick={() => setSubView('history')}
+              className="px-3 py-1 control-atelier text-xs font-semibold flex items-center gap-1"
+              style={{
+                backgroundColor: subView === 'history' ? 'var(--bg-card)' : 'transparent',
+                color: subView === 'history' ? 'var(--text-main)' : 'var(--text-muted)',
+              }}
+            >
+              <History className="w-3.5 h-3.5" /> Check Log ({checkHistory.length})
+            </button>
+          </div>
+
+          <label
+            className="tactile control-atelier px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+          >
+            <FileUp className="w-3.5 h-3.5" /> Add File
+            <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleAddFile} className="hidden" />
+          </label>
+        </div>
       </div>
 
-      {/* RESULTS */}
-      <div className="space-y-2.5">
-        {documents.map((doc) => (
-          <div
-            key={doc.id}
-            onClick={() => setSelectedDoc(selectedDoc?.id === doc.id ? null : doc)}
-            className="card-ledger p-4 space-y-2 cursor-pointer tactile"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="mono-tabular text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
-                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
-                  >
-                    {doc.docType}
-                  </span>
-                  <span className="text-[11px] tabular" style={{ color: 'var(--text-muted)' }}>
-                    {doc.merchant ? `${doc.merchant} • ` : ''}
-                    {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
-                  </span>
-                </div>
-                <h3 className="font-semibold text-base mt-1 truncate">{doc.title}</h3>
-              </div>
-              {doc.amountMinor ? (
-                <span
-                  className="mono-tabular text-xs font-bold px-2.5 py-1 rounded-lg shrink-0"
-                  style={{ backgroundColor: 'var(--bg-subtle)' }}
-                >
-                  {formatMinorCurrency(doc.amountMinor, doc.currency)}
-                </span>
-              ) : null}
+      {subView === 'docs' ? (
+        <>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => onQueryChange(e.target.value)}
+                placeholder={
+                  neuralStatus.state === 'ready'
+                    ? 'Neural semantic search: "train journey", "rent deposit", "power bill"...'
+                    : 'Search "train", "electricity", "lease", "last week"...'
+                }
+                className="w-full pl-10 pr-4 py-3 card-atelier text-sm outline-none"
+              />
             </div>
 
-            <p className="text-xs leading-relaxed line-clamp-2" style={{ color: 'var(--text-muted)' }}>
-              {doc.rawText}
-            </p>
+            <button
+              onClick={() => onPinnedOnlyChange(!pinnedOnly)}
+              className="tactile px-3.5 py-2.5 control-atelier text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0"
+              style={{
+                backgroundColor: pinnedOnly ? 'var(--accent)' : 'var(--bg-subtle)',
+                color: pinnedOnly ? 'var(--accent-ink)' : 'var(--text-main)',
+                border: 'var(--border-w) solid var(--border-line)',
+              }}
+            >
+              <Pin className="w-3.5 h-3.5" /> Pinned Only
+            </button>
+          </div>
 
-            {selectedDoc?.id === doc.id && (
-              <div
-                className="pt-2.5 mt-2 border-t flex flex-wrap items-center justify-between gap-2"
-                style={{ borderColor: 'var(--border-line)' }}
-                onClick={(e) => e.stopPropagation()}
-              >
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {FILTERS.map((f) => {
+              const active = filterType === f.id;
+              return (
                 <button
-                  onClick={() => onSendToCheck(doc.rawText)}
-                  className="tactile px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1"
-                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                  key={f.id}
+                  onClick={() => onFilterChange(f.id)}
+                  className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+                  style={{
+                    backgroundColor: active ? 'var(--accent)' : 'var(--bg-subtle)',
+                    color: active ? 'var(--accent-ink)' : 'var(--text-main)',
+                    border: `var(--border-w) solid ${active ? 'var(--accent)' : 'var(--border-line)'}`,
+                  }}
                 >
-                  <ShieldAlert className="w-3.5 h-3.5" /> Run Check (#7)
+                  {f.label}
                 </button>
-                <button
-                  onClick={() => handleDelete(doc.id)}
-                  className="tactile surface-subtle px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1"
-                  style={{ color: 'var(--danger-fg)' }}
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {documents.map((doc) => {
+              const expanded = selectedDocId === doc.id;
+              return (
+                <div
+                  key={doc.id}
+                  onClick={() => setSelectedDocId(expanded ? null : doc.id)}
+                  className="card-atelier p-4 space-y-2.5 cursor-pointer tactile"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete
-                </button>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className="mono-tabular text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
+                          style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                        >
+                          {doc.docType}
+                        </span>
+                        {doc.pinned && (
+                          <span className="text-[10px] font-bold flex items-center gap-0.5" style={{ color: 'var(--accent)' }}>
+                            <Pin className="w-3 h-3" /> PINNED
+                          </span>
+                        )}
+                        {typeof doc.semanticScore === 'number' && doc.semanticScore > 0.25 && (
+                          <span
+                            className="mono-tabular text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1"
+                            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          >
+                            <Cpu className="w-2.5 h-2.5" /> {Math.round(doc.semanticScore * 100)}% Neural
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-semibold text-base mt-1.5 truncate">{doc.title}</h3>
+                      <div className="text-[11px] tabular" style={{ color: 'var(--text-muted)' }}>
+                        {doc.merchant ? `${doc.merchant} • ` : ''}
+                        {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
+                      </div>
+                    </div>
+
+                    {doc.amountMinor ? (
+                      <span className="mono-tabular text-xs font-bold px-2.5 py-1 surface-subtle shrink-0">
+                        {formatMinorCurrency(doc.amountMinor, doc.currency)}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {doc.imagePreviewDataUrl && (
+                    <img
+                      src={doc.imagePreviewDataUrl}
+                      alt={doc.title}
+                      className="w-full h-28 object-cover rounded-lg border"
+                      style={{ borderColor: 'var(--border-line)' }}
+                    />
+                  )}
+
+                  <p className={`text-xs leading-relaxed ${expanded ? '' : 'line-clamp-2'}`} style={{ color: 'var(--text-muted)' }}>
+                    {doc.rawText}
+                  </p>
+
+                  {expanded && (
+                    <div
+                      className="pt-2.5 mt-2 border-t flex flex-wrap items-center justify-between gap-2"
+                      style={{ borderColor: 'var(--border-line)' }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => onSendToCheck(doc.rawText)}
+                          className="tactile control-atelier px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+                          style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          <ShieldAlert className="w-3.5 h-3.5" /> Check (#7)
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await services.vault.togglePinDocument(doc.id);
+                            await onRefresh();
+                          }}
+                          className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Pin className="w-3.5 h-3.5" /> {doc.pinned ? 'Unpin' : 'Pin'}
+                        </button>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          await services.vault.deleteDocument(doc.id);
+                          setSelectedDocId(null);
+                          await onRefresh();
+                          onToast('Removed from Vault.');
+                        }}
+                        className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+                        style={{ color: 'var(--danger-fg)' }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Delete
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {documents.length === 0 && (
+            <div className="card-atelier p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+              No matching documents found. Try a different search or upload a bill/ticket.
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="space-y-2.5">
+          {checkHistory.map((h) => (
+            <div
+              key={h.id}
+              onClick={() => onSendToCheck(h.snippet)}
+              className="card-atelier p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer tactile"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="pill-atelier px-2 py-0.5 text-[10px] font-bold uppercase"
+                    style={{
+                      backgroundColor:
+                        h.riskLevel === 'high' ? 'var(--danger-bg)' : h.riskLevel === 'warn' ? 'var(--warn-bg)' : 'var(--safe-bg)',
+                      color:
+                        h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
+                    }}
+                  >
+                    {h.riskLevel} ({h.score}%)
+                  </span>
+                  <span className="mono-tabular text-[11px] uppercase" style={{ color: 'var(--text-muted)' }}>
+                    {h.kind.replace('_', ' ')}
+                  </span>
+                  <span className="mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    {new Date(h.analyzedAtUtc).toLocaleDateString()}
+                  </span>
+                </div>
+                <div className="font-semibold text-sm">{h.headline}</div>
+                <div className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
+                  {h.snippet}
+                </div>
               </div>
-            )}
-          </div>
-        ))}
-
-        {documents.length === 0 && (
-          <div className="card-ledger p-6 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-            No matching documents found. Try another keyword or upload a receipt/PDF.
-          </div>
-        )}
-      </div>
+              <span className="text-xs font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
+                Re-open &rarr;
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

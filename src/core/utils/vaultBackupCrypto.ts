@@ -1,4 +1,5 @@
-import type { DeadlineRecord, DocumentRecord, VaultBackupPackage } from '../domain/types';
+import type { VaultBackupPackage } from '../domain/types';
+import type { VaultSnapshot } from '../ports/interfaces';
 import { nowUtc } from './ids';
 
 const PBKDF2_ITERATIONS = 150_000;
@@ -28,10 +29,7 @@ async function deriveAesKey(passphrase: string, salt: Uint8Array): Promise<Crypt
   );
 }
 
-export async function createEncryptedBackup(
-  passphrase: string,
-  snapshot: { documents: DocumentRecord[]; deadlines: DeadlineRecord[] }
-): Promise<VaultBackupPackage> {
+export async function createEncryptedBackup(passphrase: string, snapshot: VaultSnapshot): Promise<VaultBackupPackage> {
   if (passphrase.trim().length < 6) {
     throw new Error('Use a passphrase of at least 6 characters.');
   }
@@ -42,8 +40,8 @@ export async function createEncryptedBackup(
   const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
 
   return {
-    magic: 'CLEARLEDGER_VAULTBAK',
-    schemaVersion: 1,
+    magic: 'CHECKFIRST_VAULTBAK',
+    schemaVersion: 2,
     exportedAtUtc: nowUtc(),
     encrypted: true,
     kdf: 'PBKDF2-SHA256',
@@ -54,11 +52,8 @@ export async function createEncryptedBackup(
   };
 }
 
-export async function decryptBackupPackage(
-  passphrase: string,
-  pkg: VaultBackupPackage
-): Promise<{ documents: DocumentRecord[]; deadlines: DeadlineRecord[] }> {
-  if (pkg.magic !== 'CLEARLEDGER_VAULTBAK' || pkg.schemaVersion !== 1) {
+export async function decryptBackupPackage(passphrase: string, pkg: VaultBackupPackage): Promise<VaultSnapshot> {
+  if (pkg.magic !== 'CHECKFIRST_VAULTBAK' && (pkg.magic as string) !== 'CLEARLEDGER_VAULTBAK') {
     throw new Error('Unrecognized or unsupported backup file.');
   }
   const salt = fromB64(pkg.saltB64);
@@ -76,6 +71,7 @@ export async function decryptBackupPackage(
     return {
       documents: Array.isArray(parsed.documents) ? parsed.documents : [],
       deadlines: Array.isArray(parsed.deadlines) ? parsed.deadlines : [],
+      checkHistory: Array.isArray(parsed.checkHistory) ? parsed.checkHistory : [],
     };
   } catch {
     throw new Error('Incorrect passphrase or corrupted backup file.');

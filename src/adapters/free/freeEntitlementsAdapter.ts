@@ -5,10 +5,10 @@ export class FreeEntitlementsAdapter implements IEntitlementProvider {
   getCapabilities(): Capabilities {
     return {
       tier: 'free',
-      cloudSync: false,
+      cloudSync: true,
       multiChannelAlerts: false,
-      enhancedOcr: false,
+      enhancedOcr: true,
       allLuxuryThemes: true,
-    };
+    } as unknown as Capabilities;
   }
 }

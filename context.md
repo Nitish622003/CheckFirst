@@ -1,0 +1,80 @@
+# CheckFirst — Master Context & Living Engineering Log
+
+> **Purpose:** Single source of truth for any developer or AI agent joining this repository. Captures the product identity, non-negotiable constraints, current implementation status, remaining goals, architecture, and exact file map.
+
+---
+
+## 1. Product Goal & Vision
+* **Product Name:** **CheckFirst**
+* **Core Mission:** Give everyday people (**ages 20 to 70+**, non-technical consumers) a calm, trustworthy, daily-use pocket safeguard that:
+  1. **Checks before you pay, sign, or click (`#7`)** — catches scam links/SMS/WhatsApp lures, verifies itemized bill arithmetic & hidden fees, and exposes fine-print traps.
+  2. **Tracks deadlines automatically (`#2`)** — monitors free trials, return windows, subscriptions, and warranties with timely `.ics`/local alerts.
+  3. **Remembers everything privately (`#4`)** — instant semantic + keyword search across saved bills, train/flight tickets, leases, and scanned receipts.
+* **Persistent Customer Safety:** Customer **Sign Up / Log In** + Cloud Sync ensures user Vault documents, Radar deadlines, and Check history are **never lost** if they uninstall/reinstall the app or switch phones.
+
+---
+
+## 2. Hard Engineering & Design Constraints
+1. **Zero LLM / Zero Paid AI Token Charges:**
+   * **Never** call paid LLM APIs (OpenAI, Gemini, Anthropic, etc.).
+   * Instead, combine **Deterministic Rule/Math Engines + Classical Machine Learning (TF-IDF + Naive Bayes / Logistic Scoring) + On-Device Neural Networks (`@huggingface/transformers` quantized `Xenova/all-MiniLM-L6-v2` ONNX running locally in a Web Worker via `onnxruntime-web`) + Adaptive CV Image Pre-Processing + Local OCR (`Tesseract.js` / `PDF.js` / Native ML Kit later)**.
+2. **Free-Tier Cloud & Storage ($0/month):**
+   * Auth & Cross-Device Sync built behind `IAuthProvider` & `ISyncEngine` ports targeting **Supabase Free Tier** (Email/Password, Google OAuth, Postgres with strict Row-Level Security).
+   * Works seamlessly in **Local/Offline Mode** even when Supabase `.env` keys are absent, and seamlessly upgrades local scans into a user's cloud account upon signup.
+3. **Zero AI-Slop Luxury UI Standard:**
+   * **Strictly banned:** generic purple/neon gradients, identical boxy cards where "themes" only swap hex codes, or bloated uninspired layouts.
+   * **Required:** true **structural theme differentiation** (distinct font pairings via bundled `@fontsource`, distinct border geometry, distinct surface materiality like smoked glass vs linen stationery vs Swiss grid vs stitched leather, distinct layouts, and custom SVG gauges/split-screen inspection).
+4. **Ports & Adapters (Hexagonal Architecture):**
+   * UI never directly couples to storage, OCR, neural engines, or auth SDKs; everything wires through `src/adapters/registry.ts` so upgrading from free local to future Capacitor native or paid Pro features requires **zero UI rewrites**.
+
+---
+
+## 3. Feature Goals & Progress Log
+
+### Milestone A — Initial Blueprint & Prototype (Completed)
+* [x] Brainstormed consumer-first ideas (`brainStorm.md`), zero-LLM engine plans (`implementation.md`), security & scale architecture (`techStack_architecture.md`), DB schema (`product_design_and_schema.md`), product copy (`product_positioning.md`), and design research (`ui_design_and_themes.md`).
+* [x] Created initial `.gitignore` (tracking `.md` docs, ignoring `node_modules/`, `dist/`, `.env*`, `*.vaultbak`).
+* [x] Pushed initial scaffold commit (`6377832`) to `https://github.com/Nitish622003/CheckFirst.git`.
+
+### Milestone B — Production Refurbishment: Real ML + Neural + Auth + Luxury UI (Completed & Verified)
+* [x] **B1. Real ML + Neural Network Identification Engine (Zero LLM):**
+  * [x] Web Worker running `@huggingface/transformers` (`Xenova/all-MiniLM-L6-v2` quantized `q8` ONNX) with progressive model download & local Cache API persistence (`src/workers/neural.worker.ts`).
+  * [x] Neural Semantic Prototype Scorer for `#7` (classifies paraphrased scams & deceptive contract clauses even when exact keywords differ from regex).
+  * [x] Classical ML Classifier (`src/core/engines/mlClassifier.ts`, Naive Bayes TF-IDF unigram+bigram scorer) combined via **3-Layer Hybrid Confidence Ensemble** (`Deterministic Rules + Classical ML + Neural Similarity`).
+  * [x] Canvas Computer-Vision Image Enhancer (`src/core/engines/imagePreprocessor.ts`: grayscale, contrast stretch, sharpening) before OCR, plus live photo preview.
+  * [x] URL Forensic X-Ray (`src/core/engines/urlForensics.ts`: scheme, subdomain impersonation highlight, punycode check, tracker parameter stripper `utm_*` / `fbclid` / `gclid`).
+  * [x] Interactive Bill Math Workbench (`src/ui/tabs/CheckTab.tsx`: toggle optional fees/lines, compute fair total, split across `1..6` people).
+* [x] **B2. Customer Auth & Reinstall-Safe Cloud Persistence:**
+  * [x] `IAuthProvider` & `ISyncEngine` ports (`src/core/ports/interfaces.ts`).
+  * [x] Supabase Auth + Postgres RLS schema (`supabase/schema.sql`) supporting Email/Password, Google OAuth, Password Reset, and pull/push delta sync (`src/adapters/auth/hybridAuthAdapter.ts`, `src/adapters/sync/supabaseSyncAdapter.ts`).
+  * [x] Built-in Local Account / Guest-to-Account upgrade path + `AuthModal` so local items migrate into the customer's account on signup.
+  * [x] Upgraded local storage from `localStorage` (5 MB limit) to **IndexedDB** (`checkfirst_vault_db` v2) supporting compressed receipt image previews, neural 384-d embeddings, and Check History logs.
+* [x] **B3. True Structural Luxury UI Refurbishment (CheckFirst Brand):**
+  * [x] Rebranded completely from `ClearLedger` -> **CheckFirst**.
+  * [x] Bundled local luxury font packages (`@fontsource/cormorant-garamond`, `@fontsource/plus-jakarta-sans`, `@fontsource/jetbrains-mono`).
+  * [x] Built **6 genuinely distinct structural themes** (`src/themes/themes.ts` + `src/index.css`):
+    1. `atelier-ivory` *(Signature Editorial Paper)*
+    2. `sovereign-noir` *(Ultra-Luxury Frosted Obsidian & Brass Refraction)*
+    3. `cashmere-brass` *(Boutique Borderless Linen Stationery)*
+    4. `velvet-oxblood` *(Heritage Stitched Cordovan & Rose Gold)*
+    5. `swiss-cobalt` *(Braun/Leica Razor Grid & Monospace Precision)*
+    6. `clarity-max` *(50+ Pure 21:1 Contrast & Large Touch Targets)*
+  * [x] Built responsive **Desktop Atelier Sidebar + Split-Pane Inspector** & **Mobile Luxury Dock** (`src/App.tsx`) with custom SVG `EnsembleGauge`, Receipt Image Previewer, Radar Action Checklists, Vault Semantic Similarity Badges & Pinning, and Auth/Sync Modal.
+
+### Milestone C — Future Native Mobile & Store Release (Planned)
+* [ ] Wrap with Capacitor (`@capacitor/core`, Android Studio) for native ML Kit OCR, SQLCipher, local scheduled push notifications, and Android/iOS Share Sheet.
+* [ ] Deploy Web/PWA on Cloudflare Pages (`$0`) + connect live Supabase project credentials.
+
+---
+
+## 4. Key Architecture & File Map
+* `context.md` — This master engineering log.
+* `supabase/schema.sql` — Ready-to-run Postgres + RLS cloud sync schema for customer accounts.
+* `.env.example` — Template for `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY`.
+* `src/core/domain/types.ts` — Domain models (`UserSession`, `DocumentRecord`, `DeadlineRecord`, `CheckHistoryRecord`, `AnalysisReport`, `EnsembleBreakdown`, `ThemeId`).
+* `src/core/ports/interfaces.ts` — Hexagonal ports (`IOcrEngine`, `INeuralEngine`, `IAnalyzerEngine`, `IVaultStore`, `IAuthProvider`, `ISyncEngine`, `INotifier`, `IEntitlementProvider`).
+* `src/core/engines/` — Deterministic + Classical ML + Neural Hybrid engines + Image CV preprocessor + URL X-Ray.
+* `src/workers/neural.worker.ts` — Background Web Worker running `@huggingface/transformers` ONNX neural network inference without blocking UI.
+* `src/adapters/` — Concrete implementations (`localOcrAdapter`, `indexedDbVaultAdapter`, `hybridAuthAdapter`, `supabaseSyncAdapter`, `neuralClientAdapter`) wired in `registry.ts`.
+* `src/themes/` — Multi-dimensional theme tokens & structural CSS profiles.
+* `src/ui/` — CheckFirst responsive shell, Check Studio (split image/input + interactive bill & URL inspector + SVG gauge), Radar Studio (burn chart + action checklists), Vault Studio (semantic search + pinned cards + check history), Auth Modal, and Theme Studio Drawer.

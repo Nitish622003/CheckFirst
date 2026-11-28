@@ -1,261 +1,226 @@
 @import "tailwindcss";
 
 :root {
-  --font-display: Georgia, 'Times New Roman', serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
   --border-w: 1px;
   --type-scale: 1;
-  --radius-card: 18px;
-  --grain-opacity: 0.03;
-  --metallic-sheen: none;
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+  --card-backdrop: none;
+  --card-shadow: none;
+  --card-inset: none;
+  --card-sheen: none;
+  --canvas-glow: none;
+  --grain-opacity: 0.028;
+  --heading-weight: 600;
+  --heading-tracking: -0.02em;
 }
 
-/* 1. LEDGER IVORY (Default Signature) */
-html[data-theme="ledger-ivory"] {
-  --bg-canvas: #F6F4EF;
+/* ================================================================
+   1. ATELIER IVORY (Signature Editorial Broadsheet)
+   ================================================================ */
+html[data-theme="atelier-ivory"] {
+  --bg-canvas: #F6F3EC;
+  --bg-rail: #EFECE3;
   --bg-card: #FFFFFF;
-  --bg-subtle: #EDE9E0;
-  --bg-nav: rgba(255, 255, 255, 0.94);
-  --border-line: #E2DDD3;
+  --bg-subtle: #EAE5D9;
+  --bg-nav: rgba(246, 243, 236, 0.92);
+  --border-line: #D8D2C5;
   --text-main: #141715;
-  --text-muted: #5C615D;
+  --text-muted: #585D59;
   --accent: #0F5132;
-  --accent-soft: #E6F2EC;
+  --accent-soft: #E5F1EA;
   --accent-ink: #FFFFFF;
-  --safe-bg: #E7F5ED;
-  --safe-fg: #0E5E37;
-  --safe-border: #B7DFC8;
-  --warn-bg: #FEF4E2;
-  --warn-fg: #9A4A06;
-  --warn-border: #F5D29A;
-  --danger-bg: #FDECEC;
-  --danger-fg: #A61B1B;
-  --danger-border: #F5BABA;
+  --safe-bg: #E7F5ED; --safe-fg: #0D5B34; --safe-border: #B3DEC5;
+  --warn-bg: #FEF3DF; --warn-fg: #954605; --warn-border: #F2CE92;
+  --danger-bg: #FDECEC; --danger-fg: #A31919; --danger-border: #F3B6B6;
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-pill: 4px;
+  --card-shadow: 0 1px 0 rgba(20, 23, 21, 0.04);
 }
 
-/* 2. SOVEREIGN NOIR (Ultra-Luxury Dark: Carbon & 24K Champagne Gold) */
+/* ================================================================
+   2. SOVEREIGN NOIR (Ultra-Luxury Private Swiss Vault)
+   ================================================================ */
 html[data-theme="sovereign-noir"] {
-  --bg-canvas: #09090B;
-  --bg-card: #121215;
-  --bg-subtle: #1A1A1F;
-  --bg-nav: rgba(18, 18, 21, 0.94);
-  --border-line: #2C271E;
-  --text-main: #F5F0E6;
-  --text-muted: #A49B8B;
+  --bg-canvas: #070709;
+  --bg-rail: rgba(13, 13, 17, 0.9);
+  --bg-card: rgba(18, 18, 24, 0.78);
+  --bg-subtle: rgba(28, 28, 36, 0.85);
+  --bg-nav: rgba(10, 10, 14, 0.88);
+  --border-line: rgba(212, 175, 55, 0.24);
+  --text-main: #F4EFE4;
+  --text-muted: #A69D8B;
   --accent: #D4AF37;
   --accent-soft: rgba(212, 175, 55, 0.14);
   --accent-ink: #120E04;
-  --safe-bg: rgba(74, 222, 128, 0.12);
-  --safe-fg: #86EFAC;
-  --safe-border: rgba(74, 222, 128, 0.30);
-  --warn-bg: rgba(212, 175, 55, 0.14);
-  --warn-fg: #F3D27A;
-  --warn-border: rgba(212, 175, 55, 0.38);
-  --danger-bg: rgba(248, 113, 113, 0.14);
-  --danger-fg: #FCA5A5;
-  --danger-border: rgba(248, 113, 113, 0.36);
-  --grain-opacity: 0.04;
-  --metallic-sheen: linear-gradient(135deg, rgba(212, 175, 55, 0.08) 0%, transparent 55%);
+  --safe-bg: rgba(74, 222, 128, 0.11); --safe-fg: #86EFAC; --safe-border: rgba(74, 222, 128, 0.28);
+  --warn-bg: rgba(212, 175, 55, 0.14); --warn-fg: #F5D57C; --warn-border: rgba(212, 175, 55, 0.36);
+  --danger-bg: rgba(248, 113, 113, 0.13); --danger-fg: #FCA5A5; --danger-border: rgba(248, 113, 113, 0.34);
+  --radius-card: 18px;
+  --radius-control: 12px;
+  --radius-pill: 999px;
+  --card-backdrop: blur(22px);
+  --card-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.85);
+  --card-inset: inset 0 1px 0 rgba(255, 236, 179, 0.12);
+  --card-sheen: linear-gradient(135deg, rgba(212, 175, 55, 0.08) 0%, transparent 48%);
+  --canvas-glow: radial-gradient(circle at 18% 0%, rgba(212, 175, 55, 0.08), transparent 44%);
+  --grain-opacity: 0.035;
 }
 
-/* 3. CASHMERE & BRASS (Ultra-Luxury Light: Raw Linen & Antique Brass) */
+/* ================================================================
+   3. CASHMERE & BRASS (Ultra-Luxury Borderless Linen Stationery)
+   ================================================================ */
 html[data-theme="cashmere-brass"] {
-  --bg-canvas: #EFECE6;
-  --bg-card: #FAF8F4;
-  --bg-subtle: #E5DFD3;
-  --bg-nav: rgba(250, 248, 244, 0.94);
-  --border-line: #D8CFC0;
-  --text-main: #1C1917;
-  --text-muted: #665E54;
-  --accent: #8F6D2E;
-  --accent-soft: #F3ECDD;
+  --bg-canvas: #EDE8DF;
+  --bg-rail: #E6E0D5;
+  --bg-card: #FAF7F1;
+  --bg-subtle: #E4DDD0;
+  --bg-nav: rgba(250, 247, 241, 0.92);
+  --border-line: rgba(143, 106, 41, 0.18);
+  --text-main: #1D1814;
+  --text-muted: #6A6055;
+  --accent: #8F6A29;
+  --accent-soft: #EFE6D3;
   --accent-ink: #FFFFFF;
-  --safe-bg: #E6F2EA;
-  --safe-fg: #1B5E3A;
-  --safe-border: #B9D8C5;
-  --warn-bg: #FAF0DA;
-  --warn-fg: #8A530B;
-  --warn-border: #E5C88B;
-  --danger-bg: #FBE9E7;
-  --danger-fg: #9B2219;
-  --danger-border: #EAB6B0;
-  --grain-opacity: 0.035;
+  --safe-bg: #E6F2EA; --safe-fg: #195C38; --safe-border: #B7D6C2;
+  --warn-bg: #F9EED7; --warn-fg: #87500A; --warn-border: #E4C484;
+  --danger-bg: #FAE7E5; --danger-fg: #992018; --danger-border: #E8B1AB;
+  --border-w: 0px;
+  --radius-card: 24px;
+  --radius-control: 16px;
+  --radius-pill: 999px;
+  --card-shadow: 0 10px 30px -16px rgba(60, 44, 22, 0.14), 0 1px 3px rgba(60, 44, 22, 0.06);
+  --card-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --grain-opacity: 0.032;
 }
 
-/* 4. VELVET OXBLOOD (Ultra-Luxury Heritage: Cordovan & Burnished Rose Gold) */
+/* ================================================================
+   4. VELVET OXBLOOD (Heritage Stitched Cordovan Leather)
+   ================================================================ */
 html[data-theme="velvet-oxblood"] {
-  --bg-canvas: #130B0E;
-  --bg-card: #1D1115;
-  --bg-subtle: #28181D;
-  --bg-nav: rgba(29, 17, 21, 0.94);
-  --border-line: #3C242B;
-  --text-main: #F7EFEA;
-  --text-muted: #B6A09A;
-  --accent: #D99B82;
-  --accent-soft: rgba(217, 155, 130, 0.16);
-  --accent-ink: #1D0D09;
-  --safe-bg: rgba(110, 231, 183, 0.12);
-  --safe-fg: #6EE7B7;
-  --safe-border: rgba(110, 231, 183, 0.30);
-  --warn-bg: rgba(251, 191, 36, 0.13);
-  --warn-fg: #FCD34D;
-  --warn-border: rgba(251, 191, 36, 0.34);
-  --danger-bg: rgba(251, 113, 133, 0.16);
-  --danger-fg: #FDA4AF;
-  --danger-border: rgba(251, 113, 133, 0.38);
-  --grain-opacity: 0.04;
-  --metallic-sheen: linear-gradient(135deg, rgba(217, 155, 130, 0.08) 0%, transparent 55%);
-}
-
-/* 5. JADE ATELIER (Modern Boutique Luxury: Botanical Jade & Champagne Celadon) */
-html[data-theme="jade-atelier"] {
-  --bg-canvas: #0A1512;
-  --bg-card: #11221C;
-  --bg-subtle: #183028;
-  --bg-nav: rgba(17, 34, 28, 0.94);
-  --border-line: #234439;
-  --text-main: #ECF3EF;
-  --text-muted: #98B2A7;
-  --accent: #C8B273;
-  --accent-soft: rgba(200, 178, 115, 0.15);
-  --accent-ink: #0D1510;
-  --safe-bg: rgba(110, 231, 183, 0.14);
-  --safe-fg: #6EE7B7;
-  --safe-border: rgba(110, 231, 183, 0.34);
-  --warn-bg: rgba(251, 191, 36, 0.13);
-  --warn-fg: #FDE68A;
-  --warn-border: rgba(251, 191, 36, 0.35);
-  --danger-bg: rgba(248, 113, 113, 0.15);
-  --danger-fg: #FCA5A5;
-  --danger-border: rgba(248, 113, 113, 0.36);
-  --grain-opacity: 0.035;
-  --metallic-sheen: linear-gradient(135deg, rgba(200, 178, 115, 0.07) 0%, transparent 55%);
-}
-
-/* 6. OBSIDIAN STUDIO (Modern Matte Dark) */
-html[data-theme="obsidian-studio"] {
-  --bg-canvas: #0D0F10;
-  --bg-card: #16191C;
-  --bg-subtle: #202429;
-  --bg-nav: rgba(22, 25, 28, 0.94);
-  --border-line: #2A3036;
-  --text-main: #F2F0EC;
-  --text-muted: #98A0A8;
-  --accent: #34D399;
-  --accent-soft: rgba(52, 211, 153, 0.14);
-  --accent-ink: #05261A;
-  --safe-bg: rgba(52, 211, 153, 0.12);
-  --safe-fg: #4ADE80;
-  --safe-border: rgba(52, 211, 153, 0.32);
-  --warn-bg: rgba(251, 191, 36, 0.12);
-  --warn-fg: #FBBF24;
-  --warn-border: rgba(251, 191, 36, 0.34);
-  --danger-bg: rgba(248, 113, 113, 0.14);
-  --danger-fg: #FCA5A5;
-  --danger-border: rgba(248, 113, 113, 0.35);
+  --bg-canvas: #12090C;
+  --bg-rail: #180C10;
+  --bg-card: #1D0F14;
+  --bg-subtle: #28161C;
+  --bg-nav: rgba(22, 11, 15, 0.92);
+  --border-line: #492832;
+  --text-main: #F8EFEA;
+  --text-muted: #BC9F97;
+  --accent: #DF9F86;
+  --accent-soft: rgba(223, 159, 134, 0.15);
+  --accent-ink: #1D0B07;
+  --safe-bg: rgba(110, 231, 183, 0.12); --safe-fg: #6EE7B7; --safe-border: rgba(110, 231, 183, 0.30);
+  --warn-bg: rgba(251, 191, 36, 0.13); --warn-fg: #FCD34D; --warn-border: rgba(251, 191, 36, 0.34);
+  --danger-bg: rgba(251, 113, 133, 0.16); --danger-fg: #FDA4AF; --danger-border: rgba(251, 113, 133, 0.38);
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-pill: 8px;
+  --card-inset: inset 0 0 0 1px rgba(223, 159, 134, 0.14);
+  --card-sheen: linear-gradient(145deg, rgba(223, 159, 134, 0.07) 0%, transparent 52%);
+  --canvas-glow: radial-gradient(circle at 80% 0%, rgba(223, 159, 134, 0.07), transparent 46%);
   --grain-opacity: 0.04;
 }
 
-/* 7. EDITORIAL TERRACOTTA (Warm Paper) */
-html[data-theme="editorial-terracotta"] {
-  --bg-canvas: #FAF3E8;
-  --bg-card: #FFFDF9;
-  --bg-subtle: #F2E6D5;
-  --bg-nav: rgba(255, 253, 249, 0.94);
-  --border-line: #E6D7C3;
-  --text-main: #241914;
-  --text-muted: #6E5B50;
-  --accent: #B84314;
-  --accent-soft: #FCECE4;
-  --accent-ink: #FFFFFF;
-  --safe-bg: #EBF5EC;
-  --safe-fg: #1E6338;
-  --safe-border: #BEDEC4;
-  --warn-bg: #FDF1DF;
-  --warn-fg: #99460A;
-  --warn-border: #F2CCA0;
-  --danger-bg: #FBE9E7;
-  --danger-fg: #A32018;
-  --danger-border: #F2BBB5;
-  --grain-opacity: 0.035;
-}
-
-/* 8. COBALT SWISS (Crisp Modernist) */
-html[data-theme="cobalt-swiss"] {
-  --bg-canvas: #F2F5FA;
+/* ================================================================
+   5. SWISS TECHNICAL (Braun / Leica Grid Precision)
+   ================================================================ */
+html[data-theme="swiss-cobalt"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --bg-canvas: #F1F4F9;
+  --bg-rail: #E7ECF4;
   --bg-card: #FFFFFF;
-  --bg-subtle: #E6ECF5;
-  --bg-nav: rgba(255, 255, 255, 0.94);
-  --border-line: #D7E0EE;
-  --text-main: #0F172A;
-  --text-muted: #475569;
+  --bg-subtle: #E9EFF7;
+  --bg-nav: rgba(255, 255, 255, 0.96);
+  --border-line: #CBD5E4;
+  --text-main: #0B1324;
+  --text-muted: #46556B;
   --accent: #1D4ED8;
-  --accent-soft: #E8EFFD;
+  --accent-soft: #E3ECFD;
   --accent-ink: #FFFFFF;
-  --safe-bg: #E8F7EF;
-  --safe-fg: #0F6A3F;
-  --safe-border: #B3E2CA;
-  --warn-bg: #FEF6E5;
-  --warn-fg: #A15206;
-  --warn-border: #F6D89B;
-  --danger-bg: #FEECEC;
-  --danger-fg: #B91C1C;
-  --danger-border: #F7BABA;
-  --grain-opacity: 0.02;
+  --safe-bg: #E7F7EE; --safe-fg: #0D683C; --safe-border: #A9DFC2;
+  --warn-bg: #FEF5E3; --warn-fg: #9A4E04; --warn-border: #F4D290;
+  --danger-bg: #FEEAEA; --danger-fg: #B81A1A; --danger-border: #F5B5B5;
+  --radius-card: 3px;
+  --radius-control: 2px;
+  --radius-pill: 2px;
+  --heading-weight: 700;
+  --heading-tracking: -0.03em;
+  --grain-opacity: 0;
 }
 
-/* 9. CLARITY MAX (50+ Accessibility High Contrast) */
+/* ================================================================
+   6. CLARITY MAX (50+ Pure High-Contrast Accessibility)
+   ================================================================ */
 html[data-theme="clarity-max"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
   --bg-canvas: #FFFFFF;
+  --bg-rail: #F5F5F5;
   --bg-card: #FFFFFF;
-  --bg-subtle: #F0F0F0;
+  --bg-subtle: #EFEFEF;
   --bg-nav: #FFFFFF;
-  --border-line: #111111;
+  --border-line: #000000;
   --text-main: #000000;
-  --text-muted: #1A1A1A;
+  --text-muted: #141414;
   --accent: #003B8E;
-  --accent-soft: #E3EDFC;
+  --accent-soft: #DFEAFB;
   --accent-ink: #FFFFFF;
-  --safe-bg: #E6F6EC;
-  --safe-fg: #004D25;
-  --safe-border: #004D25;
-  --warn-bg: #FFF5DB;
-  --warn-fg: #6E3400;
-  --warn-border: #6E3400;
-  --danger-bg: #FFE8E8;
-  --danger-fg: #8B0000;
-  --danger-border: #8B0000;
+  --safe-bg: #E6F6EC; --safe-fg: #004D25; --safe-border: #004D25;
+  --warn-bg: #FFF4D4; --warn-fg: #663000; --warn-border: #663000;
+  --danger-bg: #FFE6E6; --danger-fg: #850000; --danger-border: #850000;
   --border-w: 2px;
   --type-scale: 1.14;
+  --radius-card: 12px;
+  --radius-control: 10px;
+  --radius-pill: 10px;
+  --heading-weight: 700;
   --grain-opacity: 0;
 }
 
 body {
   margin: 0;
   background-color: var(--bg-canvas);
+  background-image: var(--canvas-glow);
   color: var(--text-main);
   font-family: var(--font-sans);
-  font-size: calc(15px * var(--type-scale));
+  font-size: calc(14.5px * var(--type-scale));
   -webkit-font-smoothing: antialiased;
-  transition: background-color 180ms ease, color 180ms ease;
+  transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
 }
 
-.card-ledger {
+.card-atelier {
   background-color: var(--bg-card);
-  background-image: var(--metallic-sheen);
+  background-image: var(--card-sheen);
+  backdrop-filter: var(--card-backdrop);
+  -webkit-backdrop-filter: var(--card-backdrop);
   border: var(--border-w) solid var(--border-line);
   border-radius: var(--radius-card);
+  box-shadow: var(--card-inset), var(--card-shadow);
+}
+
+.control-atelier {
+  border-radius: var(--radius-control);
+}
+
+.pill-atelier {
+  border-radius: var(--radius-pill);
 }
 
 .surface-subtle {
   background-color: var(--bg-subtle);
   border: var(--border-w) solid var(--border-line);
+  border-radius: var(--radius-control);
 }
 
 .display-serif {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  font-weight: var(--heading-weight);
+  letter-spacing: var(--heading-tracking);
 }
 
 .tabular {
@@ -268,7 +233,7 @@ body {
 }
 
 .tactile {
-  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 140ms ease;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease, background-color 160ms ease;
 }
 
 .tactile:active {
@@ -277,7 +242,13 @@ body {
 
 .paper-grain {
   background-image: radial-gradient(rgba(128, 128, 128, 0.45) 0.5px, transparent 0.5px);
-  background-size: 6px 6px;
+  background-size: 5px 5px;
   opacity: var(--grain-opacity);
   pointer-events: none;
+}
+
+/* Velvet Oxblood & Sovereign Noir extra subtle filigree frame */
+html[data-theme="sovereign-noir"] .card-atelier,
+html[data-theme="velvet-oxblood"] .card-atelier {
+  position: relative;
 }

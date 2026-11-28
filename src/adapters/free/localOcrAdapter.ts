@@ -1,15 +1,16 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { ExtractedDoc } from '../../core/domain/types';
-import type { IOcrEngine } from '../../core/ports/interfaces';
+import { preprocessReceiptImage } from '../../core/engines/imagePreprocessor';
+import type { IOcrEngine, OcrExtractOptions } from '../../core/ports/interfaces';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MB bomb guard
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_PDF_PAGES = 35;
 
 export class LocalOcrAdapter implements IOcrEngine {
-  readonly id = 'local-browser-ocr';
+  readonly id = 'local-cv-ocr';
 
   async extractFromText(text: string): Promise<ExtractedDoc> {
     return {
@@ -19,7 +20,8 @@ export class LocalOcrAdapter implements IOcrEngine {
     };
   }
 
-  async extractFromFile(file: File, onProgress?: (pct: number, label: string) => void): Promise<ExtractedDoc> {
+  async extractFromFile(file: File, options?: OcrExtractOptions): Promise<ExtractedDoc> {
+    const onProgress = options?.onProgress;
     if (file.size > MAX_FILE_BYTES) {
       throw new Error('File exceeds the 20 MB safety limit.');
     }
@@ -36,7 +38,7 @@ export class LocalOcrAdapter implements IOcrEngine {
     }
 
     if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-      onProgress?.(15, 'Reading PDF pages locally...');
+      onProgress?.(15, 'Reading PDF locally...');
       const buf = await file.arrayBuffer();
       const doc = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
       const pageCount = Math.min(doc.numPages, MAX_PDF_PAGES);
@@ -57,7 +59,7 @@ export class LocalOcrAdapter implements IOcrEngine {
       const combined = chunks.join('\n').trim();
       onProgress?.(100, 'PDF read complete');
       return {
-        text: combined || '[Scanned PDF detected — no embedded text layer found. Try taking a screenshot or photo of the key page.]',
+        text: combined || '[Scanned PDF detected — upload a clear photo/screenshot of the page for CV OCR.]',
         sourceKind: 'pdf',
         fileName: file.name,
         mimeType: file.type,
@@ -67,23 +69,28 @@ export class LocalOcrAdapter implements IOcrEngine {
     }
 
     if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(file.name)) {
-      onProgress?.(10, 'Loading local OCR engine...');
+      onProgress?.(10, 'Running CV contrast enhancement...');
+      const pre = await preprocessReceiptImage(file, options?.enhanceContrast ?? true);
+
+      onProgress?.(22, 'Loading local OCR engine...');
       const { createWorker } = await import('tesseract.js');
       const worker = await createWorker('eng', undefined, {
         logger: (m: { status?: string; progress?: number }) => {
           if (typeof m.progress === 'number') {
-            onProgress?.(Math.min(98, Math.round(15 + m.progress * 80)), m.status ?? 'Scanning image...');
+            onProgress?.(Math.min(98, Math.round(25 + m.progress * 73)), m.status ?? 'Recognizing text...');
           }
         },
       });
       try {
-        const res = await worker.recognize(file);
-        onProgress?.(100, 'OCR complete');
+        const res = await worker.recognize(pre.ocrBlob);
+        onProgress?.(100, 'CV + OCR complete');
         return {
           text: res.data.text.trim(),
           sourceKind: 'image',
           fileName: file.name,
           mimeType: file.type,
+          previewDataUrl: pre.originalDataUrl,
+          enhancedPreviewDataUrl: pre.enhancedDataUrl,
           confidence: Math.max(0, Math.min(1, (res.data.confidence ?? 75) / 100)),
         };
       } finally {

@@ -1,6 +1,7 @@
-import { parse as parseDomain } from 'tldts';
-import type { AnalysisReport, FindingItem, RiskLevel } from '../domain/types';
+import type { AnalysisReport, FindingItem, NeuralSemanticScore, RiskLevel } from '../domain/types';
 import { newId, nowUtc } from '../utils/ids';
+import { classifyTextWithMl } from './mlClassifier';
+import { inspectUrlsXRay } from './urlForensics';
 
 const MAX_INPUT_LEN = 25_000;
 
@@ -25,19 +26,6 @@ const OFFICIAL_BRANDS: Record<string, string[]> = {
   incometax: ['incometax.gov.in'],
 };
 
-const SHORTENER_DOMAINS = new Set([
-  'bit.ly',
-  'tinyurl.com',
-  't.co',
-  'rb.gy',
-  'cutt.ly',
-  'is.gd',
-  'ow.ly',
-  'shorturl.at',
-]);
-
-const HIGH_ABUSE_TLDS = new Set(['xyz', 'top', 'click', 'loan', 'buzz', 'support', 'tk', 'ml', 'ga', 'cf', 'gq']);
-
 const TYPO_BRAND_PATTERNS: Array<{ brand: string; regex: RegExp }> = [
   { brand: 'PayPal', regex: /\bpaypa[1l]\b/i },
   { brand: 'Amazon', regex: /\barnazon\b|\bamaz0n\b/i },
@@ -48,119 +36,92 @@ const TYPO_BRAND_PATTERNS: Array<{ brand: string; regex: RegExp }> = [
 ];
 
 const URGENCY_PATTERNS = [
-  /\b(?:blocked|suspended|deactivated|frozen|terminated)\b.{0,30}\b(?:\d+\s*(?:hrs?|hours?|mins?|minutes?|days?)|today|immediately|urgently)\b/i,
+  /\b(?:blocked|suspended|deactivated|frozen|terminated)\b.{0,35}\b(?:\d+\s*(?:hrs?|hours?|mins?|minutes?|days?)|today|immediately|urgently)\b/i,
   /\b(?:within|in)\s+\d+\s*(?:hrs?|hours?|minutes?)\b/i,
   /\b(?:final\s+warning|legal\s+action|arrest\s+warrant|last\s+chance|urgent\s+action)\b/i,
 ];
 
 const CREDENTIAL_BAIT_PATTERNS = [
-  /\b(?:share|send|verify|enter|update)\b.{0,28}\b(?:otp|pin|cvv|kyc|pan|aadhaar|password|card\s*details)\b/i,
+  /\b(?:share|send|verify|enter|update)\b.{0,30}\b(?:otp|pin|cvv|kyc|pan|aadhaar|password|card\s*details)\b/i,
   /\b(?:won|winner|claim\s+(?:your\s+)?(?:prize|lottery|reward|refund|cashback)|unclaimed\s+package|customs\s+fee)\b/i,
   /\bpay\s+(?:a\s+)?(?:small|nominal|verification)\s+fee\b/i,
 ];
 
-function extractUrls(text: string): string[] {
-  const matches = text.match(/https?:\/\/[^\s<>"')]+|(?:www\.)[^\s<>"')]+/gi) ?? [];
-  return Array.from(new Set(matches.slice(0, 15)));
-}
-
-export function analyzeScamMessage(rawText: string, rulepackVersion = '2026.11.1'): AnalysisReport {
+export function analyzeScamMessage(
+  rawText: string,
+  rulepackVersion = '2026.11.2',
+  neural?: NeuralSemanticScore | null
+): AnalysisReport {
   const text = rawText.slice(0, MAX_INPUT_LEN);
   const findings: FindingItem[] = [];
-  let riskScore = 0;
+  let ruleScore = 0;
 
-  const urls = extractUrls(text);
-  for (const rawUrl of urls) {
-    const normalized = rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`;
-    let parsedUrl: URL | null = null;
-    try {
-      parsedUrl = new URL(normalized);
-    } catch {
-      findings.push({
-        tag: 'MALFORMED URL',
-        severity: 'warn',
-        title: 'Broken or obfuscated web link',
-        detail: `The link "${rawUrl}" is malformed, which is common in phishing messages.`,
-        excerpt: rawUrl,
-      });
-      riskScore += 25;
-      continue;
-    }
+  const urlXRay = inspectUrlsXRay(text);
 
-    const host = parsedUrl.hostname.toLowerCase();
-    const dom = parseDomain(host);
-
-    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+  for (const xray of urlXRay) {
+    const host = xray.subdomain ? `${xray.subdomain}.${xray.rootDomain}` : xray.rootDomain;
+    if (xray.isRawIp) {
       findings.push({
         tag: 'RAW IP LINK',
+        source: 'rule',
         severity: 'high',
         title: 'Link uses a raw IP address instead of a real company domain',
-        detail: `Legitimate banks and stores never ask you to sign in at "${host}".`,
-        excerpt: rawUrl,
+        detail: `Trusted banks and services never sign you in at "${host}".`,
+        excerpt: xray.rawUrl,
       });
-      riskScore += 45;
+      ruleScore += 45;
     }
-
-    if (host.includes('xn--') || /[^\x20-\x7E]/.test(host)) {
+    if (xray.isPunycode) {
       findings.push({
         tag: 'LOOKALIKE CHARS',
+        source: 'rule',
         severity: 'high',
-        title: 'Link contains hidden lookalike (Punycode / Unicode) characters',
-        detail: `Attackers swap visually similar letters in "${host}" to imitate trusted sites.`,
-        excerpt: rawUrl,
+        title: 'Hidden Punycode / Unicode lookalike characters in domain',
+        detail: `Visually swapped characters in "${host}" disguise a fake destination.`,
+        excerpt: xray.rawUrl,
       });
-      riskScore += 50;
+      ruleScore += 50;
     }
-
-    if (dom.domain && SHORTENER_DOMAINS.has(dom.domain)) {
+    if (xray.isShortener) {
       findings.push({
         tag: 'HIDDEN DESTINATION',
+        source: 'rule',
         severity: 'warn',
-        title: `Shortened link hides its real destination (${dom.domain})`,
-        detail: 'Verify who sent this before opening shortened URLs in financial or delivery texts.',
-        excerpt: rawUrl,
+        title: `Shortened link hides destination (${xray.rootDomain})`,
+        detail: 'Avoid tapping shortened links in banking, parcel, or reward texts.',
+        excerpt: xray.rawUrl,
       });
-      riskScore += 22;
-    }
-
-    if (dom.publicSuffix && HIGH_ABUSE_TLDS.has(dom.publicSuffix)) {
-      findings.push({
-        tag: 'SUSPICIOUS TLD',
-        severity: 'warn',
-        title: `Uses high-risk ".${dom.publicSuffix}" web ending`,
-        detail: `Major banks and government portals rarely send login/KYC links on ".${dom.publicSuffix}" domains.`,
-        excerpt: host,
-      });
-      riskScore += 24;
+      ruleScore += 22;
     }
 
     for (const typo of TYPO_BRAND_PATTERNS) {
       if (typo.regex.test(host)) {
         findings.push({
           tag: 'FAKE BRAND DOMAIN',
+          source: 'rule',
           severity: 'high',
           title: `Impersonates ${typo.brand} with a lookalike domain`,
-          detail: `"${host}" looks crafted to imitate ${typo.brand} rather than using its official domain.`,
+          detail: `"${host}" is crafted to mimic ${typo.brand} instead of an official address.`,
           excerpt: host,
         });
-        riskScore += 50;
+        ruleScore += 50;
         break;
       }
     }
 
-    // Check brand mention in message or subdomain against non-official domain
     for (const [brand, officialDomains] of Object.entries(OFFICIAL_BRANDS)) {
       const mentionsBrand = new RegExp(`\\b${brand}\\b`, 'i').test(text) || host.includes(brand);
-      const isOfficial = dom.domain ? officialDomains.includes(dom.domain) : false;
-      if (mentionsBrand && !isOfficial && dom.domain && !SHORTENER_DOMAINS.has(dom.domain)) {
+      const isOfficial = officialDomains.includes(xray.rootDomain);
+      if (mentionsBrand && !isOfficial && !xray.isShortener && xray.rootDomain) {
         findings.push({
           tag: 'DOMAIN MISMATCH',
+          source: 'rule',
           severity: 'high',
-          title: `Mentions "${brand.toUpperCase()}" but links to "${dom.domain}"`,
-          detail: `Official ${brand.toUpperCase()} links belong to ${officialDomains.join(' or ')}, not "${dom.domain}".`,
+          title: `Mentions "${brand.toUpperCase()}" but points to "${xray.rootDomain}"`,
+          detail: `Official ${brand.toUpperCase()} domains are ${officialDomains.join(' or ')}.`,
           excerpt: host,
         });
-        riskScore += 45;
+        ruleScore += 45;
         break;
       }
     }
@@ -171,12 +132,13 @@ export function analyzeScamMessage(rawText: string, rulepackVersion = '2026.11.1
     if (m) {
       findings.push({
         tag: 'PANIC TRAP',
+        source: 'rule',
         severity: 'high',
-        title: 'Creates artificial panic or tight deadline',
-        detail: 'Scammers threaten immediate suspension or legal trouble so you tap before thinking.',
+        title: 'Creates artificial panic or tight countdown',
+        detail: 'Attackers use fear and tight timers so you click before double-checking.',
         excerpt: m[0],
       });
-      riskScore += 28;
+      ruleScore += 28;
       break;
     }
   }
@@ -186,53 +148,96 @@ export function analyzeScamMessage(rawText: string, rulepackVersion = '2026.11.1
     if (m) {
       findings.push({
         tag: 'SENSITIVE REQUEST',
+        source: 'rule',
         severity: 'high',
-        title: 'Asks for OTP/PIN/KYC or promises an unexpected prize/fee release',
-        detail: 'Never share OTPs, PINs, CVVs, or pay small verification fees to unlock money or parcels.',
+        title: 'Requests OTP/PIN/KYC or lures with prize/customs fee',
+        detail: 'Never share OTPs, PINs, CVVs, or pay small verification fees.',
         excerpt: m[0],
       });
-      riskScore += 32;
+      ruleScore += 32;
       break;
     }
   }
 
-  const clampedScore = Math.min(100, riskScore);
-  const riskLevel: RiskLevel = clampedScore >= 45 ? 'high' : clampedScore >= 18 ? 'warn' : 'low';
+  // Classical ML Layer
+  const ml = classifyTextWithMl(text);
+  const mlScore = ml.scamRiskScore;
+  if (mlScore >= 55 && ml.topFeatures.length > 0) {
+    findings.push({
+      tag: 'ML PHISHING PATTERN',
+      source: 'ml',
+      severity: mlScore >= 75 ? 'high' : 'warn',
+      title: `Statistical ML classifier flagged high scam similarity (${mlScore}%)`,
+      detail: `High-risk token pattern signals: ${ml.topFeatures.join(', ')}.`,
+    });
+  }
+
+  // Neural ONNX Semantic Layer
+  let neuralRiskScore: number | null = null;
+  if (neural) {
+    const net = Math.max(0, Math.min(100, Math.round((neural.scamSim - neural.legitSim * 0.45) * 145)));
+    neuralRiskScore = net;
+    if (neural.scamSim >= 0.36 && neural.scamSim > neural.legitSim) {
+      findings.push({
+        tag: 'NEURAL SEMANTICS',
+        source: 'neural',
+        severity: neural.scamSim >= 0.48 ? 'high' : 'warn',
+        title: `MiniLM Neural Network detected deceptive intent (${Math.round(neural.scamSim * 100)}% cosine match)`,
+        detail: neural.topConcept,
+      });
+    }
+  }
+
+  const detClamped = Math.min(100, ruleScore);
+  const finalScore =
+    neuralRiskScore !== null
+      ? Math.min(100, Math.round(detClamped * 0.55 + mlScore * 0.25 + neuralRiskScore * 0.2))
+      : Math.min(100, Math.round(detClamped * 0.72 + mlScore * 0.28));
+
+  const riskLevel: RiskLevel =
+    detClamped >= 45 || finalScore >= 50 ? 'high' : detClamped >= 18 || finalScore >= 28 ? 'warn' : 'low';
 
   if (findings.length === 0) {
     findings.push({
       tag: 'NO KNOWN TRAPS',
+      source: 'rule',
       severity: 'low',
-      title: 'No obvious phishing links or panic phrases detected',
-      detail: 'Still verify the sender independently if money, OTPs, or personal details are involved.',
+      title: 'No phishing links, panic triggers, or ML scam patterns found',
+      detail: 'Still verify unexpected payment or login requests inside the official app.',
     });
   }
-
-  const headline =
-    riskLevel === 'high'
-      ? `High Risk — ${findings.length} scam clue${findings.length > 1 ? 's' : ''} found`
-      : riskLevel === 'warn'
-        ? `Be Careful — ${findings.length} warning sign${findings.length > 1 ? 's' : ''}`
-        : 'Looks Clear — No common scam clues found';
-
-  const summary =
-    riskLevel === 'high'
-      ? 'Do not tap links or reply with OTPs/details. Open the official app or website directly instead.'
-      : riskLevel === 'warn'
-        ? 'Double-check the sender through an official phone number or app before taking action.'
-        : 'No common URL spoofing or urgency traps matched. Stay cautious with unexpected requests.';
 
   return {
     id: newId(),
     kind: 'scam',
     riskLevel,
-    score: clampedScore,
-    headline,
-    summary,
+    score: finalScore,
+    headline:
+      riskLevel === 'high'
+        ? `High Risk — ${findings.length} scam signal${findings.length > 1 ? 's' : ''} detected`
+        : riskLevel === 'warn'
+          ? `Caution — ${findings.length} warning sign${findings.length > 1 ? 's' : ''} found`
+          : 'Looks Clear — Verified by Hybrid Engine',
+    summary:
+      riskLevel === 'high'
+        ? 'Do not tap links or share OTPs/details. Open the official company app directly instead.'
+        : riskLevel === 'warn'
+          ? 'Verify the sender independently before replying or tapping any link.'
+          : 'Deterministic URL forensics, ML classifier, and semantic checks passed cleanly.',
     findings,
+    ensemble: {
+      deterministicScore: detClamped,
+      mlScore,
+      neuralScore: neuralRiskScore,
+      neuralActive: neuralRiskScore !== null,
+      mlLabel: ml.predicted,
+      neuralConcept: neural?.topConcept,
+      finalScore,
+    },
+    urlXRay,
     suggestedReply:
       riskLevel === 'high'
-        ? 'Reminder: Do not reply. Block sender and delete the message after saving proof if needed.'
+        ? 'Action: Do not click links or reply. Block sender and save screenshot proof if needed.'
         : undefined,
     deadlineHints: [],
     rulepackVersion,

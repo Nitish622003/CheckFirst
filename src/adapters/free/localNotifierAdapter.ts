@@ -11,7 +11,7 @@ export class LocalNotifierAdapter implements INotifier {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${deadline.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.ics`;
+    a.download = `checkfirst-${deadline.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 36)}.ics`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -28,8 +28,8 @@ export class LocalNotifierAdapter implements INotifier {
   async scheduleLocalPreview(deadline: DeadlineRecord): Promise<boolean> {
     const ok = await this.requestLocalNotificationPermission();
     if (!ok) return false;
-    new Notification(`ClearLedger Radar: ${deadline.title}`, {
-      body: `Due ${new Date(deadline.dueAtUtc).toLocaleDateString()} — tap Calendar export for mobile alerts.`,
+    new Notification(`CheckFirst Radar: ${deadline.title}`, {
+      body: `Due ${new Date(deadline.dueAtUtc).toLocaleDateString()} — tap Calendar export for phone alerts.`,
     });
     return true;
   }

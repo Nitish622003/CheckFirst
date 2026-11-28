@@ -1,18 +1,23 @@
-import type { DeadlineRecord, DocumentRecord } from '../../core/domain/types';
+import type { CheckHistoryRecord, DeadlineRecord, DocumentRecord } from '../../core/domain/types';
 import { searchVaultDocuments } from '../../core/engines/vaultSearchEngine';
-import type { IVaultStore, VaultSearchFilter } from '../../core/ports/interfaces';
+import type { IVaultStore, VaultSearchFilter, VaultSnapshot } from '../../core/ports/interfaces';
 import { newId, nowUtc } from '../../core/utils/ids';
 
-const STORAGE_KEY = 'clearledger.vault.v1';
+const DB_NAME = 'checkfirst_vault_db';
+const DB_VERSION = 2;
+const STORE_NAME = 'snapshots';
+const SNAPSHOT_KEY = 'primary_v2';
+const LEGACY_LS_KEY = 'checkfirst.vault.v2';
 
-interface LocalVaultSnapshot {
-  schemaVersion: 1;
+interface StoredVaultState {
+  schemaVersion: 2;
   documents: DocumentRecord[];
   deadlines: DeadlineRecord[];
+  checkHistory: CheckHistoryRecord[];
   preferences: Record<string, string>;
 }
 
-function buildSeedData(): LocalVaultSnapshot {
+function buildSeedData(): StoredVaultState {
   const now = new Date();
   const daysFromNow = (d: number) => new Date(now.getTime() + d * 86_400_000).toISOString();
   const daysAgo = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
@@ -25,10 +30,12 @@ function buildSeedData(): LocalVaultSnapshot {
   const documents: DocumentRecord[] = [
     {
       id: doc1Id,
-      schemaVersion: 1,
+      schemaVersion: 2,
       docType: 'ticket',
       title: 'Vande Bharat Express Ticket',
       merchant: 'IRCTC',
+      pinned: true,
+      tags: ['travel', 'pnr', 'rail'],
       rawText: 'PNR 482-9104821 Coach C4 Seat 32 New Delhi to Jaipur Departure 06:10 AM Total ₹1,485',
       amountMinor: 148500,
       currency: 'INR',
@@ -38,10 +45,12 @@ function buildSeedData(): LocalVaultSnapshot {
     },
     {
       id: doc2Id,
-      schemaVersion: 1,
+      schemaVersion: 2,
       docType: 'bill',
       title: 'November Electricity Bill',
       merchant: 'Tata Power',
+      pinned: false,
+      tags: ['utility', 'upi', 'home'],
       rawText: 'Electricity Bill Consumer #9902814 Paid via UPI Total ₹2,340 Due Nov 25',
       amountMinor: 234000,
       currency: 'INR',
@@ -51,10 +60,12 @@ function buildSeedData(): LocalVaultSnapshot {
     },
     {
       id: doc3Id,
-      schemaVersion: 1,
+      schemaVersion: 2,
       docType: 'contract',
       title: 'Apartment Lease Agreement',
       merchant: 'Skyline Residency',
+      pinned: true,
+      tags: ['rent', 'deposit', 'lease'],
       rawText: '11-month residential lease. Security deposit ₹50,000. 30 days prior written notice required.',
       amountMinor: 5000000,
       currency: 'INR',
@@ -64,10 +75,12 @@ function buildSeedData(): LocalVaultSnapshot {
     },
     {
       id: doc4Id,
-      schemaVersion: 1,
+      schemaVersion: 2,
       docType: 'receipt',
       title: 'Sony WH-1000XM5 Headphones Invoice',
       merchant: 'Amazon',
+      pinned: false,
+      tags: ['electronics', 'warranty', 'return'],
       rawText: 'Amazon Order #402-8812910 Sony WH-1000XM5 Wireless Headphones 10-day return window 1 year warranty Total ₹24,990',
       amountMinor: 2499000,
       currency: 'INR',
@@ -80,7 +93,7 @@ function buildSeedData(): LocalVaultSnapshot {
   const deadlines: DeadlineRecord[] = [
     {
       id: newId(),
-      schemaVersion: 1,
+      schemaVersion: 2,
       deadlineType: 'trial',
       title: 'Adobe Creative Cloud Free Trial',
       merchant: 'Adobe',
@@ -95,7 +108,7 @@ function buildSeedData(): LocalVaultSnapshot {
     },
     {
       id: newId(),
-      schemaVersion: 1,
+      schemaVersion: 2,
       documentId: doc4Id,
       deadlineType: 'return',
       title: 'Sony WH-1000XM5 Return Window',
@@ -111,7 +124,7 @@ function buildSeedData(): LocalVaultSnapshot {
     },
     {
       id: newId(),
-      schemaVersion: 1,
+      schemaVersion: 2,
       deadlineType: 'subscription',
       title: 'Spotify Family Plan Renewal',
       merchant: 'Spotify',
@@ -126,7 +139,7 @@ function buildSeedData(): LocalVaultSnapshot {
     },
     {
       id: newId(),
-      schemaVersion: 1,
+      schemaVersion: 2,
       documentId: doc4Id,
       deadlineType: 'warranty',
       title: 'Sony WH-1000XM5 1-Yr Warranty',
@@ -142,52 +155,132 @@ function buildSeedData(): LocalVaultSnapshot {
     },
   ];
 
+  const checkHistory: CheckHistoryRecord[] = [
+    {
+      id: newId(),
+      kind: 'scam',
+      riskLevel: 'high',
+      score: 82,
+      headline: 'High Risk — 3 scam signals detected',
+      summary: 'Lookalike domain hdfc-kyc-verify.xyz + artificial 2-hour panic trigger.',
+      snippet: 'URGENT: Your HDFC Bank account will be blocked in 2 hrs...',
+      analyzedAtUtc: daysAgo(1),
+    },
+    {
+      id: newId(),
+      kind: 'bill_math',
+      riskLevel: 'warn',
+      score: 46,
+      headline: 'Caution — Optional service charge spotted',
+      summary: 'Calculated ₹1,491 vs printed ₹1,633 including ₹142 optional service charge.',
+      snippet: 'Spice Garden Bistro • GST 5% + Service Charge 10%',
+      analyzedAtUtc: daysAgo(3),
+    },
+  ];
+
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     documents,
     deadlines,
-    preferences: { theme: 'ledger-ivory' },
+    checkHistory,
+    preferences: { theme: 'atelier-ivory' },
   };
 }
 
+function openIdb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function idbGet(db: IDBDatabase): Promise<StoredVaultState | null> {
+  return new Promise((resolve) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const store = tx.objectStore(STORE_NAME);
+    const req = store.get(SNAPSHOT_KEY);
+    req.onsuccess = () => resolve((req.result as StoredVaultState) ?? null);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function idbSet(db: IDBDatabase, val: StoredVaultState): Promise<void> {
+  return new Promise((resolve) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.put(val, SNAPSHOT_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+}
+
 export class LocalVaultAdapter implements IVaultStore {
-  private state: LocalVaultSnapshot = {
-    schemaVersion: 1,
+  private db: IDBDatabase | null = null;
+  private state: StoredVaultState = {
+    schemaVersion: 2,
     documents: [],
     deadlines: [],
+    checkHistory: [],
     preferences: {},
   };
 
   async init(): Promise<void> {
+    this.db = await openIdb();
+    if (this.db) {
+      const existing = await idbGet(this.db);
+      if (existing && existing.schemaVersion === 2) {
+        this.state = existing;
+        return;
+      }
+    }
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(LEGACY_LS_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as LocalVaultSnapshot;
-        if (parsed && parsed.schemaVersion === 1) {
+        const parsed = JSON.parse(raw) as StoredVaultState;
+        if (parsed && parsed.schemaVersion === 2) {
           this.state = parsed;
+          await this.persist();
           return;
         }
       }
     } catch {
-      // Fallback to seeded snapshot
+      // Seed fresh
     }
     this.state = buildSeedData();
-    this.persist();
+    await this.persist();
   }
 
-  private persist(): void {
+  private async persist(): Promise<void> {
+    if (this.db) {
+      await idbSet(this.db, this.state);
+    }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+      // Mirror lightweight metadata without large base64 previews as fallback
+      const slim = {
+        ...this.state,
+        documents: this.state.documents.map((d) => ({ ...d, imagePreviewDataUrl: undefined })),
+      };
+      localStorage.setItem(LEGACY_LS_KEY, JSON.stringify(slim));
     } catch {
-      // Ignore storage quota errors cleanly
+      // Ignore quota if IndexedDB holds full data
     }
   }
 
-  async listDocuments(filter?: VaultSearchFilter): Promise<DocumentRecord[]> {
+  async listDocuments(filter?: VaultSearchFilter) {
     return searchVaultDocuments(
       this.state.documents,
       filter?.query ?? '',
-      filter?.docType ?? 'all'
+      filter?.docType ?? 'all',
+      filter?.queryEmbedding ?? null,
+      Boolean(filter?.pinnedOnly)
     );
   }
 
@@ -195,7 +288,16 @@ export class LocalVaultAdapter implements IVaultStore {
     const idx = this.state.documents.findIndex((d) => d.id === doc.id);
     if (idx >= 0) this.state.documents[idx] = doc;
     else this.state.documents.unshift(doc);
-    this.persist();
+    await this.persist();
+  }
+
+  async togglePinDocument(id: string): Promise<void> {
+    const doc = this.state.documents.find((d) => d.id === id);
+    if (doc) {
+      doc.pinned = !doc.pinned;
+      doc.updatedAtUtc = nowUtc();
+      await this.persist();
+    }
   }
 
   async deleteDocument(id: string): Promise<void> {
@@ -203,7 +305,7 @@ export class LocalVaultAdapter implements IVaultStore {
     if (doc) {
       doc.deletedAtUtc = nowUtc();
       doc.updatedAtUtc = nowUtc();
-      this.persist();
+      await this.persist();
     }
   }
 
@@ -217,7 +319,7 @@ export class LocalVaultAdapter implements IVaultStore {
     const idx = this.state.deadlines.findIndex((d) => d.id === deadline.id);
     if (idx >= 0) this.state.deadlines[idx] = deadline;
     else this.state.deadlines.unshift(deadline);
-    this.persist();
+    await this.persist();
   }
 
   async updateDeadlineStatus(id: string, status: DeadlineRecord['status']): Promise<void> {
@@ -225,7 +327,7 @@ export class LocalVaultAdapter implements IVaultStore {
     if (d) {
       d.status = status;
       d.updatedAtUtc = nowUtc();
-      this.persist();
+      await this.persist();
     }
   }
 
@@ -234,8 +336,19 @@ export class LocalVaultAdapter implements IVaultStore {
     if (d) {
       d.deletedAtUtc = nowUtc();
       d.updatedAtUtc = nowUtc();
-      this.persist();
+      await this.persist();
     }
+  }
+
+  async listCheckHistory(): Promise<CheckHistoryRecord[]> {
+    return this.state.checkHistory
+      .filter((h) => !h.deletedAtUtc)
+      .sort((a, b) => b.analyzedAtUtc.localeCompare(a.analyzedAtUtc));
+  }
+
+  async saveCheckHistory(entry: CheckHistoryRecord): Promise<void> {
+    this.state.checkHistory = [entry, ...this.state.checkHistory.filter((h) => h.id !== entry.id)].slice(0, 80);
+    await this.persist();
   }
 
   async getPreference(key: string): Promise<string | null> {
@@ -244,32 +357,44 @@ export class LocalVaultAdapter implements IVaultStore {
 
   async setPreference(key: string, value: string): Promise<void> {
     this.state.preferences[key] = value;
-    this.persist();
+    await this.persist();
   }
 
-  async exportRawSnapshot(): Promise<{ documents: DocumentRecord[]; deadlines: DeadlineRecord[] }> {
+  async exportRawSnapshot(): Promise<VaultSnapshot> {
     return {
       documents: this.state.documents.filter((d) => !d.deletedAtUtc),
       deadlines: this.state.deadlines.filter((d) => !d.deletedAtUtc),
+      checkHistory: this.state.checkHistory.filter((h) => !h.deletedAtUtc),
     };
   }
 
-  async importRawSnapshot(snapshot: { documents: DocumentRecord[]; deadlines: DeadlineRecord[] }): Promise<number> {
+  async importRawSnapshot(snapshot: VaultSnapshot): Promise<number> {
     let merged = 0;
     for (const doc of snapshot.documents) {
       const existing = this.state.documents.find((d) => d.id === doc.id);
       if (!existing || doc.updatedAtUtc > existing.updatedAtUtc) {
-        await this.saveDocument(doc);
+        const idx = this.state.documents.findIndex((d) => d.id === doc.id);
+        if (idx >= 0) this.state.documents[idx] = doc;
+        else this.state.documents.unshift(doc);
         merged++;
       }
     }
     for (const dl of snapshot.deadlines) {
       const existing = this.state.deadlines.find((d) => d.id === dl.id);
       if (!existing || dl.updatedAtUtc > existing.updatedAtUtc) {
-        await this.saveDeadline(dl);
+        const idx = this.state.deadlines.findIndex((d) => d.id === dl.id);
+        if (idx >= 0) this.state.deadlines[idx] = dl;
+        else this.state.deadlines.unshift(dl);
         merged++;
       }
     }
+    for (const h of snapshot.checkHistory ?? []) {
+      if (!this.state.checkHistory.some((x) => x.id === h.id)) {
+        this.state.checkHistory.push(h);
+        merged++;
+      }
+    }
+    await this.persist();
     return merged;
   }
 }

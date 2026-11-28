@@ -1,4 +1,4 @@
-import type { CheckKind } from '../domain/types';
+import type { CheckKind, NeuralSemanticScore } from '../domain/types';
 import type { IAnalyzerEngine } from '../ports/interfaces';
 import { analyzeBillMath } from './billMathEngine';
 import { analyzeFinePrint } from './finePrintEngine';
@@ -28,18 +28,18 @@ export function detectCheckKind(text: string): CheckKind {
 }
 
 export class DeterministicAnalyzer implements IAnalyzerEngine {
-  readonly rulepackVersion = '2026.11.1';
+  readonly rulepackVersion = '2026.11.2';
 
-  analyze(text: string, preferredKind?: CheckKind) {
+  analyze(text: string, preferredKind?: CheckKind, neuralScore?: NeuralSemanticScore | null) {
     const kind = preferredKind ?? detectCheckKind(text);
     switch (kind) {
       case 'bill_math':
         return analyzeBillMath(text, this.rulepackVersion);
       case 'fine_print':
-        return analyzeFinePrint(text, this.rulepackVersion);
+        return analyzeFinePrint(text, this.rulepackVersion, neuralScore);
       case 'scam':
       default:
-        return analyzeScamMessage(text, this.rulepackVersion);
+        return analyzeScamMessage(text, this.rulepackVersion, neuralScore);
     }
   }
 }

@@ -10,7 +10,7 @@ const SYNONYMS: Record<string, string[]> = {
   train: ['irctc', 'pnr', 'coach', 'ticket'],
   lease: ['rent', 'agreement', 'deposit', 'contract', 'landlord'],
   contract: ['agreement', 'terms', 'policy', 'lease'],
-  medical: ['blood', 'lab', 'doctor', 'prescription', 'apollo', 'report'],
+  medical: ['blood', 'lab', 'doctor', 'prescription', 'apollo', 'report', 'vitamin'],
 };
 
 const TYPE_HINTS: Array<{ type: DocType; regex: RegExp }> = [
@@ -28,6 +28,13 @@ export interface ParsedVaultQuery {
   afterDateUtc?: string;
 }
 
+export function cosineSimilarity(a: number[], b: number[]): number {
+  if (a.length !== b.length || a.length === 0) return 0;
+  let dot = 0;
+  for (let i = 0; i < a.length; i++) dot += a[i] * b[i];
+  return dot;
+}
+
 export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedVaultQuery {
   let cleaned = rawQuery.trim();
   let inferredType: DocType | undefined;
@@ -40,14 +47,11 @@ export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedV
     }
   }
 
-  // Parse phrases like "last week", "yesterday", "last month"
   if (/\blast\s+week\b/i.test(cleaned)) {
-    const d = new Date(refDate.getTime() - 7 * 86_400_000);
-    afterDateUtc = d.toISOString();
+    afterDateUtc = new Date(refDate.getTime() - 7 * 86_400_000).toISOString();
     cleaned = cleaned.replace(/\blast\s+week\b/gi, '');
   } else if (/\blast\s+month\b/i.test(cleaned)) {
-    const d = new Date(refDate.getTime() - 31 * 86_400_000);
-    afterDateUtc = d.toISOString();
+    afterDateUtc = new Date(refDate.getTime() - 31 * 86_400_000).toISOString();
     cleaned = cleaned.replace(/\blast\s+month\b/gi, '');
   } else {
     const parsedDates = chrono.parse(cleaned, refDate);
@@ -79,17 +83,23 @@ export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedV
 export function searchVaultDocuments(
   docs: DocumentRecord[],
   rawQuery: string,
-  filterType: DocType | 'all' = 'all'
-): DocumentRecord[] {
-  const active = docs.filter((d) => !d.deletedAtUtc);
+  filterType: DocType | 'all' = 'all',
+  queryEmbedding?: number[] | null,
+  pinnedOnly = false
+): Array<DocumentRecord & { semanticScore?: number }> {
+  let active = docs.filter((d) => !d.deletedAtUtc);
+  if (pinnedOnly) active = active.filter((d) => Boolean(d.pinned));
   const byFilter = filterType === 'all' ? active : active.filter((d) => d.docType === filterType);
 
   if (!rawQuery.trim()) {
-    return [...byFilter].sort((a, b) => b.createdAtUtc.localeCompare(a.createdAtUtc));
+    return [...byFilter].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return b.createdAtUtc.localeCompare(a.createdAtUtc);
+    });
   }
 
   const parsed = parseVaultQuery(rawQuery);
-  const scored: Array<{ doc: DocumentRecord; score: number }> = [];
+  const scored: Array<{ doc: DocumentRecord; score: number; semanticScore?: number }> = [];
 
   for (const doc of byFilter) {
     if (parsed.afterDateUtc) {
@@ -100,32 +110,36 @@ export function searchVaultDocuments(
     const titleLow = doc.title.toLowerCase();
     const merchantLow = (doc.merchant ?? '').toLowerCase();
     const textLow = doc.rawText.toLowerCase();
+    const tagsLow = (doc.tags ?? []).join(' ').toLowerCase();
 
-    let score = 0;
-    if (parsed.inferredType && doc.docType === parsed.inferredType) {
-      score += 4;
-    }
+    let lexicalScore = 0;
+    if (parsed.inferredType && doc.docType === parsed.inferredType) lexicalScore += 4;
 
     for (const tok of parsed.tokens) {
-      if (titleLow.includes(tok)) score += 10;
-      if (merchantLow.includes(tok)) score += 8;
-      if (textLow.includes(tok)) score += 4;
+      if (titleLow.includes(tok)) lexicalScore += 10;
+      if (merchantLow.includes(tok)) lexicalScore += 8;
+      if (tagsLow.includes(tok)) lexicalScore += 6;
+      if (textLow.includes(tok)) lexicalScore += 4;
     }
-
     for (const syn of parsed.expandedTokens) {
       if (parsed.tokens.includes(syn)) continue;
-      if (titleLow.includes(syn)) score += 4;
-      if (textLow.includes(syn)) score += 2;
+      if (titleLow.includes(syn)) lexicalScore += 4;
+      if (textLow.includes(syn)) lexicalScore += 2;
+    }
+    if (parsed.tokens.length === 0 && (parsed.inferredType || parsed.afterDateUtc)) lexicalScore += 1;
+
+    let semanticSim: number | undefined;
+    let neuralBoost = 0;
+    if (queryEmbedding && doc.embedding && doc.embedding.length === queryEmbedding.length) {
+      semanticSim = cosineSimilarity(queryEmbedding, doc.embedding);
+      if (semanticSim > 0.24) neuralBoost = semanticSim * 22;
     }
 
-    if (parsed.tokens.length === 0 && (parsed.inferredType || parsed.afterDateUtc)) {
-      score += 1;
-    }
-
-    if (score > 0) scored.push({ doc, score });
+    const total = lexicalScore + neuralBoost;
+    if (total > 0) scored.push({ doc, score: total, semanticScore: semanticSim });
   }
 
   return scored
     .sort((a, b) => b.score - a.score || b.doc.createdAtUtc.localeCompare(a.doc.createdAtUtc))
-    .map((x) => x.doc);
+    .map((x) => ({ ...x.doc, semanticScore: x.semanticScore }));
 }

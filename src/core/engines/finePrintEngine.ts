@@ -1,5 +1,6 @@
-import type { AnalysisReport, FindingItem, RiskLevel } from '../domain/types';
+import type { AnalysisReport, FindingItem, NeuralSemanticScore, RiskLevel } from '../domain/types';
 import { newId, nowUtc } from '../utils/ids';
+import { classifyTextWithMl } from './mlClassifier';
 import { extractDeadlineHints } from './radarEngine';
 
 const MAX_CONTRACT_LEN = 40_000;
@@ -22,9 +23,9 @@ const CLAUSE_RULES: ClauseRule[] = [
     severity: 'warn',
     pattern: /\b(?:automatically\s+renew|auto[- ]?renew(?:s|al)?)\b/i,
     negationGuard: /\b(?:does\s+not|will\s+not|no)\s+auto[- ]?renew/i,
-    title: 'Automatically renews unless you cancel ahead of time',
-    detail: 'Set a reminder ahead of the notice window so you are not charged for another full cycle.',
-    question: 'Can auto-renewal be disabled now so the plan ends at the current term?',
+    title: 'Automatically renews unless cancelled ahead of time',
+    detail: 'Set a reminder ahead of the notice window so you avoid unwanted renewal charges.',
+    question: 'Can auto-renewal be disabled now so the plan ends after the current term?',
   },
   {
     id: 'notice_window',
@@ -32,8 +33,8 @@ const CLAUSE_RULES: ClauseRule[] = [
     severity: 'warn',
     pattern: /\b(?:cancel(?:led)?|notice)\b.{0,35}\b\d{1,3}\s*days?\s*(?:prior|before|in\s+advance)\b/i,
     title: 'Requires early written notice before cancellation',
-    detail: 'Missing the notice window often triggers an automatic full billing period or penalty.',
-    question: 'What is the exact final date to submit cancellation without extra charges?',
+    detail: 'Missing the notice cutoff often locks you into another full billing period.',
+    question: 'What is the exact cutoff date to cancel without penalty?',
   },
   {
     id: 'non_refundable',
@@ -41,8 +42,8 @@ const CLAUSE_RULES: ClauseRule[] = [
     severity: 'warn',
     pattern: /\b(?:non[- ]?refundable|no\s+refunds?|waives?\s+all\s+pro[- ]?rata\s+refunds?)\b/i,
     title: 'Payments or deposits marked non-refundable',
-    detail: 'Once paid, you may not get partial money back if you stop using the service early.',
-    question: 'Are prorated refunds allowed if services are cancelled within the first 14 days?',
+    detail: 'Once paid, you may lose partial refunds if you stop early.',
+    question: 'Are prorated refunds possible if cancelled within the first 14 days?',
   },
   {
     id: 'lock_in',
@@ -50,7 +51,7 @@ const CLAUSE_RULES: ClauseRule[] = [
     severity: 'high',
     pattern: /\b(?:early\s+termination\s+fee|lock[- ]?in\s+period|minimum\s+commitment|liquidated\s+damages)\b/i,
     title: 'Includes a lock-in period or early cancellation penalty',
-    detail: 'Leaving early may cost a penalty fee or remaining balance of the term.',
+    detail: 'Leaving early may cost an exit fee or remaining balance.',
     question: 'What is the exact exit fee if I need to cancel early?',
   },
   {
@@ -60,7 +61,7 @@ const CLAUSE_RULES: ClauseRule[] = [
     pattern: /\b(?:at\s+(?:our|its)\s+sole\s+discretion|without\s+prior\s+notice|modify\s+(?:fees|terms)\s+at\s+any\s+time)\b/i,
     title: 'Allows terms or fees to change without prior notice',
     detail: 'The provider can alter rules or pricing unilaterally with minimal warning.',
-    question: 'Will you provide at least 30 days written notice before any price or term changes?',
+    question: 'Will you give at least 30 days written notice before changing prices or terms?',
   },
   {
     id: 'deposit_trap',
@@ -68,8 +69,8 @@ const CLAUSE_RULES: ClauseRule[] = [
     severity: 'high',
     pattern: /\b(?:forfeit\s+(?:the\s+)?security\s+deposit|deduct\s+painting|enter\s+(?:the\s+premises\s+)?without\s+notice)\b/i,
     title: 'Risky rental deposit or entry clause spotted',
-    detail: 'Normal wear-and-tear painting or unannounced entry clauses often cause deposit disputes.',
-    question: 'Can we specify that normal wear and tear will not be deducted from the security deposit?',
+    detail: 'Normal wear-and-tear painting or unannounced entry clauses frequently cause deposit disputes.',
+    question: 'Can we clarify that normal wear and tear will not be deducted from the security deposit?',
   },
   {
     id: 'arbitration',
@@ -77,12 +78,16 @@ const CLAUSE_RULES: ClauseRule[] = [
     severity: 'warn',
     pattern: /\b(?:binding\s+arbitration|waive\s+(?:your\s+)?right\s+to|indemnify\s+and\s+hold\s+harmless)\b/i,
     title: 'Limits your right to dispute in regular court',
-    detail: 'Standard in many T&Cs, but means disputes must go through private arbitration.',
-    question: 'Does this clause allow small-claims court resolution if there is a billing dispute?',
+    detail: 'Disputes must go through private arbitration instead of public court.',
+    question: 'Does this clause allow small-claims resolution for billing disputes?',
   },
 ];
 
-export function analyzeFinePrint(rawText: string, rulepackVersion = '2026.11.1'): AnalysisReport {
+export function analyzeFinePrint(
+  rawText: string,
+  rulepackVersion = '2026.11.2',
+  neural?: NeuralSemanticScore | null
+): AnalysisReport {
   const text = rawText.slice(0, MAX_CONTRACT_LEN);
   const sentences = text
     .split(/(?<=[.!?])\s+|\r?\n+/)
@@ -102,6 +107,7 @@ export function analyzeFinePrint(rawText: string, rulepackVersion = '2026.11.1')
         matchedRuleIds.add(rule.id);
         findings.push({
           tag: rule.tag,
+          source: 'rule',
           severity: rule.severity,
           title: rule.title,
           detail: rule.detail,
@@ -112,16 +118,49 @@ export function analyzeFinePrint(rawText: string, rulepackVersion = '2026.11.1')
     }
   }
 
+  const ml = classifyTextWithMl(text);
+  const mlScore = ml.trapRiskScore;
+  if (mlScore >= 55 && ml.topFeatures.length > 0) {
+    findings.push({
+      tag: 'ML CLAUSE PATTERN',
+      source: 'ml',
+      severity: mlScore >= 75 ? 'high' : 'warn',
+      title: `ML classifier detected restrictive contract language (${mlScore}%)`,
+      detail: `Triggered terms: ${ml.topFeatures.join(', ')}.`,
+    });
+  }
+
+  let neuralTrapScore: number | null = null;
+  if (neural) {
+    const net = Math.max(0, Math.min(100, Math.round((neural.trapSim - neural.legitSim * 0.4) * 140)));
+    neuralTrapScore = net;
+    if (neural.trapSim >= 0.35 && neural.trapSim > neural.legitSim) {
+      findings.push({
+        tag: 'NEURAL CLAUSE MATCH',
+        source: 'neural',
+        severity: neural.trapSim >= 0.48 ? 'high' : 'warn',
+        title: `MiniLM Neural Network matched trap semantics (${Math.round(neural.trapSim * 100)}%)`,
+        detail: neural.topConcept,
+      });
+    }
+  }
+
   const deadlineHints = extractDeadlineHints(text);
   const hasHigh = findings.some((f) => f.severity === 'high');
-  const riskLevel: RiskLevel = hasHigh ? 'high' : findings.length > 0 ? 'warn' : 'low';
+  const detScore = hasHigh ? 78 : findings.length > 0 ? 48 : 8;
+  const finalScore =
+    neuralTrapScore !== null
+      ? Math.min(100, Math.round(detScore * 0.55 + mlScore * 0.25 + neuralTrapScore * 0.2))
+      : Math.min(100, Math.round(detScore * 0.72 + mlScore * 0.28));
+  const riskLevel: RiskLevel = hasHigh || finalScore >= 58 ? 'high' : findings.length > 0 || finalScore >= 32 ? 'warn' : 'low';
 
   if (findings.length === 0) {
     findings.push({
       tag: 'NO OBVIOUS TRAPS',
+      source: 'rule',
       severity: 'low',
-      title: 'No common auto-renewal, lock-in, or deposit traps spotted',
-      detail: 'Still verify key numbers (dates, total price, cancellation notice) before signing.',
+      title: 'No auto-renewal, lock-in, or deposit traps spotted',
+      detail: 'Still verify key dates, total cost, and cancellation notice before signing.',
     });
   }
 
@@ -129,16 +168,26 @@ export function analyzeFinePrint(rawText: string, rulepackVersion = '2026.11.1')
     id: newId(),
     kind: 'fine_print',
     riskLevel,
-    score: hasHigh ? 75 : findings.length > 0 && riskLevel === 'warn' ? 45 : 5,
+    score: finalScore,
     headline:
       riskLevel === 'low'
         ? 'Fine Print Looks Standard'
         : `${findings.length} Fine-Print Clause${findings.length > 1 ? 's' : ''} to Review`,
     summary:
       riskLevel === 'low'
-        ? 'None of our common trap clauses matched this excerpt.'
-        : 'Review highlighted terms below and send the suggested questions before agreeing.',
+        ? 'Deterministic rules, ML classifier, and semantic checks found no hidden traps.'
+        : 'Review highlighted terms below and copy the suggested clarification questions before agreeing.',
     findings,
+    ensemble: {
+      deterministicScore: detScore,
+      mlScore,
+      neuralScore: neuralTrapScore,
+      neuralActive: neuralTrapScore !== null,
+      mlLabel: ml.predicted,
+      neuralConcept: neural?.topConcept,
+      finalScore,
+    },
+    urlXRay: [],
     suggestedReply: questions.length > 0 ? `Before I sign, could you clarify:\n• ${questions.slice(0, 3).join('\n• ')}` : undefined,
     deadlineHints,
     rulepackVersion,

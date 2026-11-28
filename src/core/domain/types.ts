@@ -1,21 +1,20 @@
 export type ThemeId =
-  | 'ledger-ivory'
+  | 'atelier-ivory'
   | 'sovereign-noir'
   | 'cashmere-brass'
   | 'velvet-oxblood'
-  | 'jade-atelier'
-  | 'obsidian-studio'
-  | 'editorial-terracotta'
-  | 'cobalt-swiss'
+  | 'swiss-cobalt'
   | 'clarity-max';
 
 export interface ThemeMeta {
   id: ThemeId;
   name: string;
+  era: string;
   tagline: string;
-  tierLabel: 'Signature' | 'Ultra-Luxury' | 'Modern' | 'Accessible';
+  tierLabel: 'Signature' | 'Ultra-Luxury' | 'Precision' | 'Accessible';
   isDark: boolean;
-  swatches: [string, string, string, string]; // canvas, card, ink, accent
+  swatches: [string, string, string, string];
+  craftNotes: string;
 }
 
 export type DocType = 'receipt' | 'bill' | 'contract' | 'message' | 'ticket' | 'other';
@@ -25,13 +24,33 @@ export type DeadlineType = 'return' | 'trial' | 'warranty' | 'subscription';
 export type BillingCycle = 'once' | 'monthly' | 'yearly';
 export type DeadlineStatus = 'active' | 'done' | 'cancelled' | 'expired';
 
+export interface UserSession {
+  id: string;
+  email: string;
+  fullName: string;
+  provider: 'supabase' | 'local-session';
+  createdAtUtc: string;
+}
+
+export interface SyncStatus {
+  mode: 'cloud-supabase' | 'local-only';
+  lastSyncedUtc: string | null;
+  pendingCount: number;
+  state: 'idle' | 'syncing' | 'synced' | 'error';
+  message?: string;
+}
+
 export interface DocumentRecord {
   id: string;
-  schemaVersion: 1;
+  schemaVersion: 2;
   docType: DocType;
   title: string;
   merchant?: string;
   rawText: string;
+  imagePreviewDataUrl?: string;
+  pinned?: boolean;
+  tags?: string[];
+  embedding?: number[]; // 384-d MiniLM vector for neural semantic search
   mimeType?: string;
   fileHash?: string;
   amountMinor?: number;
@@ -44,7 +63,7 @@ export interface DocumentRecord {
 
 export interface DeadlineRecord {
   id: string;
-  schemaVersion: 1;
+  schemaVersion: 2;
   documentId?: string;
   deadlineType: DeadlineType;
   title: string;
@@ -60,8 +79,21 @@ export interface DeadlineRecord {
   deletedAtUtc?: string | null;
 }
 
+export interface CheckHistoryRecord {
+  id: string;
+  kind: CheckKind;
+  riskLevel: RiskLevel;
+  score: number;
+  headline: string;
+  summary: string;
+  snippet: string;
+  analyzedAtUtc: string;
+  deletedAtUtc?: string | null;
+}
+
 export interface FindingItem {
   tag: string;
+  source: 'rule' | 'ml' | 'neural';
   severity: RiskLevel;
   title: string;
   detail: string;
@@ -69,10 +101,13 @@ export interface FindingItem {
 }
 
 export interface MathLineItem {
+  id: string;
   label: string;
   qty: number;
   unitMinor: number;
   totalMinor: number;
+  isFee?: boolean;
+  included: boolean;
 }
 
 export interface BillMathSummary {
@@ -85,6 +120,31 @@ export interface BillMathSummary {
   printedTotalMinor: number | null;
   discrepancyMinor: number | null;
   items: MathLineItem[];
+}
+
+export interface UrlXRayReport {
+  rawUrl: string;
+  cleanUrl: string;
+  strippedTrackers: string[];
+  scheme: string;
+  subdomain: string;
+  rootDomain: string;
+  publicSuffix: string;
+  isPunycode: boolean;
+  isRawIp: boolean;
+  isShortener: boolean;
+  risk: RiskLevel;
+  reasons: string[];
+}
+
+export interface EnsembleBreakdown {
+  deterministicScore: number; // 0..100
+  mlScore: number; // 0..100
+  neuralScore: number | null; // 0..100 when ONNX model loaded
+  neuralActive: boolean;
+  mlLabel: string;
+  neuralConcept?: string;
+  finalScore: number;
 }
 
 export interface ExtractedDeadlineHint {
@@ -102,10 +162,12 @@ export interface AnalysisReport {
   id: string;
   kind: CheckKind;
   riskLevel: RiskLevel;
-  score: number; // 0..100 risk
+  score: number;
   headline: string;
   summary: string;
   findings: FindingItem[];
+  ensemble: EnsembleBreakdown;
+  urlXRay: UrlXRayReport[];
   mathSummary?: BillMathSummary;
   suggestedReply?: string;
   deadlineHints: ExtractedDeadlineHint[];
@@ -118,8 +180,24 @@ export interface ExtractedDoc {
   sourceKind: 'text' | 'image' | 'pdf';
   fileName?: string;
   mimeType?: string;
+  previewDataUrl?: string;
+  enhancedPreviewDataUrl?: string;
   confidence: number;
   pageCount?: number;
+}
+
+export interface NeuralStatus {
+  state: 'idle' | 'downloading' | 'ready' | 'error';
+  progressPct: number;
+  detail: string;
+  modelName: string;
+}
+
+export interface NeuralSemanticScore {
+  scamSim: number;
+  trapSim: number;
+  legitSim: number;
+  topConcept: string;
 }
 
 export interface Capabilities {
@@ -127,12 +205,12 @@ export interface Capabilities {
   cloudSync: boolean;
   multiChannelAlerts: boolean;
   enhancedOcr: boolean;
-  allLuxuryThemes: boolean;
+  neuralEngine: boolean;
 }
 
 export interface VaultBackupPackage {
-  magic: 'CLEARLEDGER_VAULTBAK';
-  schemaVersion: 1;
+  magic: 'CHECKFIRST_VAULTBAK';
+  schemaVersion: 2;
   exportedAtUtc: string;
   encrypted: boolean;
   kdf: 'PBKDF2-SHA256';
