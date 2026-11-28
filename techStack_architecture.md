@@ -274,3 +274,34 @@ The React UI and business workflows **never call concrete tools directly** (no d
    * Even if **both** CheckFirst *and* the user's Google Drive file were compromised, attackers obtain only opaque AES-256-GCM ciphertext.
 3. **Lock 3 — Complete User Choice & Instant Revocation:**
    * Opt-in toggle (`Google Drive Restricted Auto-Backup` vs `Manual .vaultbak Export/Import Only`), plus 1-click Google OAuth token revocation (`google.accounts.oauth2.revoke`) right inside CheckFirst.
+
+
+---
+
+## 8. Backend Implementation, Passive Threat Interception & Mobile APK Strategy
+
+### A. What Backend Components Are Actually Needed (Free-Tier Compatible)
+1. **What Already Runs Serverless / Free Tier:**
+   * Customer Auth, Row-Level Security DB (`documents`, `deadlines`, `check_history`, `profiles`) via **Supabase Free Tier** (`supabase/schema.sql`), plus client-side AES-256-GCM **Restricted Google Drive (`drive.file`)** backup.
+2. **Thin Edge Backend (To Add Next — Cloudflare Workers Free Tier: 100k req/day):**
+   * **Safe Redirect Unshortener (`GET /api/unshorten`):** Resolves `bit.ly` / `tinyurl` / `rb.gy` redirect chains server-side (HEAD/redirect-only, never fetches body scripts) so the user's phone IP is never exposed to scammers.
+   * **Signed Threat-Feed Compiler (GitHub Actions -> CDN):** Pulls open phishing/malware feeds (`URLhaus`, `OpenPhish`), compiles a compact Bloom filter (~300 KB), signs it with `Ed25519`, and serves it via Cloudflare Pages CDN for 0 ms offline link checks on devices.
+
+### B. Solving the "Nobody Copies & Pastes Every Link" UX Problem
+Manual copy-paste does **not** stick for daily phishing defense. To warn users **at the exact moment they tap a link or receive a malicious `.apk`**, CheckFirst uses OS-level passive hooks (respecting Play Store policies):
+
+1. **Android Safe Link Gatekeeper (`ACTION_VIEW` / `ROLE_BROWSER`):**
+   * Registers CheckFirst as a lightweight link relay. When a user taps a link in WhatsApp/SMS, CheckFirst inspects it locally in `< 50 ms`:
+     * *Safe:* Instantly forwards to the user's normal browser with near-zero friction.
+     * *High Risk:* Blocks before the browser opens and displays CheckFirst's clearly branded warning card.
+2. **On-Device Local DNS Shield (Android `VpnService`, No Remote Tunnel):**
+   * Inspects only DNS hostname queries locally against the signed phishing/malware Bloom filter—blocking malicious domains across *every* app (Chrome, WhatsApp, Instagram, SMS) without spying on traffic.
+3. **WhatsApp `.apk` Scam Guard (Play-Store Safe Path):**
+   * Register for `.apk` (`application/vnd.android.package-archive`) view/share intents + optional user-approved `PackageInstaller` / `PACKAGE_ADDED` audit: inspects requested dangerous permissions (`READ_SMS`, `BIND_ACCESSIBILITY_SERVICE`, `REQUEST_INSTALL_PACKAGES`) to warn users immediately against fake KYC/wedding-invite banking trojans.
+   * *(Avoid broad `MANAGE_EXTERNAL_STORAGE` or undeclared `AccessibilityService` / `NotificationListenerService` scraping in Play Store builds—stick to explicit Prominent Disclosure + Share Sheet + Link/APK intent handlers.)*
+4. **OS Share Sheet (Android & iOS) + Desktop Browser Extension (MV3):**
+   * Long-press any suspicious WhatsApp message, bill photo, or PDF -> `Share -> CheckFirst`; and run the exact same TypeScript `urlForensics` + ML engine inside a lightweight Chrome/Edge extension for WhatsApp Web & Gmail.
+
+### C. Do We Need a Separate Mobile Codebase?
+* **No.** Because CheckFirst is built with **React + TypeScript + Vite**, adding **Capacitor** (`@capacitor/core`, `@capacitor/cli`, `@capacitor/android`) wraps this exact repository into a real installable **Android `.apk`** (`android/` directory) with zero UI rewrite.
+* Native Kotlin plugins inside `android/` cleanly attach to our existing Ports (`ML Kit Offline OCR`, `Share Sheet`, `Local Notifications`, `Link Gatekeeper`, `.apk Permission Inspector`) while web/PWA testing continues from the same repo.

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
-import { Clock, Cloud, Cpu, Palette, Search, ShieldCheck, UserCircle2 } from 'lucide-react';
+import { Clock, Cloud, Cpu, Palette, Search, Shield, ShieldCheck, UserCircle2 } from 'lucide-react';
+import { syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
 import { createAppServices } from './adapters/registry';
 import type {
+  AnalysisReport,
   CheckHistoryRecord,
   DeadlineRecord,
   DocType,
@@ -12,8 +14,12 @@ import type {
   ThemeId,
   UserSession,
 } from './core/domain/types';
+import { buildApkRiskReport, extractPermissionsFromApkBuffer } from './core/engines/apkInspector';
+import { THREAT_FEED_PUBLIC_KEY_B64 } from './core/engines/threatFeedKey';
+import { consumePendingShieldIntent } from './platform/nativeShieldBridge';
 import { applyTheme, THEME_CATALOG } from './themes/themes';
 import { AuthModal } from './ui/components/AuthModal';
+import { PassiveShieldSheet } from './ui/components/PassiveShieldSheet';
 import { ThemeBackupSheet } from './ui/components/ThemeBackupSheet';
 import { CheckTab } from './ui/tabs/CheckTab';
 import { RadarTab } from './ui/tabs/RadarTab';
@@ -38,11 +44,13 @@ export function App() {
   const [theme, setTheme] = useState<ThemeId>('atelier-ivory');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [shieldOpen, setShieldOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const [user, setUser] = useState<UserSession | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(services.sync.getStatus());
   const [neuralStatus, setNeuralStatus] = useState<NeuralStatus>(services.neural.getStatus());
+  const [threatFeedInfo, setThreatFeedInfo] = useState({ loaded: false, domains: 12, verified: false });
 
   const [documents, setDocuments] = useState<Array<DocumentRecord & { semanticScore?: number }>>([]);
   const [deadlines, setDeadlines] = useState<DeadlineRecord[]>([]);
@@ -51,6 +59,8 @@ export function App() {
   const [vaultFilter, setVaultFilter] = useState<DocType | 'all'>('all');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [checkSeedText, setCheckSeedText] = useState<string | undefined>(undefined);
+  const [gatekeeperUrl, setGatekeeperUrl] = useState<string | null>(null);
+  const [nativeApkReport, setNativeApkReport] = useState<AnalysisReport | null>(null);
 
   const stageRef = useRef<HTMLElement>(null);
 
@@ -91,6 +101,14 @@ export function App() {
     [services, user, refreshVault, refreshRadar]
   );
 
+  const refreshThreatFeed = useCallback(async () => {
+    const res = await syncLocalThreatFeed(THREAT_FEED_PUBLIC_KEY_B64);
+    setThreatFeedInfo(res);
+    if (res.loaded) {
+      showToast(`Signed threat feed active (${res.domains} domains verified)`);
+    }
+  }, [showToast]);
+
   useEffect(() => {
     const unsubNeural = services.neural.subscribe(setNeuralStatus);
     const unsubSync = services.sync.subscribe(setSyncStatus);
@@ -106,8 +124,28 @@ export function App() {
       setTheme(valid);
       applyTheme(valid);
 
-      const session = await services.auth.getSession();
+      const [session, feedRes, pendingIntent] = await Promise.all([
+        services.auth.getSession(),
+        syncLocalThreatFeed(THREAT_FEED_PUBLIC_KEY_B64),
+        consumePendingShieldIntent(),
+      ]);
+
       setUser(session);
+      setThreatFeedInfo(feedRes);
+
+      if (pendingIntent.kind === 'url' && pendingIntent.url) {
+        setGatekeeperUrl(pendingIntent.url);
+        setCheckSeedText(pendingIntent.url);
+        setTab('check');
+      } else if (pendingIntent.kind === 'text' && pendingIntent.text) {
+        setCheckSeedText(pendingIntent.text);
+        setTab('check');
+      } else if (pendingIntent.kind === 'apk') {
+        const rep = buildApkRiskReport(pendingIntent.fileName ?? 'shared.apk', pendingIntent.permissions ?? []);
+        setNativeApkReport(rep);
+        setTab('check');
+      }
+
       await Promise.all([refreshVault('', 'all', false), refreshRadar()]);
       if (session) {
         await services.sync.syncNow(session, services.vault);
@@ -129,7 +167,6 @@ export function App() {
     }
   }, [ready, vaultQuery, vaultFilter, pinnedOnly, refreshVault]);
 
-  // GSAP stage transition when switching tabs
   useEffect(() => {
     if (!ready || !stageRef.current) return;
     const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -146,6 +183,15 @@ export function App() {
     await services.vault.setPreference('theme', nextTheme);
     const meta = THEME_CATALOG.find((t) => t.id === nextTheme);
     if (meta) showToast(`Theme: ${meta.name} (${meta.era})`);
+  }
+
+  async function handleInspectApkFromSheet(file: File) {
+    const buf = await file.arrayBuffer();
+    const parsed = await extractPermissionsFromApkBuffer(buf);
+    const rep = buildApkRiskReport(file.name, parsed.permissions, services.analyzer.rulepackVersion);
+    setNativeApkReport(rep);
+    setTab('check');
+    showToast(`APK "${file.name}" analyzed locally!`);
   }
 
   const activeThemeMeta = THEME_CATALOG.find((t) => t.id === theme) ?? THEME_CATALOG[0];
@@ -166,13 +212,12 @@ export function App() {
     <div className="min-h-screen relative flex flex-col lg:flex-row">
       <div className="paper-grain fixed inset-0 z-0" />
 
-      {/* DESKTOP ATELIER RAIL */}
       <aside
         className="hidden lg:flex lg:w-68 lg:flex-col lg:justify-between lg:sticky lg:top-0 lg:h-screen border-r p-4 z-20 shrink-0 backdrop-blur-md"
         style={{ backgroundColor: 'var(--bg-rail)', borderColor: 'var(--border-line)' }}
       >
-        <div className="space-y-5">
-          <div className="flex items-center gap-3 pb-3.5 border-b" style={{ borderColor: 'var(--border-line)' }}>
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
             <span
               className="w-9 h-9 control-atelier flex items-center justify-center font-bold text-sm"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
@@ -213,6 +258,24 @@ export function App() {
               );
             })}
           </nav>
+
+          <button
+            onClick={() => setShieldOpen(true)}
+            className="tactile card-atelier w-full p-3 text-left space-y-1"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span className="flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                Passive Shield
+              </span>
+              <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--safe-fg)' }}>
+                {threatFeedInfo.verified ? 'Verified' : 'Ready'}
+              </span>
+            </div>
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              Link Gatekeeper • DNS Shield • .APK Guard
+            </p>
+          </button>
 
           <div className="card-atelier p-3 space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
@@ -268,7 +331,6 @@ export function App() {
         </div>
       </aside>
 
-      {/* MOBILE TOP BAR */}
       <header
         className="lg:hidden sticky top-0 z-20 backdrop-blur-md border-b"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
@@ -290,6 +352,9 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button onClick={() => setShieldOpen(true)} className="tactile surface-subtle p-2" aria-label="Passive Shield">
+              <Shield className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            </button>
             <button onClick={() => setAuthOpen(true)} className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1">
               <UserCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
               <span>{user ? user.fullName.split(' ')[0] : 'Account'}</span>
@@ -301,9 +366,7 @@ export function App() {
         </div>
       </header>
 
-      {/* MAIN STUDIO CANVAS + INSTANT THEME RIBBON */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0">
-        {/* ONE-CLICK LIVE THEME RIBBON (GLASS, NEO-BRUTAL, BENTO, CYBER, LUXURY) */}
         <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 flex items-center justify-between gap-2 overflow-x-auto">
           <div className="flex items-center gap-1.5 shrink-0">
             {QUICK_THEME_IDS.map((id) => {
@@ -346,6 +409,9 @@ export function App() {
               neuralStatus={neuralStatus}
               checkHistory={checkHistory}
               initialText={checkSeedText}
+              gatekeeperUrl={gatekeeperUrl}
+              nativeApkReport={nativeApkReport}
+              onOpenShield={() => setShieldOpen(true)}
               onSavedToVault={() => refreshVault()}
               onSavedToRadar={refreshRadar}
               onHistoryAdded={() => refreshVault()}
@@ -367,6 +433,8 @@ export function App() {
               onPinnedOnlyChange={setPinnedOnly}
               onRefresh={() => refreshVault()}
               onSendToCheck={(txt) => {
+                setGatekeeperUrl(null);
+                setNativeApkReport(null);
                 setCheckSeedText(txt);
                 setTab('check');
               }}
@@ -376,7 +444,6 @@ export function App() {
         </main>
       </div>
 
-      {/* MOBILE BOTTOM DOCK */}
       <nav
         className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t backdrop-blur-md"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
@@ -412,6 +479,15 @@ export function App() {
           await Promise.all([refreshVault(), refreshRadar()]);
         }}
         onClose={() => setSheetOpen(false)}
+        onToast={showToast}
+      />
+
+      <PassiveShieldSheet
+        open={shieldOpen}
+        threatFeedInfo={threatFeedInfo}
+        onApkSelected={handleInspectApkFromSheet}
+        onRefreshThreatFeed={refreshThreatFeed}
+        onClose={() => setShieldOpen(false)}
         onToast={showToast}
       />
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { isPrivateOrBlockedHost } from '../../../../workers/edge-api/src/index';
 import type { DocumentRecord } from '../../domain/types';
+import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../apkInspector';
 import { analyzeBillMath } from '../billMathEngine';
+import { buildBloomFilterBytes, checkDomainInBloom, isKnownThreatDomain } from '../bloomThreatEngine';
 import { analyzeFinePrint } from '../finePrintEngine';
 import { classifyTextWithMl } from '../mlClassifier';
 import { buildIcsContent, extractDeadlineHints } from '../radarEngine';
@@ -8,8 +11,8 @@ import { analyzeScamMessage } from '../scamEngine';
 import { inspectUrlsXRay } from '../urlForensics';
 import { cosineSimilarity, searchVaultDocuments } from '../vaultSearchEngine';
 
-describe('CheckFirst Hybrid ML + Neural-Ready + Deterministic Engines', () => {
-  it('flags phishing spoofing across deterministic rules + ML ensemble + URL X-Ray tracker stripping', () => {
+describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
+  it('flags phishing spoofing across deterministic rules + ML ensemble + Bloom feed + URL X-Ray tracker stripping', () => {
     const text =
       'URGENT: Your HDFC account will be blocked in 2 hrs. Update PAN at http://hdfc-kyc-verify.xyz/login?utm_source=sms&fbclid=123';
     const report = analyzeScamMessage(text, '2026.11.2', {
@@ -22,10 +25,52 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Deterministic Engines', () => {
     expect(report.riskLevel).toBe('high');
     expect(report.ensemble.neuralActive).toBe(true);
     expect(report.ensemble.mlScore).toBeGreaterThan(50);
+    expect(report.findings.some((f) => f.tag === 'SIGNED THREAT FEED')).toBe(true);
     expect(report.findings.some((f) => f.source === 'ml')).toBe(true);
     expect(report.findings.some((f) => f.source === 'neural')).toBe(true);
     expect(report.urlXRay[0]?.strippedTrackers).toContain('fbclid');
     expect(report.urlXRay[0]?.cleanUrl).not.toContain('utm_source');
+  });
+
+  it('matches threat domains via Bloom filter and blocks private/metadata SSRF hosts in Edge Worker', () => {
+    const bloom = buildBloomFilterBytes(['evil-kyc-test.xyz', 'scam-bank.top'], 8192, 5);
+    expect(checkDomainInBloom('evil-kyc-test.xyz', bloom, 8192, 5)).toBe(true);
+    expect(checkDomainInBloom('google.com', bloom, 8192, 5)).toBe(false);
+    expect(isKnownThreatDomain('sbi-yono-update.xyz')).toBe(true);
+
+    expect(isPrivateOrBlockedHost('127.0.0.1')).toBe(true);
+    expect(isPrivateOrBlockedHost('169.254.169.254')).toBe(true);
+    expect(isPrivateOrBlockedHost('192.168.1.10')).toBe(true);
+    expect(isPrivateOrBlockedHost('bit.ly')).toBe(false);
+  });
+
+  it('detects banking trojan permissions inside synthetic APK ZIP archives and builds high-risk verdict', async () => {
+    // Build a minimal stored ZIP containing AndroidManifest.xml with READ_SMS & BIND_ACCESSIBILITY_SERVICE
+    const nameBytes = new TextEncoder().encode('AndroidManifest.xml');
+    const manifestBytes = new TextEncoder().encode(
+      'app.fake.kyc\0android.permission.READ_SMS\0android.permission.BIND_ACCESSIBILITY_SERVICE'
+    );
+    const totalLen = 30 + nameBytes.length + manifestBytes.length;
+    const buf = new ArrayBuffer(totalLen);
+    const view = new DataView(buf);
+    const out = new Uint8Array(buf);
+    view.setUint32(0, 0x04034b50, true); // ZIP local file header
+    view.setUint16(8, 0, true); // stored
+    view.setUint32(18, manifestBytes.length, true); // compressed size
+    view.setUint32(22, manifestBytes.length, true); // uncompressed size
+    view.setUint16(26, nameBytes.length, true);
+    out.set(nameBytes, 30);
+    out.set(manifestBytes, 30 + nameBytes.length);
+
+    const parsed = await extractPermissionsFromApkBuffer(buf);
+    expect(parsed.isValidApkZip).toBe(true);
+    expect(parsed.foundManifest).toBe(true);
+    expect(parsed.permissions).toContain('android.permission.READ_SMS');
+
+    const report = buildApkRiskReport('SBI_KYC_Update.apk', parsed.permissions);
+    expect(report.riskLevel).toBe('high');
+    expect(report.findings.some((f) => f.tag === 'OTP STEALER RISK')).toBe(true);
+    expect(report.findings.some((f) => f.tag === 'REMOTE TAKEOVER')).toBe(true);
   });
 
   it('classifies phishing vs routine receipt accurately via Naive Bayes ML classifier', () => {

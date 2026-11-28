@@ -1,0 +1,76 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+
+buildscript {
+    repositories {
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.5.2'
+        classpath 'com.google.gms:google-services:4.4.4'
+
+        // NOTE: Do not place your application dependencies here; they belong
+        // in the individual module build.gradle files
+    }
+}
+
+gradle.beforeProject { proj ->
+    def mirrorCentral = { repo ->
+        if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+            repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+        }
+    }
+    proj.buildscript.repositories.withType(MavenArtifactRepository).configureEach(mirrorCentral)
+    proj.repositories.withType(MavenArtifactRepository).configureEach(mirrorCentral)
+    proj.buildscript.configurations.all {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'org.jetbrains.kotlin' && details.requested.name.startsWith('kotlin-')) {
+                details.useVersion '2.2.10'
+            } else if (details.requested.group == 'com.android.tools.build' && details.requested.name == 'gradle') {
+                details.useVersion '9.5.2'
+            }
+        }
+    }
+    proj.configurations.all {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'org.jetbrains.kotlin' && details.requested.name.startsWith('kotlin-')) {
+                details.useVersion '2.2.10'
+            }
+        }
+    }
+    proj.afterEvaluate {
+        def androidExt = proj.extensions.findByName('android')
+        if (androidExt != null) {
+            androidExt.buildToolsVersion = '36.0.0'
+            androidExt.compileOptions.sourceCompatibility = JavaVersion.VERSION_21
+            androidExt.compileOptions.targetCompatibility = JavaVersion.VERSION_21
+        }
+        def javaExt = proj.extensions.findByName('java')
+        if (javaExt != null) {
+            javaExt.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
+        }
+        def kotlinExt = proj.extensions.findByName('kotlin')
+        if (kotlinExt != null && kotlinExt.hasProperty('compilerOptions')) {
+            def jvmTargetCls = kotlinExt.class.classLoader.loadClass('org.jetbrains.kotlin.gradle.dsl.JvmTarget')
+            kotlinExt.compilerOptions.jvmTarget.set(jvmTargetCls.JVM_21)
+        }
+    }
+}
+
+apply from: "variables.gradle"
+
+allprojects {
+    repositories {
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        google()
+        mavenCentral()
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}

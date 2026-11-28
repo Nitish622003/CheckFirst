@@ -87,3 +87,20 @@
 * [x] **GSAP Motion Choreography (`gsap`):** Added smooth staggered card entrances (`CheckTab`), animated SVG risk gauge ring & count-up (`EnsembleGauge`), and snappy tab transitions (`App.tsx`) respecting `prefers-reduced-motion`.
 * [x] **11 Structurally Distinct UI Themes (`src/themes/themes.ts` + `src/index.css`):** Added `liquid-glass` (frosted spatial glassmorphism + ambient mesh gradients), `aurora-velvet` (iridescent dark glassmorphism), `neo-brutal` (`2px` borders + `4px 4px 0` hard shadows + physical press offset), `bento-pastel` (claymorphism), and `cyber-kinetic` (dot-grid HUD), alongside `sovereign-noir`, `cashmere-brass`, `velvet-oxblood`, `atelier-ivory`, `swiss-cobalt`, and `clarity-max` + quick 1-tap top theme ribbon.
 * [x] **Restricted User-Owned Google Drive Encrypted Backup (`src/adapters/cloud/googleDriveBackupAdapter.ts`):** Opt-in `drive.file` scope (cannot read user's other Drive files), volatile in-memory OAuth token only (zero token storage on servers), and client-side `PBKDF2-SHA256 + AES-256-GCM` encryption *before* upload—plus full manual `.vaultbak` download/restore option.
+
+
+---
+
+### Milestone C — Real-Time Passive Protection, Edge Backend & Capacitor Mobile APK (Implemented — Pending Live Worker Deploy)
+* [x] **C1. Capacitor Android Build (`android/` in same repo — no separate codebase):**
+  * [x] Wrapped exact React + Vite + TypeScript + ML/ONNX web build with `@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, and `@capacitor/local-notifications` (`capacitor.config.ts`).
+  * [x] Implemented native Android `ACTION_SEND` Share Sheet + `ACTION_VIEW` `.apk` handler + dual `.apk` Permission Risk Inspector (`src/core/engines/apkInspector.ts` ZIP/AXML scanner + native `PackageManager.getPackageArchiveInfo` in `CheckFirstShieldPlugin.java`).
+  * [x] Compiled installable debug Android `.apk` locally (`android/app/build/outputs/apk/debug/app-debug.apk`, built with Gradle `9.6.0` + AGP `9.5.2` + SDK `37`).
+  * [ ] Optional follow-up: Upgrade Canvas CV + `Tesseract.js` OCR to native Google ML Kit OCR plugin and configure release Play Store signing keystore.
+* [x] **C2. Thin Free-Tier Edge Backend & Daily Signed Threat Feed:**
+  * [x] Created Cloudflare Worker (`workers/edge-api/src/index.ts`, `wrangler.toml`) providing SSRF-guarded HEAD redirect unshortener (`/api/unshorten`) and `/api/health`. *(Deploy with `npx wrangler deploy` and set `VITE_EDGE_API_URL` when ready.)*
+  * [x] Created Bloom filter + Ed25519 signature verification engine (`src/core/engines/bloomThreatEngine.ts`), build generator (`scripts/buildThreatFeed.mjs`), initial signed feed (`public/threat-feed.json`), and daily GitHub Actions workflow (`.github/workflows/threat-feed.yml`).
+* [x] **C3. Zero-Friction Passive Protection:**
+  * [x] Android `ACTION_VIEW` Link Gatekeeper (`MainActivity.java`, `CheckFirstShieldPlugin.java`, `src/platform/nativeShieldBridge.ts`, `PassiveShieldSheet.tsx`) + external browser handoff (`openUrlInExternalBrowser`).
+  * [x] On-device loopback DNS Shield (`LocalDnsShieldVpnService.java` blocking flagged domains locally over `VpnService` with zero remote DNS servers).
+  * [x] Chrome / Edge MV3 passive shield extension (`extensions/chrome-shield/`) flagging deceptive/shortened/APK links directly inside WhatsApp Web & Gmail.

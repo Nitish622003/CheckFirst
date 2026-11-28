@@ -11,6 +11,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/local-notifications": "^8.3.1",
     "@fontsource/cormorant-garamond": "^5.1.1",
     "@fontsource/jetbrains-mono": "^5.1.1",
     "@fontsource/plus-jakarta-sans": "^5.1.1",

@@ -1,0 +1,29 @@
+name: Daily Signed Threat Feed Update
+
+on:
+  schedule:
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-feed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and sign daily phishing Bloom feed
+        env:
+          THREAT_FEED_PRIVATE_KEY_PEM: ${{ secrets.THREAT_FEED_PRIVATE_KEY_PEM }}
+        run: node scripts/buildThreatFeed.mjs
+      - name: Commit updated signed feed
+        run: |
+          git config user.name "checkfirst-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add public/threat-feed.json src/core/engines/threatFeedKey.ts
+          git diff --staged --quiet || git commit -m "chore: update daily Ed25519 signed threat feed"
+          git push

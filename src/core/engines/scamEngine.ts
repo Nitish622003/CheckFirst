@@ -60,6 +60,17 @@ export function analyzeScamMessage(
 
   for (const xray of urlXRay) {
     const host = xray.subdomain ? `${xray.subdomain}.${xray.rootDomain}` : xray.rootDomain;
+    if (xray.reasons.some((r) => r.includes('Bloom feed'))) {
+      findings.push({
+        tag: 'SIGNED THREAT FEED',
+        source: 'rule',
+        severity: 'high',
+        title: `Matched known phishing/malware feed (${xray.rootDomain})`,
+        detail: 'Blocked locally by CheckFirst signed offline threat intelligence Bloom filter.',
+        excerpt: xray.rawUrl,
+      });
+      ruleScore += 55;
+    }
     if (xray.isRawIp) {
       findings.push({
         tag: 'RAW IP LINK',

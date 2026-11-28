@@ -4,17 +4,20 @@ import {
   CalendarPlus,
   Copy,
   Cpu,
+  ExternalLink,
   Eye,
   FileUp,
   FolderPlus,
   History,
   Link2,
   RefreshCw,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Users,
 } from 'lucide-react';
+import { isEdgeUnshortenerConfigured, safeUnshortenUrlViaEdge } from '../../adapters/cloud/edgeThreatClient';
 import type {
   AnalysisReport,
   CheckHistoryRecord,
@@ -24,9 +27,11 @@ import type {
   MathLineItem,
   NeuralStatus,
 } from '../../core/domain/types';
+import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../../core/engines/apkInspector';
 import { detectCheckKind } from '../../core/engines/unifiedAnalyzer';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
+import { forwardSafeLinkToBrowser } from '../../platform/nativeShieldBridge';
 import { EnsembleGauge } from '../components/EnsembleGauge';
 
 const DEMO_SAMPLES: Array<{ id: string; label: string; kind?: CheckKind; text: string }> = [
@@ -70,6 +75,9 @@ interface CheckTabProps {
   neuralStatus: NeuralStatus;
   checkHistory: CheckHistoryRecord[];
   initialText?: string;
+  gatekeeperUrl?: string | null;
+  nativeApkReport?: AnalysisReport | null;
+  onOpenShield: () => void;
   onSavedToVault: () => Promise<void>;
   onSavedToRadar: () => Promise<void>;
   onHistoryAdded: () => Promise<void>;
@@ -81,6 +89,9 @@ export function CheckTab({
   neuralStatus,
   checkHistory,
   initialText,
+  gatekeeperUrl,
+  nativeApkReport,
+  onOpenShield,
   onSavedToVault,
   onSavedToRadar,
   onHistoryAdded,
@@ -94,6 +105,7 @@ export function CheckTab({
   const [previewOrig, setPreviewOrig] = useState<string | null>(null);
   const [previewEnhanced, setPreviewEnhanced] = useState<string | null>(null);
   const [showEnhancedImg, setShowEnhancedImg] = useState(true);
+  const [unshortenedNote, setUnshortenedNote] = useState<string | null>(null);
 
   const [editableItems, setEditableItems] = useState<MathLineItem[]>([]);
   const [splitWays, setSplitWays] = useState(1);
@@ -109,7 +121,7 @@ export function CheckTab({
 
   async function executeAnalysis(text: string, mode: 'auto' | CheckKind, saveLog = false) {
     if (!text.trim()) {
-      onToast('Paste a message, bill, or upload a photo/PDF first.');
+      onToast('Paste a message, bill, or upload a photo/PDF/.apk first.');
       return;
     }
     let neuralScore = null;
@@ -138,15 +150,18 @@ export function CheckTab({
   }
 
   useEffect(() => {
+    if (nativeApkReport) {
+      setReport(nativeApkReport);
+      setInputText(`Inspected Android APK package via native shield.\n${nativeApkReport.headline}`);
+    }
+  }, [nativeApkReport]);
+
+  useEffect(() => {
     if (!report) return;
     const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (prefersReduced || !verdictRef.current) return;
     const ctx = gsap.context(() => {
-      gsap.fromTo(
-        '.finding-card-anim',
-        { opacity: 0, y: 12 },
-        { opacity: 1, y: 0, duration: 0.34, stagger: 0.05, ease: 'power3.out' }
-      );
+      gsap.fromTo('.finding-card-anim', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.34, stagger: 0.05, ease: 'power3.out' });
     }, verdictRef);
     return () => ctx.revert();
   }, [report?.id]);
@@ -161,16 +176,50 @@ export function CheckTab({
   }, [initialText]);
 
   useEffect(() => {
-    if (!report && inputText.trim()) {
+    if (!report && !nativeApkReport && inputText.trim()) {
       void executeAnalysis(inputText, preferredMode, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  async function inspectApkFile(file: File) {
+    setOcrProgress({ pct: 35, label: `Inspecting APK permissions in ${file.name}...` });
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = await extractPermissionsFromApkBuffer(buf);
+      const apkReport = buildApkRiskReport(file.name, parsed.permissions, services.analyzer.rulepackVersion);
+      setPreviewOrig(null);
+      setPreviewEnhanced(null);
+      setInputText(`APK File: ${file.name}\nDetected Permissions: ${parsed.permissions.join(', ') || 'None flagged'}`);
+      setReport(apkReport);
+      await services.vault.saveCheckHistory({
+        id: apkReport.id,
+        kind: 'scam',
+        riskLevel: apkReport.riskLevel,
+        score: apkReport.score,
+        headline: apkReport.headline,
+        summary: apkReport.summary,
+        snippet: `APK Scan: ${file.name}`,
+        fullText: `APK File: ${file.name}\nDetected Permissions: ${parsed.permissions.join(', ') || 'None flagged'}`,
+        analyzedAtUtc: apkReport.analyzedAtUtc,
+      });
+      await onHistoryAdded();
+      onToast(`Inspected ${file.name} locally!`);
+    } finally {
+      setOcrProgress(null);
+    }
+  }
+
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+
+    if (/\.apk$/i.test(file.name) || file.type === 'application/vnd.android.package-archive') {
+      await inspectApkFile(file);
+      return;
+    }
+
     try {
       setOcrProgress({ pct: 5, label: `Preparing ${file.name}...` });
       const extracted = await services.ocr.extractFromFile(file, {
@@ -186,6 +235,23 @@ export function CheckTab({
       onToast(err instanceof Error ? err.message : 'Could not scan file.');
     } finally {
       setOcrProgress(null);
+    }
+  }
+
+  async function handleEdgeUnshorten(rawUrl: string) {
+    try {
+      onToast('Safely resolving redirect chain via Edge Worker...');
+      const res = await safeUnshortenUrlViaEdge(rawUrl);
+      if (!res.ok) {
+        onToast(res.blockedReason ?? 'Blocked unsafe redirect.');
+        return;
+      }
+      setUnshortenedNote(`Resolved ${res.hops.length} hop(s) -> ${res.finalUrl}`);
+      const merged = `${inputText}\nResolved Destination: ${res.finalUrl}`;
+      setInputText(merged);
+      await executeAnalysis(merged, 'scam', true);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Edge unshorten unavailable.');
     }
   }
 
@@ -274,7 +340,15 @@ export function CheckTab({
           </div>
           <h1 className="display-serif text-2xl sm:text-3xl leading-tight">Check before you pay or click.</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={onOpenShield}
+            className="tactile surface-subtle px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+          >
+            <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+            Passive Shield &amp; APK Guard
+          </button>
+
           {neuralStatus.state !== 'ready' ? (
             <button
               onClick={() => void services.neural.warmUp()}
@@ -296,9 +370,34 @@ export function CheckTab({
         </div>
       </div>
 
-      {/* BALANCED SPLIT WORKSPACE: LEFT STICKY INPUT+HISTORY <-> RIGHT COMPACT GRID WORKBENCH */}
+      {/* LINK GATEKEEPER BANNER WHEN LAUNCHED FROM ANDROID LINK INTERCEPT */}
+      {gatekeeperUrl && report && (
+        <div
+          className="card-atelier p-3.5 flex flex-wrap items-center justify-between gap-3"
+          style={{
+            backgroundColor: report.riskLevel === 'high' ? 'var(--danger-bg)' : 'var(--safe-bg)',
+            borderColor: report.riskLevel === 'high' ? 'var(--danger-border)' : 'var(--safe-border)',
+          }}
+        >
+          <div className="text-xs">
+            <strong>Link Gatekeeper Intercepted:</strong> <span className="mono-tabular break-all">{gatekeeperUrl}</span>
+          </div>
+          <button
+            onClick={() => void forwardSafeLinkToBrowser(gatekeeperUrl)}
+            className="tactile control-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+            style={{
+              backgroundColor: report.riskLevel === 'high' ? 'var(--danger-fg)' : 'var(--accent)',
+              color: '#fff',
+            }}
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {report.riskLevel === 'high' ? 'Open Anyway (Risky)' : 'Continue to Browser'}
+          </button>
+        </div>
+      )}
+
+      {/* BALANCED SPLIT WORKSPACE */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* LEFT COLUMN (STICKY SO NO DEAD EMPTY SPACE) */}
         <div className="lg:col-span-5 lg:sticky lg:top-4 space-y-3.5">
           <div className="card-atelier p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -323,6 +422,7 @@ export function CheckTab({
                   onClick={() => {
                     setPreviewOrig(null);
                     setPreviewEnhanced(null);
+                    setUnshortenedNote(null);
                     setInputText(s.text);
                     setPreferredMode(s.kind ?? 'auto');
                     void executeAnalysis(s.text, s.kind ?? 'auto', true);
@@ -343,8 +443,13 @@ export function CheckTab({
               className="tactile control-atelier w-full py-2 px-3 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
-              <FileUp className="w-3.5 h-3.5" /> Upload Receipt Photo, Screenshot, or PDF
-              <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleFileUpload} className="hidden" />
+              <FileUp className="w-3.5 h-3.5" /> Scan Bill Photo, PDF, or WhatsApp .APK
+              <input
+                type="file"
+                accept="image/*,.pdf,.txt,.eml,.apk,application/vnd.android.package-archive"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
             </label>
 
             {ocrProgress && (
@@ -388,7 +493,6 @@ export function CheckTab({
               className="w-full p-2.5 surface-subtle text-xs sm:text-sm outline-none resize-y leading-relaxed"
             />
 
-            {/* LIVE TELEMETRY STRIP */}
             <div className="grid grid-cols-3 gap-1.5 text-center mono-tabular text-[10px]">
               <div className="surface-subtle py-1.5 px-1">
                 <span style={{ color: 'var(--text-muted)' }}>MODE </span>
@@ -442,7 +546,6 @@ export function CheckTab({
             </div>
           </div>
 
-          {/* LEFT COMPANION: RECENT CHECKS QUICK SWITCHER */}
           {checkHistory.length > 0 && (
             <div className="card-atelier p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -511,11 +614,9 @@ export function CheckTab({
           )}
         </div>
 
-        {/* RIGHT COLUMN: COMPACT BENTO VERDICT WORKBENCH (FITS CLEANLY WITHOUT ENDLESS SCROLL) */}
         <div ref={verdictRef} className="lg:col-span-7">
           {report && (
             <div className="card-atelier p-4 sm:p-5 space-y-3.5">
-              {/* TOP VERDICT + IMMEDIATE ACTION BUTTONS */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span
                   className="pill-atelier px-2.5 py-1 text-[11px] font-bold tracking-wide flex items-center gap-1.5"
@@ -557,7 +658,6 @@ export function CheckTab({
 
               <EnsembleGauge ensemble={report.ensemble} riskLevel={report.riskLevel} />
 
-              {/* COMPACT URL FORENSIC X-RAY */}
               {report.urlXRay.length > 0 && (
                 <div className="space-y-1.5">
                   {report.urlXRay.map((u, idx) => (
@@ -577,24 +677,45 @@ export function CheckTab({
                           {u.reasons.join(' • ')}
                         </div>
                       </div>
-                      {u.strippedTrackers.length > 0 && (
-                        <button
-                          onClick={() => {
-                            navigator.clipboard?.writeText(u.cleanUrl);
-                            onToast(`Copied clean URL (stripped ${u.strippedTrackers.join(', ')})`);
-                          }}
-                          className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold shrink-0"
-                          style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                        >
-                          Copy Clean Link
-                        </button>
-                      )}
+                      <div className="flex gap-1.5 shrink-0">
+                        {u.isShortener && (
+                          <button
+                            onClick={() => {
+                              if (isEdgeUnshortenerConfigured()) {
+                                void handleEdgeUnshorten(u.rawUrl);
+                              } else {
+                                onToast('Deploy workers/edge-api and set VITE_EDGE_API_URL in .env to unshorten safely.');
+                              }
+                            }}
+                            className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold"
+                            style={{ backgroundColor: 'var(--warn-bg)', color: 'var(--warn-fg)' }}
+                          >
+                            Unshorten Safely
+                          </button>
+                        )}
+                        {u.strippedTrackers.length > 0 && (
+                          <button
+                            onClick={() => {
+                              navigator.clipboard?.writeText(u.cleanUrl);
+                              onToast(`Copied clean URL (stripped ${u.strippedTrackers.join(', ')})`);
+                            }}
+                            className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold"
+                            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          >
+                            Copy Clean Link
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
+                  {unshortenedNote && (
+                    <div className="mono-tabular text-[11px] px-2 py-1" style={{ color: 'var(--accent)' }}>
+                      {unshortenedNote}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* INTERACTIVE BILL MATH & FAIR SPLIT */}
               {report.mathSummary && (
                 <div className="surface-subtle p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -667,7 +788,6 @@ export function CheckTab({
                 </div>
               )}
 
-              {/* COMPACT 2-COLUMN FINDINGS GRID (PREVENTS ENDLESS VERTICAL SCROLL) */}
               <div className={`grid grid-cols-1 ${report.findings.length > 1 ? 'sm:grid-cols-2' : ''} gap-2`}>
                 {report.findings.map((f, idx) => (
                   <div key={idx} className="finding-card-anim surface-subtle p-3 space-y-1 flex flex-col justify-between">
