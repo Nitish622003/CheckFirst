@@ -81,9 +81,12 @@ export function AuthModal({
     >
       <div className="absolute inset-0" onClick={onClose} />
       <div
-        className="relative z-10 w-full sm:max-w-md card-atelier p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+        className="relative z-10 w-full sm:max-w-md card-atelier sheet-atelier p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-5 max-h-[90vh] overflow-y-auto"
         style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
       >
+        <div className="sm:hidden flex justify-center -mt-1 pb-1">
+          <span className="w-10 h-1 rounded-full opacity-40" style={{ backgroundColor: 'var(--text-muted)' }} />
+        </div>
         <div className="flex items-start justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
           <div>
             <h2 className="display-serif text-2xl leading-tight">

@@ -1,9 +1,11 @@
 import { useState, type ChangeEvent } from 'react';
-import { Bell, Calendar, CheckCircle2, ChevronDown, ChevronUp, FileUp, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Bell, Calendar, CheckCircle2, ChevronDown, ChevronUp, Copy, FileUp, Plus, RotateCcw, Share2, Trash2 } from 'lucide-react';
 import type { BillingCycle, DeadlineRecord, DeadlineType } from '../../core/domain/types';
+import { buildDeadlineActionDraft } from '../../core/engines/actionDraftEngine';
 import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import { formatCountdownLabel, formatMinorCurrency, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
+import { triggerHaptic } from '../../platform/nativeShieldBridge';
 
 const ACTION_CHECKLISTS: Record<DeadlineType, string[]> = {
   trial: [
@@ -133,13 +135,14 @@ export function RadarTab({ services, deadlines, onRefresh, onToast }: RadarTabPr
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
+    <div className="space-y-4 sm:space-y-5">
+      {/* DESKTOP HEADER */}
+      <div className="hidden lg:flex flex-wrap items-end justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
         <div>
           <div className="mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
             02 / Expiry &amp; Return Radar
           </div>
-          <h1 className="display-serif text-3xl sm:text-4xl leading-tight mt-0.5">Never lose money to a missed clock.</h1>
+          <h1 className="display-serif text-4xl leading-tight mt-0.5">Never lose money to a missed clock.</h1>
         </div>
         <div className="flex gap-2">
           <label className="tactile surface-subtle px-3 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
@@ -156,27 +159,118 @@ export function RadarTab({ services, deadlines, onRefresh, onToast }: RadarTabPr
         </div>
       </div>
 
-      {/* EDITORIAL KPI STRIP + SVG BURN ALLOCATION */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular">
-        <div className="card-atelier p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>Urgent Next 4 Days</div>
-          <div className="display-serif text-3xl mt-1" style={{ color: urgentCount > 0 ? 'var(--danger-fg)' : 'var(--safe-fg)' }}>
+      {/* MOBILE COMPACT ACTION BAR */}
+      <div className="lg:hidden flex items-center justify-between gap-2">
+        <span className="text-xs font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+          {activeItems.length} Active Timer{activeItems.length === 1 ? '' : 's'}
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <label className="tactile surface-subtle px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+            <FileUp className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+            <span>Scan</span>
+            <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleReceiptScan} className="hidden" />
+          </label>
+          <button
+            onClick={() => {
+              triggerHaptic(8);
+              setShowAdd((v) => !v);
+            }}
+            className="tactile rounded-full px-3 py-1.5 text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" /> Add
+          </button>
+        </div>
+      </div>
+
+      {/* MOBILE UNIFIED METRIC STRIP (ZERO BORDER SQUEEZE) */}
+      <div className="sm:hidden card-atelier grid grid-cols-3 overflow-hidden tabular">
+        <div className="py-3 px-2 flex flex-col items-center justify-center text-center min-w-0">
+          <div className="text-[10px] font-medium tracking-wide uppercase truncate w-full" style={{ color: 'var(--text-muted)' }}>
+            Urgent 4d
+          </div>
+          <div
+            className="text-[15px] font-bold tracking-tight leading-snug mt-0.5 whitespace-nowrap"
+            style={{ color: urgentCount > 0 ? 'var(--danger-fg)' : 'var(--safe-fg)' }}
+          >
             {urgentCount} Active
           </div>
+          <div className="text-[10px] whitespace-nowrap truncate w-full" style={{ color: 'var(--text-muted)' }}>
+            due next
+          </div>
         </div>
-        <div className="card-atelier p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>Trial Auto-Charge Risk</div>
-          <div className="display-serif text-3xl mt-1">{formatMinorCurrency(trialPotentialMinor, 'INR')}</div>
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+
+        <div
+          className="py-3 px-2 flex flex-col items-center justify-center text-center min-w-0 border-l"
+          style={{ borderColor: 'var(--border-line)' }}
+        >
+          <div className="text-[10px] font-medium tracking-wide uppercase truncate w-full" style={{ color: 'var(--text-muted)' }}>
+            Trial Risk
+          </div>
+          <div className="text-[15px] font-bold tracking-tight leading-snug mt-0.5 whitespace-nowrap">
+            {formatMinorCurrency(trialPotentialMinor, 'INR')}
+          </div>
+          <div className="text-[10px] whitespace-nowrap truncate w-full" style={{ color: 'var(--text-muted)' }}>
+            +{formatMinorCurrency(monthlySubMinor, 'INR')}/mo
+          </div>
+        </div>
+
+        <div
+          className="py-3 px-2 flex flex-col items-center justify-center text-center min-w-0 border-l"
+          style={{ borderColor: 'var(--border-line)' }}
+        >
+          <div className="text-[10px] font-medium tracking-wide uppercase truncate w-full" style={{ color: 'var(--text-muted)' }}>
+            Protected
+          </div>
+          <div
+            className="text-[15px] font-bold tracking-tight leading-snug mt-0.5 whitespace-nowrap"
+            style={{ color: 'var(--accent)' }}
+          >
+            {formatMinorCurrency(protectedValueMinor, 'INR')}
+          </div>
+          <div className="text-[10px] whitespace-nowrap truncate w-full" style={{ color: 'var(--text-muted)' }}>
+            cover value
+          </div>
+        </div>
+      </div>
+
+      {/* TABLET / DESKTOP 3-CARD KPI ROW */}
+      <div className="hidden sm:grid sm:grid-cols-3 gap-3 tabular items-stretch">
+        <div className="card-atelier p-4 min-w-0 flex flex-col justify-between">
+          <div className="text-xs whitespace-nowrap truncate" style={{ color: 'var(--text-muted)' }}>
+            Urgent Next 4 Days
+          </div>
+          <div
+            className="display-serif text-2xl lg:text-3xl font-bold mt-1 whitespace-nowrap truncate"
+            style={{ color: urgentCount > 0 ? 'var(--danger-fg)' : 'var(--safe-fg)' }}
+          >
+            {urgentCount} Active
+          </div>
+          <div className="text-[11px] whitespace-nowrap truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            Action recommended
+          </div>
+        </div>
+        <div className="card-atelier p-4 min-w-0 flex flex-col justify-between">
+          <div className="text-xs whitespace-nowrap truncate" style={{ color: 'var(--text-muted)' }}>
+            Trial Auto-Charge Risk
+          </div>
+          <div className="display-serif text-2xl lg:text-3xl font-bold mt-1 whitespace-nowrap truncate">
+            {formatMinorCurrency(trialPotentialMinor, 'INR')}
+          </div>
+          <div className="text-[11px] whitespace-nowrap truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
             + {formatMinorCurrency(monthlySubMinor, 'INR')}/mo subscriptions
           </div>
         </div>
-        <div className="card-atelier p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>Protected Purchases</div>
-          <div className="display-serif text-3xl mt-1" style={{ color: 'var(--accent)' }}>
+        <div className="card-atelier p-4 min-w-0 flex flex-col justify-between">
+          <div className="text-xs whitespace-nowrap truncate" style={{ color: 'var(--text-muted)' }}>
+            Protected Purchases
+          </div>
+          <div className="display-serif text-2xl lg:text-3xl font-bold mt-1 whitespace-nowrap truncate" style={{ color: 'var(--accent)' }}>
             {formatMinorCurrency(protectedValueMinor, 'INR')}
           </div>
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Returns &amp; warranties covered</div>
+          <div className="text-[11px] whitespace-nowrap truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            Returns &amp; warranties covered
+          </div>
         </div>
       </div>
 
@@ -349,16 +443,76 @@ export function RadarTab({ services, deadlines, onRefresh, onToast }: RadarTabPr
               </div>
 
               {expanded && (
-                <div className="surface-subtle p-3 space-y-1.5 text-xs">
-                  <div className="font-semibold" style={{ color: 'var(--accent)' }}>
-                    Action Checklist before deadline
-                  </div>
-                  {checklist.map((step, i) => (
-                    <div key={i} className="flex gap-2" style={{ color: 'var(--text-muted)' }}>
-                      <span className="mono-tabular font-bold">{i + 1}.</span>
-                      <span>{step}</span>
+                <div className="surface-subtle p-3 space-y-2.5 text-xs">
+                  <div className="space-y-1.5">
+                    <div className="font-semibold" style={{ color: 'var(--accent)' }}>
+                      Action Checklist before deadline
                     </div>
-                  ))}
+                    {checklist.map((step, i) => (
+                      <div key={i} className="flex gap-2" style={{ color: 'var(--text-muted)' }}>
+                        <span className="mono-tabular font-bold">{i + 1}.</span>
+                        <span>{step}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {(() => {
+                    const draftText = buildDeadlineActionDraft(item);
+                    const draftTitle =
+                      item.deadlineType === 'return'
+                        ? 'Return Request Draft'
+                        : item.deadlineType === 'warranty'
+                          ? 'Warranty Claim Draft'
+                          : '1-Tap Cancellation Draft';
+                    return (
+                      <div
+                        className="p-2.5 control-atelier space-y-2 border"
+                        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-line)' }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="mono-tabular text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                            {draftTitle}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic(6);
+                                navigator.clipboard?.writeText(draftText);
+                                onToast(`${draftTitle} copied!`);
+                              }}
+                              className="tactile pill-atelier px-2 py-1 text-[11px] font-semibold flex items-center gap-1"
+                              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                            >
+                              <Copy className="w-3 h-3" /> Copy
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                triggerHaptic(6);
+                                if (typeof navigator.share === 'function') {
+                                  try {
+                                    await navigator.share({ title: draftTitle, text: draftText });
+                                    return;
+                                  } catch {
+                                    // User cancelled share or fallback to clipboard
+                                  }
+                                }
+                                navigator.clipboard?.writeText(draftText);
+                                onToast(`${draftTitle} copied for email/WhatsApp.`);
+                              }}
+                              className="tactile surface-subtle px-2 py-1 text-[11px] font-semibold flex items-center gap-1"
+                            >
+                              <Share2 className="w-3 h-3" /> Share
+                            </button>
+                          </div>
+                        </div>
+                        <pre className="text-[11px] whitespace-pre-wrap leading-relaxed font-sans" style={{ color: 'var(--text-muted)' }}>
+                          {draftText}
+                        </pre>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

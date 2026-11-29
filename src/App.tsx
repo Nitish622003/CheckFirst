@@ -20,6 +20,7 @@ import type {
   UserSession,
 } from './core/domain/types';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from './core/engines/apkInspector';
+import { detectVaultAnomalies } from './core/engines/anomalyEngine';
 import {
   buildAutoDeadlines,
   buildAutoVaultDocument,
@@ -29,13 +30,17 @@ import {
 } from './core/engines/autoFilingEngine';
 import { THREAT_FEED_PUBLIC_KEY_B64 } from './core/engines/threatFeedKey';
 import { SEED_THREAT_DOMAINS_LIST } from './core/engines/threatSeedList';
+import { formatCountdownLabel } from './core/utils/ids';
 import { hashSecretPbkdf2 } from './core/utils/vaultBackupCrypto';
 import {
+  addAndroidBackListener,
   addShieldIntentListener,
   configureNativeAutomation,
   consumeNativeAutoCapturedItems,
   consumePendingShieldIntent,
   parseAutoIngestFromUrlHash,
+  setNativeCanGoBack,
+  triggerHaptic,
   triggerNativeScreenshotSweep,
   type AutoCapturedNativeItem,
   type PendingShieldPayload,
@@ -65,6 +70,7 @@ export function App() {
   const services = useMemo(() => createAppServices(), []);
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<ActiveTab>('check');
+  const [mobileCheckPane, setMobileCheckPane] = useState<'input' | 'report'>('input');
   const [theme, setTheme] = useState<ThemeId>('atelier-ivory');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -86,6 +92,7 @@ export function App() {
   const [checkSeedText, setCheckSeedText] = useState<string | undefined>(undefined);
   const [gatekeeperUrl, setGatekeeperUrl] = useState<string | null>(null);
   const [nativeApkReport, setNativeApkReport] = useState<AnalysisReport | null>(null);
+  const [shortcutTrigger, setShortcutTrigger] = useState<{ id: number; tool: 'qr' | 'paste' } | null>(null);
   const [pinHash, setPinHash] = useState<string>('');
   const [isLocked, setIsLocked] = useState(false);
   const [hasSyncPass, setHasSyncPass] = useState(() => hasCloudSyncPassphrase());
@@ -96,6 +103,7 @@ export function App() {
   } | null>(null);
 
   const stageRef = useRef<HTMLElement>(null);
+  const mobileScrollRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<number | null>(null);
   const bgHiddenAtRef = useRef<number | null>(null);
   const pinHashRef = useRef<string>('');
@@ -150,6 +158,7 @@ export function App() {
       let savedDocsCount = 0;
       let savedDeadlinesCount = 0;
       let lastText: string | undefined;
+      const detectedAnomalyTitles: string[] = [];
 
       for (const item of items) {
         if (!item.text?.trim()) continue;
@@ -163,6 +172,16 @@ export function App() {
           ? await services.neural.scoreSemantics(item.text)
           : null;
         const report = services.analyzer.analyze(item.text, undefined, neuralScore);
+        const itemAnomalies = detectVaultAnomalies({
+          candidateText: item.text,
+          candidateReport: report,
+          candidateTitle: item.title,
+          existingDocs: docsCopy,
+          existingDeadlines: deadlinesCopy,
+        });
+        for (const al of itemAnomalies) {
+          detectedAnomalyTitles.push(al.title);
+        }
         await services.vault.saveCheckHistory(buildCheckHistoryEntry(item.text, report));
 
         const decision = shouldAutoFileAnalysis(item.text, report);
@@ -201,7 +220,10 @@ export function App() {
         }
       }
 
-      if (savedDocsCount > 0 || savedDeadlinesCount > 0) {
+      if (detectedAnomalyTitles.length > 0) {
+        await Promise.all([refreshVault(), refreshRadar()]);
+        showToast(`Billing Alert: ${detectedAnomalyTitles[0]}`);
+      } else if (savedDocsCount > 0 || savedDeadlinesCount > 0) {
         await Promise.all([refreshVault(), refreshRadar()]);
         showToast(
           `Zero-Manual Captured: ${savedDocsCount} Vault item${savedDocsCount === 1 ? '' : 's'} + ${savedDeadlinesCount} Radar alert${savedDeadlinesCount === 1 ? '' : 's'}`
@@ -222,11 +244,13 @@ export function App() {
       if (pendingIntent.kind === 'url' && pendingIntent.url) {
         setGatekeeperUrl(pendingIntent.url);
         setCheckSeedText(pendingIntent.url);
+        setMobileCheckPane('report');
         setTab('check');
       } else if (pendingIntent.kind === 'text' && pendingIntent.text) {
         setGatekeeperUrl(null);
         setNativeApkReport(null);
         setCheckSeedText(pendingIntent.text);
+        setMobileCheckPane('report');
         setTab('check');
         await ingestZeroManualItems([{ text: pendingIntent.text, sourceTag: `share:${Date.now()}`, openInCheck: true }]);
       } else if (pendingIntent.kind === 'apk') {
@@ -242,7 +266,22 @@ export function App() {
           }
         );
         setNativeApkReport(rep);
+        setMobileCheckPane('report');
         setTab('check');
+      } else if (pendingIntent.kind === 'shortcut') {
+        if (pendingIntent.shortcutTab === 'shield') {
+          setTab('check');
+          setShieldOpen(true);
+        } else {
+          const targetTab = pendingIntent.shortcutTab ?? 'check';
+          setTab(targetTab);
+          if (targetTab === 'check') {
+            setMobileCheckPane('input');
+            if (pendingIntent.shortcutTool === 'qr' || pendingIntent.shortcutTool === 'paste') {
+              setShortcutTrigger({ id: Date.now(), tool: pendingIntent.shortcutTool });
+            }
+          }
+        }
       }
     },
     [ingestZeroManualItems, services.analyzer.rulepackVersion]
@@ -366,6 +405,33 @@ export function App() {
     }
   }, [ready, vaultQuery, vaultFilter, pinnedOnly, refreshVault]);
 
+  const backStateRef = useRef({ shieldOpen: false, sheetOpen: false, authOpen: false, tab: 'check' as ActiveTab, mobileCheckPane: 'input' as 'input' | 'report' });
+  useEffect(() => {
+    backStateRef.current = { shieldOpen, sheetOpen, authOpen, tab, mobileCheckPane };
+    void setNativeCanGoBack(Boolean(shieldOpen || sheetOpen || authOpen || tab !== 'check' || mobileCheckPane === 'report'));
+  }, [shieldOpen, sheetOpen, authOpen, tab, mobileCheckPane]);
+
+  useEffect(() => {
+    let removeBackListener: () => void = () => {};
+    void addAndroidBackListener(() => {
+      const s = backStateRef.current;
+      if (s.shieldOpen) {
+        setShieldOpen(false);
+      } else if (s.sheetOpen) {
+        setSheetOpen(false);
+      } else if (s.authOpen) {
+        setAuthOpen(false);
+      } else if (s.tab === 'check' && s.mobileCheckPane === 'report') {
+        setMobileCheckPane('input');
+      } else if (s.tab !== 'check') {
+        setTab('check');
+      }
+    }).then((unsub) => {
+      removeBackListener = unsub;
+    });
+    return () => removeBackListener();
+  }, []);
+
   useEffect(() => {
     if (!ready || !stageRef.current) return;
     const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -392,6 +458,7 @@ export function App() {
       zipBombFlag: parsed.zipBombFlag,
     });
     setNativeApkReport(rep);
+    setMobileCheckPane('report');
     setTab('check');
     showToast(`APK "${file.name}" analyzed locally!`);
   }
@@ -483,7 +550,14 @@ export function App() {
     }, 2800);
   }
 
+  useEffect(() => {
+    mobileScrollRef.current?.scrollTo({ top: 0 });
+  }, [tab, mobileCheckPane]);
+
   const activeThemeMeta = THEME_CATALOG.find((t) => t.id === theme) ?? THEME_CATALOG[0];
+  const urgentRadarCount = deadlines.filter(
+    (d) => d.status === 'active' && formatCountdownLabel(d.dueAtUtc).urgent
+  ).length;
 
   const navItems = [
     { id: 'check' as const, label: 'Check Studio', shortLabel: 'Check', Icon: ShieldCheck, badge: null },
@@ -498,7 +572,7 @@ export function App() {
   ];
 
   return (
-    <div className="min-h-screen relative flex flex-col lg:flex-row">
+    <div className="h-[100dvh] lg:h-auto lg:min-h-screen relative flex flex-col lg:flex-row overflow-hidden lg:overflow-visible">
       <div className="paper-grain fixed inset-0 z-0" />
 
       <aside
@@ -621,48 +695,75 @@ export function App() {
       </aside>
 
       <header
-        className="lg:hidden sticky top-0 z-20 backdrop-blur-md border-b"
+        className="lg:hidden shrink-0 z-20 backdrop-blur-md border-b pt-safe"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
-        <div className="px-4 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="px-4 h-14 flex items-center justify-between gap-3">
+          <div className="flex-1 min-w-0 flex items-center gap-2.5 overflow-hidden">
             <span
-              className="w-8 h-8 control-atelier flex items-center justify-center font-bold text-xs"
+              className="w-8.5 h-8.5 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 shadow-xs"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
               CF
             </span>
-            <div>
-              <div className="display-serif text-lg leading-none">CheckFirst</div>
+            <div className="flex-1 min-w-0">
+              <div className="display-serif text-[17px] leading-tight truncate">
+                {tab === 'check' ? 'CheckFirst' : tab === 'radar' ? 'Radar' : 'Vault'}
+              </div>
               <button
                 type="button"
-                onClick={() => setSheetOpen(true)}
-                className="mono-tabular text-[10px] mt-0.5 inline-flex items-center gap-1 hover:underline"
+                onClick={() => {
+                  triggerHaptic(6);
+                  setSheetOpen(true);
+                }}
+                className="mono-tabular text-[10px] leading-tight mt-0.5 flex items-center gap-1 w-full min-w-0 text-left"
                 style={{ color: 'var(--text-muted)' }}
-                aria-label="Open theme selector"
+                aria-label="Open theme and backup studio"
               >
-                <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ backgroundColor: activeThemeMeta.swatches[3] }} />
-                {activeThemeMeta.name} ▾
+                <Palette className="w-2.5 h-2.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                <span className="truncate">{activeThemeMeta.name}</span>
+                <span className="shrink-0 opacity-75">▾</span>
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button onClick={() => setShieldOpen(true)} className="tactile surface-subtle p-2" aria-label="Passive Shield">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => {
+                triggerHaptic(6);
+                setShieldOpen(true);
+              }}
+              className="tactile relative surface-subtle w-9 h-9 rounded-full flex items-center justify-center"
+              aria-label="Device Shield Controls"
+            >
               <Shield className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              {threatFeedInfo.verified && (
+                <span className="w-2 h-2 rounded-full absolute top-1.5 right-1.5" style={{ backgroundColor: 'var(--safe-fg)' }} />
+              )}
             </button>
-            <button onClick={() => setAuthOpen(true)} className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1">
-              <UserCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span>{user ? user.fullName.split(' ')[0] : 'Account'}</span>
-            </button>
-            <button onClick={() => setSheetOpen(true)} className="tactile surface-subtle p-2" aria-label="Themes & Backup">
-              <Palette className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            <button
+              onClick={() => {
+                triggerHaptic(6);
+                setAuthOpen(true);
+              }}
+              className="tactile relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs"
+              style={{
+                backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
+                color: user ? 'var(--accent-ink)' : 'var(--accent)',
+                border: 'var(--border-w) solid var(--border-line)',
+              }}
+              aria-label="Account & Privacy PIN"
+            >
+              {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
             </button>
           </div>
         </div>
       </header>
 
-      <div className="relative z-10 flex-1 flex flex-col min-w-0">
+      <div
+        ref={mobileScrollRef}
+        className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain lg:overflow-visible flex flex-col min-w-0"
+      >
         <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 hidden lg:flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-1.5 shrink-0">
             {QUICK_THEME_IDS.map((id) => {
@@ -694,7 +795,7 @@ export function App() {
           </div>
         </div>
 
-        <main ref={stageRef} className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-4 pb-24 lg:pb-8">
+        <main ref={stageRef} className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pt-3 pb-6 lg:py-4 lg:pb-8">
           {ready && pendingExternalIngest && (
             <div
               className="mb-4 card-atelier p-3.5 flex flex-wrap items-center justify-between gap-3"
@@ -746,6 +847,9 @@ export function App() {
               initialText={checkSeedText}
               gatekeeperUrl={gatekeeperUrl}
               nativeApkReport={nativeApkReport}
+              mobilePane={mobileCheckPane}
+              onMobilePaneChange={setMobileCheckPane}
+              shortcutTrigger={shortcutTrigger}
               onOpenShield={() => setShieldOpen(true)}
               onSavedToVault={() => refreshVault()}
               onSavedToRadar={refreshRadar}
@@ -759,6 +863,7 @@ export function App() {
               services={services}
               neuralStatus={neuralStatus}
               documents={documents}
+              deadlines={deadlines}
               checkHistory={checkHistory}
               query={vaultQuery}
               filterType={vaultFilter}
@@ -776,6 +881,7 @@ export function App() {
                 setGatekeeperUrl(null);
                 setNativeApkReport(null);
                 setCheckSeedText(txt);
+                setMobileCheckPane('report');
                 setTab('check');
               }}
               onToast={showToast}
@@ -785,24 +891,41 @@ export function App() {
       </div>
 
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t backdrop-blur-md"
+        className="lg:hidden shrink-0 z-30 border-t backdrop-blur-md pb-safe"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
-        <div className="px-4 py-2 grid grid-cols-3 gap-2">
+        <div className="px-3 pt-1.5 pb-1.5 grid grid-cols-3 gap-1">
           {navItems.map(({ id, shortLabel, Icon }) => {
             const active = tab === id;
+            const showUrgentDot = id === 'radar' && urgentRadarCount > 0;
             return (
               <button
                 key={id}
-                onClick={() => setTab(id)}
-                className="tactile control-atelier py-2 flex flex-col items-center justify-center gap-0.5 font-semibold"
-                style={{
-                  backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-                  color: active ? 'var(--accent)' : 'var(--text-muted)',
+                onClick={() => {
+                  triggerHaptic(8);
+                  setTab(id);
                 }}
+                className="tactile py-1 flex flex-col items-center justify-center gap-1 font-semibold"
+                style={{ color: active ? 'var(--text-main)' : 'var(--text-muted)' }}
               >
-                <Icon className="w-5 h-5" />
-                <span className="text-xs">{shortLabel}</span>
+                <span
+                  className="relative w-14 h-7 rounded-full flex items-center justify-center transition-colors duration-200"
+                  style={{
+                    backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
+                    color: active ? 'var(--accent)' : 'var(--text-muted)',
+                  }}
+                >
+                  <Icon className="w-5 h-5" />
+                  {showUrgentDot && (
+                    <span
+                      className="w-2 h-2 rounded-full absolute top-1 right-2.5"
+                      style={{ backgroundColor: 'var(--danger-fg)' }}
+                    />
+                  )}
+                </span>
+                <span className="text-[11px] leading-none" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}>
+                  {shortLabel}
+                </span>
               </button>
             );
           })}
@@ -857,7 +980,7 @@ export function App() {
 
       {toast && (
         <div
-          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 control-atelier text-xs font-semibold shadow-lg max-w-[90vw] flex items-center gap-3"
+          className="fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 control-atelier text-xs font-semibold shadow-lg max-w-[90vw] flex items-center gap-3"
           style={{ backgroundColor: 'var(--text-main)', color: 'var(--bg-card)' }}
         >
           <span>{toast.msg}</span>

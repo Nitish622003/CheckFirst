@@ -1,4 +1,5 @@
 import type { ThemeId, ThemeMeta } from '../core/domain/types';
+import { syncNativeSystemBars } from '../platform/nativeShieldBridge';
 
 export const THEME_CATALOG: ThemeMeta[] = [
   {
@@ -118,4 +119,5 @@ export function applyTheme(themeId: ThemeId): void {
   document.documentElement.setAttribute('data-theme', meta.id);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) metaTheme.setAttribute('content', meta.swatches[0]);
+  void syncNativeSystemBars(meta.swatches[0], meta.isDark);
 }

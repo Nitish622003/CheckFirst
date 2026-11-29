@@ -2,9 +2,16 @@ package app.checkfirst.shield;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -15,6 +22,18 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         applySecurityFlags(this);
         hardenWebView();
+        applySystemBars(this, "#F6F3EC", false);
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (!CheckFirstShieldPlugin.handleHardwareBack()) {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                }
+            }
+        });
     }
 
     @Override
@@ -35,9 +54,32 @@ public class MainActivity extends BridgeActivity {
     }
 
     @SuppressWarnings("deprecation")
+    public static void applySystemBars(Activity activity, String bgHex, boolean isDark) {
+        if (activity == null || activity.getWindow() == null) return;
+        try {
+            Window window = activity.getWindow();
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            int color = Color.parseColor(bgHex != null && bgHex.startsWith("#") ? bgHex : "#F6F3EC");
+            window.setStatusBarColor(color);
+            window.setNavigationBarColor(color);
+            WindowInsetsControllerCompat wic = WindowCompat.getInsetsController(window, window.getDecorView());
+            if (wic != null) {
+                wic.setAppearanceLightStatusBars(!isDark);
+                wic.setAppearanceLightNavigationBars(!isDark);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    @SuppressWarnings("deprecation")
     private void hardenWebView() {
         if (getBridge() == null || getBridge().getWebView() == null) return;
-        WebSettings ws = getBridge().getWebView().getSettings();
+        WebView webView = getBridge().getWebView();
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
+        webView.setHapticFeedbackEnabled(true);
+        WebSettings ws = webView.getSettings();
         ws.setAllowFileAccess(false);
         ws.setAllowFileAccessFromFileURLs(false);
         ws.setAllowUniversalAccessFromFileURLs(false);

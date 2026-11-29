@@ -19,6 +19,7 @@ import android.provider.Settings;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -43,18 +44,30 @@ import java.util.zip.ZipInputStream;
     permissions = {
         @Permission(strings = { Manifest.permission.READ_MEDIA_IMAGES }, alias = "media33"),
         @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "mediaLegacy"),
-        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications")
+        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
+        @Permission(strings = { Manifest.permission.CAMERA }, alias = "camera")
     }
 )
 public class CheckFirstShieldPlugin extends Plugin {
     private static JSObject pendingAction = null;
     private static WeakReference<CheckFirstShieldPlugin> activeInstance = new WeakReference<>(null);
+    private static volatile boolean jsCanConsumeBack = false;
     private String[] pendingBlockedDomains = new String[0];
 
     @Override
     public void load() {
         super.load();
         activeInstance = new WeakReference<>(this);
+    }
+
+    public static boolean handleHardwareBack() {
+        if (!jsCanConsumeBack) return false;
+        CheckFirstShieldPlugin plugin = activeInstance.get();
+        if (plugin != null && plugin.hasListeners("androidBackPressed")) {
+            plugin.notifyListeners("androidBackPressed", new JSObject());
+            return true;
+        }
+        return false;
     }
 
     public static void captureAndEmit(Activity activity, Intent intent) {
@@ -75,6 +88,16 @@ public class CheckFirstShieldPlugin extends Plugin {
 
         if (Intent.ACTION_VIEW.equals(action) && data != null) {
             String scheme = data.getScheme();
+            if ("checkfirst".equalsIgnoreCase(scheme) && "action".equalsIgnoreCase(data.getHost())) {
+                JSObject obj = new JSObject();
+                obj.put("kind", "shortcut");
+                String tab = data.getQueryParameter("tab");
+                String tool = data.getQueryParameter("tool");
+                if (tab != null && !tab.isEmpty()) obj.put("shortcutTab", tab);
+                if (tool != null && !tool.isEmpty()) obj.put("shortcutTool", tool);
+                pendingAction = obj;
+                return true;
+            }
             if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                 JSObject obj = new JSObject();
                 obj.put("kind", "url");
@@ -447,6 +470,41 @@ public class CheckFirstShieldPlugin extends Plugin {
         Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         getContext().startActivity(intent);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setCanGoBack(PluginCall call) {
+        jsCanConsumeBack = Boolean.TRUE.equals(call.getBoolean("canGoBack", false));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void requestCameraPermission(PluginCall call) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) {
+            JSObject out = new JSObject();
+            out.put("granted", true);
+            call.resolve(out);
+            return;
+        }
+        requestPermissionForAlias("camera", call, "onCameraPermissionResult");
+    }
+
+    @PermissionCallback
+    private void onCameraPermissionResult(PluginCall call) {
+        boolean granted = getPermissionState("camera") == PermissionState.GRANTED;
+        JSObject out = new JSObject();
+        out.put("granted", granted);
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void setSystemBarTheme(PluginCall call) {
+        String bgHex = call.getString("bgHex", "#F6F3EC");
+        boolean isDark = Boolean.TRUE.equals(call.getBoolean("isDark", false));
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() -> MainActivity.applySystemBars(getActivity(), bgHex, isDark));
+        }
         call.resolve();
     }
 

@@ -1,14 +1,37 @@
 import { useState, type ChangeEvent } from 'react';
-import { Camera, Cpu, FileUp, History, Mail, Pin, Search, ShieldAlert, Trash2, Unlink, Zap } from 'lucide-react';
-import type { CheckHistoryRecord, DocType, DocumentRecord, NeuralStatus } from '../../core/domain/types';
+import {
+  Camera,
+  CheckSquare,
+  Cpu,
+  Download,
+  FileUp,
+  History,
+  Lock,
+  Mail,
+  Pin,
+  Search,
+  ShieldAlert,
+  Square,
+  Trash2,
+  Unlink,
+  Zap,
+} from 'lucide-react';
+import type { CheckHistoryRecord, DeadlineRecord, DocType, DocumentRecord, NeuralStatus } from '../../core/domain/types';
+import {
+  computeBundleSummary,
+  downloadClaimPacketHtml,
+  exportSelectedVaultBak,
+} from '../../core/engines/claimBundleEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
-import { isNativeAndroidApp } from '../../platform/nativeShieldBridge';
+import { isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
+import { NativeSwitch } from '../components/NativeSwitch';
 
 interface VaultTabProps {
   services: AppServices;
   neuralStatus: NeuralStatus;
   documents: Array<DocumentRecord & { semanticScore?: number }>;
+  deadlines?: DeadlineRecord[];
   checkHistory: CheckHistoryRecord[];
   query: string;
   filterType: DocType | 'all';
@@ -39,6 +62,7 @@ export function VaultTab({
   services,
   neuralStatus,
   documents,
+  deadlines = [],
   checkHistory,
   query,
   filterType,
@@ -58,6 +82,66 @@ export function VaultTab({
   const [subView, setSubView] = useState<'docs' | 'history'>('docs');
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [gmailBusy, setGmailBusy] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [showPassphraseBox, setShowPassphraseBox] = useState(false);
+  const [bundlePassphrase, setBundlePassphrase] = useState('');
+  const [bundleBusy, setBundleBusy] = useState(false);
+
+  const selectedDocs = documents.filter((d) => selectedIds.has(d.id));
+  const selectedSummary = computeBundleSummary(selectedDocs);
+  const bundleTotalLabel = Object.entries(selectedSummary.totalsByCurrency)
+    .map(([cur, minor]) => formatMinorCurrency(minor, cur))
+    .join(' + ');
+
+  function toggleSelectedDoc(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function handleExportClaimHtml() {
+    if (selectedDocs.length === 0) {
+      onToast('Select at least one document for your Claim / Tax bundle.');
+      return;
+    }
+    const filename = downloadClaimPacketHtml(selectedDocs);
+    onToast(`Downloaded ${filename} (open to Print / Save PDF)`);
+  }
+
+  async function handleExportSubsetVaultBak() {
+    if (selectedDocs.length === 0) {
+      onToast('Select documents to include in encrypted .vaultbak.');
+      return;
+    }
+    if (bundlePassphrase.trim().length < 6) {
+      onToast('Enter a passphrase (min 6 chars) to encrypt the subset bundle.');
+      return;
+    }
+    setBundleBusy(true);
+    try {
+      const { pkg, filename } = await exportSelectedVaultBak(selectedDocs, deadlines, bundlePassphrase);
+      const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setBundlePassphrase('');
+      setShowPassphraseBox(false);
+      onToast(`Encrypted subset exported (${selectedDocs.length} docs)!`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to export encrypted bundle.');
+    } finally {
+      setBundleBusy(false);
+    }
+  }
 
   async function triggerGmailSync(useSample = false) {
     setGmailBusy(true);
@@ -112,20 +196,23 @@ export function VaultTab({
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
-        <div>
+    <div className="space-y-3.5 sm:space-y-5">
+      <div className="flex flex-wrap items-center lg:items-end justify-between gap-2.5 lg:pb-3 lg:border-b" style={{ borderColor: 'var(--border-line)' }}>
+        <div className="hidden lg:block">
           <div className="mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
             03 / Memory Vault &amp; Log
           </div>
-          <h1 className="display-serif text-3xl sm:text-4xl leading-tight mt-0.5">Find any document in 1 second.</h1>
+          <h1 className="display-serif text-4xl leading-tight mt-0.5">Find any document in 1 second.</h1>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="p-1 surface-subtle flex gap-1">
+        <div className="flex items-center justify-between w-full lg:w-auto gap-2">
+          <div className="p-1 surface-subtle rounded-full lg:rounded-[var(--radius-control)] flex gap-1 flex-1 sm:flex-initial">
             <button
-              onClick={() => setSubView('docs')}
-              className="px-3 py-1 control-atelier text-xs font-semibold"
+              onClick={() => {
+                triggerHaptic(6);
+                setSubView('docs');
+              }}
+              className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full lg:rounded-[var(--radius-control)] text-xs font-semibold"
               style={{
                 backgroundColor: subView === 'docs' ? 'var(--bg-card)' : 'transparent',
                 color: subView === 'docs' ? 'var(--text-main)' : 'var(--text-muted)',
@@ -134,19 +221,22 @@ export function VaultTab({
               Documents ({documents.length})
             </button>
             <button
-              onClick={() => setSubView('history')}
-              className="px-3 py-1 control-atelier text-xs font-semibold flex items-center gap-1"
+              onClick={() => {
+                triggerHaptic(6);
+                setSubView('history');
+              }}
+              className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full lg:rounded-[var(--radius-control)] text-xs font-semibold flex items-center justify-center gap-1"
               style={{
                 backgroundColor: subView === 'history' ? 'var(--bg-card)' : 'transparent',
                 color: subView === 'history' ? 'var(--text-main)' : 'var(--text-muted)',
               }}
             >
-              <History className="w-3.5 h-3.5" /> Check Log ({checkHistory.length})
+              <History className="w-3.5 h-3.5" /> Log ({checkHistory.length})
             </button>
           </div>
 
           <label
-            className="tactile control-atelier px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            className="tactile rounded-full lg:rounded-[var(--radius-control)] px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
           >
             <FileUp className="w-3.5 h-3.5" /> Add File
@@ -157,61 +247,77 @@ export function VaultTab({
 
       {subView === 'docs' ? (
         <>
-          <div className="card-atelier p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="space-y-0.5 min-w-0">
-              <div className="text-xs font-semibold flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                Zero-Manual Inbox (Gmail Purchases + Phone Screenshots)
+          <div className="card-atelier p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="space-y-0.5 min-w-0">
+                <div className="text-xs font-semibold flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                  Zero-Manual Inbox (Gmail &amp; Screenshots)
+                </div>
+                <p className="text-[11px] hidden sm:block" style={{ color: 'var(--text-muted)' }}>
+                  Pulls receipts, IRCTC/flight tickets &amp; trial deadlines directly on-device—skip manual PDF uploads.
+                </p>
               </div>
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                Pulls receipts, IRCTC/flight tickets &amp; trial deadlines directly on-device—skip manual PDF uploads.
-              </p>
+              <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+                <span className="text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>Auto</span>
+                <NativeSwitch
+                  checked={autoFileEnabled}
+                  ariaLabel="Toggle Auto-File Inbox Items"
+                  onChange={(next) => onToggleAutoFile(next)}
+                />
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
               <button
                 disabled={gmailBusy}
-                onClick={() => void triggerGmailSync(!services.gmailSync.isConfigured)}
-                className="tactile control-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+                onClick={() => {
+                  triggerHaptic(6);
+                  void triggerGmailSync(!services.gmailSync.isConfigured);
+                }}
+                className="tactile control-atelier px-3 py-2 sm:py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
               >
-                <Mail className="w-3.5 h-3.5" />
-                {gmailBusy
-                  ? 'Syncing...'
-                  : services.gmailSync.isConfigured
-                    ? services.gmailSync.isConnected
-                      ? 'Sync Gmail Now'
-                      : 'Connect Gmail Receipts'
-                    : 'Auto-Import Sample Inbox'}
+                <Mail className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {gmailBusy
+                    ? 'Syncing...'
+                    : services.gmailSync.isConfigured
+                      ? services.gmailSync.isConnected
+                        ? 'Sync Gmail'
+                        : 'Connect Gmail'
+                      : 'Sample Inbox'}
+                </span>
               </button>
               {services.gmailSync.isConnected && (
                 <button
                   onClick={onDisconnectGmail}
-                  className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+                  className="tactile surface-subtle px-2.5 py-2 sm:py-1.5 text-xs font-semibold flex items-center justify-center gap-1"
                 >
-                  <Unlink className="w-3 h-3" /> Revoke
+                  <Unlink className="w-3 h-3 shrink-0" /> Revoke
                 </button>
               )}
               <button
-                onClick={() => void onScanScreenshotsNow()}
-                className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                {isNativeAndroidApp() ? 'Scan Screenshots' : 'Screenshots (APK)'}
-              </button>
-              <button
-                onClick={() => onToggleAutoFile(!autoFileEnabled)}
-                className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold"
-                style={{
-                  backgroundColor: autoFileEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
-                  color: autoFileEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
+                onClick={() => {
+                  triggerHaptic(6);
+                  void onScanScreenshotsNow();
                 }}
+                className="tactile surface-subtle px-2.5 py-2 sm:py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5"
               >
-                Auto-File: {autoFileEnabled ? 'ON' : 'OFF'}
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{isNativeAndroidApp() ? 'Screenshots' : 'Screenshots (APK)'}</span>
               </button>
+              <div className="hidden lg:flex items-center gap-2 pl-2 ml-1 border-l" style={{ borderColor: 'var(--border-line)' }}>
+                <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>Auto-File</span>
+                <NativeSwitch
+                  checked={autoFileEnabled}
+                  ariaLabel="Toggle Auto-File Bills and Deadlines"
+                  onChange={(next) => onToggleAutoFile(next)}
+                />
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
               <input
@@ -220,34 +326,42 @@ export function VaultTab({
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder={
                   neuralStatus.state === 'ready'
-                    ? 'Neural semantic search: "train journey", "rent deposit", "power bill"...'
-                    : 'Search "train", "electricity", "lease", "last week"...'
+                    ? 'Semantic search: "train", "rent deposit"...'
+                    : 'Search bills, PNR, lease...'
                 }
-                className="w-full pl-10 pr-4 py-3 card-atelier text-sm outline-none"
+                className="w-full pl-10 pr-4 py-2.5 sm:py-3 rounded-full sm:rounded-[var(--radius-card)] card-atelier text-sm outline-none"
               />
             </div>
 
             <button
-              onClick={() => onPinnedOnlyChange(!pinnedOnly)}
-              className="tactile px-3.5 py-2.5 control-atelier text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0"
+              onClick={() => {
+                triggerHaptic(6);
+                onPinnedOnlyChange(!pinnedOnly);
+              }}
+              aria-label="Filter pinned only"
+              className="tactile px-3.5 py-2.5 rounded-full sm:rounded-[var(--radius-control)] text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0"
               style={{
                 backgroundColor: pinnedOnly ? 'var(--accent)' : 'var(--bg-subtle)',
                 color: pinnedOnly ? 'var(--accent-ink)' : 'var(--text-main)',
                 border: 'var(--border-w) solid var(--border-line)',
               }}
             >
-              <Pin className="w-3.5 h-3.5" /> Pinned Only
+              <Pin className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Pinned Only</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-1.5 pb-1">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap gap-1.5 pb-1">
             {FILTERS.map((f) => {
               const active = filterType === f.id;
               return (
                 <button
                   key={f.id}
-                  onClick={() => onFilterChange(f.id)}
-                  className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+                  onClick={() => {
+                    triggerHaptic(6);
+                    onFilterChange(f.id);
+                  }}
+                  className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold text-center truncate shrink-0"
                   style={{
                     backgroundColor: active ? 'var(--accent)' : 'var(--bg-subtle)',
                     color: active ? 'var(--accent-ink)' : 'var(--text-main)',
@@ -260,18 +374,147 @@ export function VaultTab({
             })}
           </div>
 
+          {documents.length > 0 && (
+            <div className="surface-subtle p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs min-w-0">
+                  {selectMode ? (
+                    <span>
+                      <strong>{selectedDocs.length}</strong> selected
+                      {bundleTotalLabel ? (
+                        <span className="mono-tabular font-semibold" style={{ color: 'var(--accent)' }}>
+                          {' '}· {bundleTotalLabel}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      Bundle filtered receipts/bills into a Claim/Tax HTML sheet or subset .vaultbak
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {selectMode && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedIds(new Set(documents.map((d) => d.id)))}
+                        className="tactile px-2.5 py-1 control-atelier text-[11px] font-semibold"
+                        style={{ backgroundColor: 'var(--bg-card)' }}
+                      >
+                        All Filtered ({documents.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedIds(new Set())}
+                        className="tactile px-2.5 py-1 control-atelier text-[11px] font-semibold"
+                        style={{ backgroundColor: 'var(--bg-card)' }}
+                      >
+                        Clear
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic(6);
+                      setSelectMode((v) => !v);
+                      setShowPassphraseBox(false);
+                    }}
+                    className="tactile pill-atelier px-3 py-1 text-xs font-semibold flex items-center gap-1.5"
+                    style={{
+                      backgroundColor: selectMode ? 'var(--accent)' : 'var(--bg-card)',
+                      color: selectMode ? 'var(--accent-ink)' : 'var(--text-main)',
+                      border: 'var(--border-w) solid var(--border-line)',
+                    }}
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    {selectMode ? 'Done Selecting' : 'Claim / Tax Bundle'}
+                  </button>
+                </div>
+              </div>
+
+              {selectMode && (
+                <div className="space-y-2 pt-1 border-t" style={{ borderColor: 'var(--border-line)' }}>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={selectedDocs.length === 0}
+                      onClick={handleExportClaimHtml}
+                      className="tactile py-2 px-3 control-atelier text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-45"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Export Claim / Tax Packet (.html)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedDocs.length === 0}
+                      onClick={() => setShowPassphraseBox((v) => !v)}
+                      className="tactile py-2 px-3 control-atelier text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-45"
+                      style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
+                    >
+                      <Lock className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                      Encrypted Subset (.vaultbak)
+                    </button>
+                  </div>
+
+                  {showPassphraseBox && (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="password"
+                        value={bundlePassphrase}
+                        onChange={(e) => setBundlePassphrase(e.target.value)}
+                        placeholder="Passphrase (min 6 chars) for this bundle..."
+                        className="flex-1 px-3 py-1.5 control-atelier text-xs outline-none"
+                        style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
+                      />
+                      <button
+                        type="button"
+                        disabled={bundleBusy}
+                        onClick={() => void handleExportSubsetVaultBak()}
+                        className="tactile px-3 py-1.5 control-atelier text-xs font-semibold"
+                        style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                      >
+                        {bundleBusy ? 'Encrypting...' : 'Download .vaultbak'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {documents.map((doc) => {
-              const expanded = selectedDocId === doc.id;
+              const expanded = !selectMode && selectedDocId === doc.id;
+              const isChecked = selectedIds.has(doc.id);
               return (
                 <div
                   key={doc.id}
-                  onClick={() => setSelectedDocId(expanded ? null : doc.id)}
+                  onClick={() => {
+                    if (selectMode) {
+                      triggerHaptic(5);
+                      toggleSelectedDoc(doc.id);
+                    } else {
+                      setSelectedDocId(expanded ? null : doc.id);
+                    }
+                  }}
                   className="card-atelier p-4 space-y-2.5 cursor-pointer tactile"
+                  style={
+                    selectMode && isChecked
+                      ? { borderColor: 'var(--accent)', boxShadow: '0 0 0 1px var(--accent)' }
+                      : undefined
+                  }
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        {selectMode && (
+                          <span style={{ color: isChecked ? 'var(--accent)' : 'var(--text-muted)' }}>
+                            {isChecked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                          </span>
+                        )}
                         <span
                           className="mono-tabular text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
                           style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}

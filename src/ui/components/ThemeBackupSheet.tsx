@@ -129,7 +129,7 @@ export function ThemeBackupSheet({
     >
       <div className="absolute inset-0" onClick={onClose} />
       <div
-        className="relative z-10 w-full sm:max-w-2xl max-h-[88vh] overflow-y-auto card-atelier sheet-atelier p-5 sm:p-6 space-y-5"
+        className="relative z-10 w-full sm:max-w-2xl max-h-[88vh] overflow-y-auto card-atelier sheet-atelier p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-5"
         style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
       >
         <div className="sm:hidden flex justify-center -mt-1 pb-1">

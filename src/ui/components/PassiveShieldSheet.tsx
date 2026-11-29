@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   BellRing,
   Camera,
+  ChevronRight,
   Chrome,
   EyeOff,
   FileWarning,
@@ -24,6 +25,7 @@ import {
   toggleAndroidDnsShield,
   type ShieldStatusNative,
 } from '../../platform/nativeShieldBridge';
+import { NativeSwitch } from './NativeSwitch';
 
 interface PassiveShieldSheetProps {
   open: boolean;
@@ -78,7 +80,7 @@ export function PassiveShieldSheet({
 
   async function updateNativeFlag(patch: Parameters<typeof configureNativeAutomation>[0], message: string) {
     if (!nativeStatus.isNativeAndroid) {
-      onToast('Install the Android APK build to enable background OS automation.');
+      onToast('Install the Android APK build to toggle background OS automation.');
       return;
     }
     const updated = await configureNativeAutomation(patch);
@@ -97,94 +99,118 @@ export function PassiveShieldSheet({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      style={{ background: 'rgba(0, 0, 0, 0.62)', backdropFilter: 'blur(6px)' }}
+      style={{ background: 'rgba(0, 0, 0, 0.58)', backdropFilter: 'blur(6px)' }}
     >
       <div className="absolute inset-0" onClick={onClose} />
       <div
-        className="relative z-10 w-full sm:max-w-xl max-h-[90vh] overflow-y-auto card-atelier sheet-atelier p-5 sm:p-6 space-y-4"
+        className="relative z-10 w-full sm:max-w-xl max-h-[90vh] overflow-y-auto card-atelier sheet-atelier p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-3.5"
         style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
       >
-        <div className="sm:hidden flex justify-center -mt-1 pb-1">
-          <span className="w-10 h-1 rounded-full opacity-40" style={{ backgroundColor: 'var(--text-muted)' }} />
+        <div className="sm:hidden flex justify-center -mt-1 pb-0.5">
+          <span className="w-10 h-1 rounded-full opacity-35" style={{ backgroundColor: 'var(--text-muted)' }} />
         </div>
 
         <div className="flex items-start justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
           <div>
             <div className="mono-tabular text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
-              Zero-Manual Protection &amp; Automation
+              Device Shield &amp; Automation
             </div>
-            <h2 className="display-serif text-2xl leading-tight mt-0.5">Passive Link, Notification &amp; Receipt Shield</h2>
-            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-              Eliminates copy-paste and manual uploads: safe links pass invisibly, threats pause cleanly, and receipts auto-file.
-            </p>
+            <h2 className="display-serif text-xl sm:text-2xl leading-tight mt-0.5">Android Defense Controls</h2>
           </div>
           <button onClick={onClose} aria-label="Close" className="tactile p-2 pill-atelier" style={{ backgroundColor: 'var(--bg-subtle)' }}>
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* 1. SIGNED BLOOM THREAT FEED & AUTO-SYNC */}
-        <div className="surface-subtle p-3.5 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              Signed Offline Phishing Feed (Ed25519)
-            </span>
-            <div className="flex items-center gap-1.5">
+        {/* SIGNED FEED STATUS + 24H SYNC ROW */}
+        <div className="surface-subtle p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                <ShieldCheck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">Daily Signed Phishing Feed</div>
+                <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  {threatFeedInfo.domains || 12} domains • {threatFeedInfo.verified ? 'Ed25519 Verified' : 'Seed Active'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
               <button
-                onClick={() =>
+                type="button"
+                onClick={() => void onRefreshThreatFeed()}
+                className="tactile control-atelier px-2.5 py-1.5 text-[11px] font-semibold flex items-center gap-1"
+                style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
+              >
+                <RefreshCw className="w-3 h-3" /> Sync
+              </button>
+              <NativeSwitch
+                checked={nativeStatus.feedSyncEnabled}
+                ariaLabel="Toggle 24h Threat Feed Auto-Sync"
+                onChange={() =>
                   void updateNativeFlag(
                     { feedSyncEnabled: !nativeStatus.feedSyncEnabled },
                     !nativeStatus.feedSyncEnabled ? '24h background WorkManager sync enabled.' : '24h background feed sync paused.'
                   )
                 }
-                className="tactile control-atelier px-2.5 py-1 text-[11px] font-semibold"
-                style={{
-                  backgroundColor: nativeStatus.feedSyncEnabled ? 'var(--safe-bg)' : 'var(--bg-card)',
-                  color: nativeStatus.feedSyncEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
-                  border: 'var(--border-w) solid var(--border-line)',
-                }}
-              >
-                24h Auto-Sync: {nativeStatus.feedSyncEnabled ? 'ON' : 'OFF'}
-              </button>
-              <button
-                onClick={() => void onRefreshThreatFeed()}
-                className="tactile control-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1"
-                style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
-              >
-                <RefreshCw className="w-3 h-3" /> Sync
-              </button>
+              />
             </div>
           </div>
-          <div className="text-[11px] flex flex-wrap gap-3" style={{ color: 'var(--text-muted)' }}>
-            <span>
-              Domains: <strong style={{ color: 'var(--text-main)' }}>{threatFeedInfo.domains || 12}</strong>
-            </span>
-            <span>
-              Signature: <strong style={{ color: 'var(--safe-fg)' }}>{threatFeedInfo.verified ? 'Ed25519 Verified' : 'Seed Active'}</strong>
-            </span>
-            <span>
-              Edge Unshortener:{' '}
-              <strong style={{ color: 'var(--text-main)' }}>{isEdgeUnshortenerConfigured() ? 'Cloudflare Worker Active' : 'Local Mode'}</strong>
-            </span>
+          <div className="text-[10px] mono-tabular" style={{ color: 'var(--text-muted)' }}>
+            Edge Unshortener: {isEdgeUnshortenerConfigured() ? 'Cloudflare Worker Active' : 'Local Only Mode'}
           </div>
         </div>
 
-        {/* 2. HEADLESS LINK RELAY + DNS SHIELD */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="surface-subtle p-3.5 space-y-2.5 flex flex-col justify-between">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold flex items-center gap-1.5">
-                <Smartphone className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                Headless Link Gatekeeper
+        {/* MATERIAL SETTINGS LIST */}
+        <div className="surface-subtle divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+          {/* Row 1: Local DNS Shield */}
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span
+                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }}
+              >
+                <Wifi className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">On-Device Local DNS Shield</div>
+                <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                  Dual-stack IPv4+IPv6 loopback VPN blocking scam domains across all apps.
+                </p>
               </div>
-              <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Checks links in &lt;5ms without rendering UI: clean HTTPS passes straight to Chrome (trackers stripped), scams halt.
-              </p>
             </div>
-            <div className="space-y-1.5">
-              <button
-                onClick={() =>
+            <NativeSwitch
+              checked={nativeStatus.dnsShieldActive}
+              ariaLabel="Toggle Local DNS Shield VPN"
+              onChange={() => void handleToggleDns()}
+            />
+          </div>
+
+          {/* Row 2: Link Gatekeeper */}
+          <div className="p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }}
+                >
+                  <Smartphone className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold">Silent Safe-Link Relay (&lt;5ms)</div>
+                  <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                    Strips trackers &amp; opens clean links in Chrome; interrupts scams automatically.
+                  </p>
+                </div>
+              </div>
+              <NativeSwitch
+                checked={nativeStatus.silentPassEnabled}
+                ariaLabel="Toggle Silent Safe Relay"
+                onChange={() =>
                   void updateNativeFlag(
                     { silentPassEnabled: !nativeStatus.silentPassEnabled },
                     !nativeStatus.silentPassEnabled
@@ -192,70 +218,46 @@ export function PassiveShieldSheet({
                       : 'Always show CheckFirst inspection card on link taps.'
                   )
                 }
-                className="tactile control-atelier w-full py-1.5 px-3 text-[11px] font-semibold"
-                style={{
-                  backgroundColor: nativeStatus.silentPassEnabled ? 'var(--safe-bg)' : 'var(--bg-card)',
-                  color: nativeStatus.silentPassEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
-                  border: 'var(--border-w) solid var(--border-line)',
-                }}
-              >
-                Silent Safe Relay: {nativeStatus.silentPassEnabled ? 'ON' : 'OFF'}
-              </button>
-              <button
-                onClick={() => {
-                  if (nativeStatus.isNativeAndroid) {
-                    void openAndroidLinkHandlerSettings();
-                  } else {
-                    onToast('Install the Android APK build (android/) to set CheckFirst as Link Relay.');
-                  }
-                }}
-                className="tactile control-atelier w-full py-2 px-3 text-xs font-semibold"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-              >
-                {nativeStatus.isNativeAndroid ? 'Set Default Link Handler' : 'Android APK Feature'}
-              </button>
-            </div>
-          </div>
-
-          <div className="surface-subtle p-3.5 space-y-2.5 flex flex-col justify-between">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold flex items-center gap-1.5">
-                <Wifi className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                On-Device Local DNS Shield
-              </div>
-              <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Local Android VpnService checks only DNS lookups on-device—blocking scam domains across WhatsApp, Chrome &amp; SMS.
-              </p>
+              />
             </div>
             <button
-              onClick={() => void handleToggleDns()}
-              className="tactile control-atelier w-full py-2 px-3 text-xs font-semibold"
-              style={{
-                backgroundColor: nativeStatus.dnsShieldActive ? 'var(--safe-bg)' : 'var(--bg-card)',
-                color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-main)',
-                border: 'var(--border-w) solid var(--border-line)',
+              type="button"
+              onClick={() => {
+                if (nativeStatus.isNativeAndroid) {
+                  void openAndroidLinkHandlerSettings();
+                } else {
+                  onToast('Install the Android APK build (android/) to set CheckFirst as Link Relay.');
+                }
               }}
+              className="w-full py-1.5 px-3 control-atelier text-[11px] font-semibold flex items-center justify-between"
+              style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
             >
-              {nativeStatus.dnsShieldActive ? 'DNS Shield: ON' : 'Enable Local DNS Shield'}
+              <span>{nativeStatus.isNativeAndroid ? 'Set Default Link Handler in Android Settings' : 'Default Link Handler (Android APK)'}</span>
+              <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
             </button>
           </div>
-        </div>
 
-        {/* 3. ZERO-TAP NOTIFICATION PRE-SCANNER & SCREENSHOT AUTO-WATCHER */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="surface-subtle p-3.5 space-y-2 flex flex-col justify-between">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold flex items-center gap-1.5">
-                <BellRing className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                Notification Pre-Scanner
+          {/* Row 3: Notification Pre-Scanner */}
+          <div className="p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }}
+                >
+                  <BellRing className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold">Notification Pre-Scanner</div>
+                  <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                    Scans incoming SMS &amp; WhatsApp banners strictly in RAM before you tap.
+                  </p>
+                </div>
               </div>
-              <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Opt-in only: reads SMS/WhatsApp banners in local RAM to warn before you open a phishing chat or APK lure. Zero data leaves phone.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <button
-                onClick={() =>
+              <NativeSwitch
+                checked={nativeStatus.notifScannerEnabled}
+                ariaLabel="Toggle Notification Pre-Scanner"
+                onChange={() =>
                   void updateNativeFlag(
                     { notifScannerEnabled: !nativeStatus.notifScannerEnabled },
                     !nativeStatus.notifScannerEnabled
@@ -263,16 +265,11 @@ export function PassiveShieldSheet({
                       : 'Notification pre-scanner paused.'
                   )
                 }
-                className="tactile control-atelier w-full py-1.5 px-3 text-[11px] font-semibold"
-                style={{
-                  backgroundColor: nativeStatus.notifScannerEnabled ? 'var(--safe-bg)' : 'var(--bg-card)',
-                  color: nativeStatus.notifScannerEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
-                  border: 'var(--border-w) solid var(--border-line)',
-                }}
-              >
-                Pre-Scanner: {nativeStatus.notifScannerEnabled ? 'ON' : 'OFF'}
-              </button>
+              />
+            </div>
+            {!nativeStatus.notificationAccessGranted && (
               <button
+                type="button"
                 onClick={() => {
                   if (nativeStatus.isNativeAndroid) {
                     void openAndroidNotificationListenerSettings();
@@ -280,27 +277,36 @@ export function PassiveShieldSheet({
                     onToast('Available on Android APK under Notification Access.');
                   }
                 }}
-                className="tactile control-atelier w-full py-1.5 px-3 text-[11px] font-semibold"
+                className="w-full py-1.5 px-3 control-atelier text-[11px] font-semibold flex items-center justify-between"
                 style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
               >
-                {nativeStatus.notificationAccessGranted ? 'OS Access: Granted' : 'Grant Notification Access'}
+                <span>Grant OS Notification Access</span>
+                <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
               </button>
-            </div>
+            )}
           </div>
 
-          <div className="surface-subtle p-3.5 space-y-2 flex flex-col justify-between">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold flex items-center gap-1.5">
-                <Camera className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                Screenshot Watcher (ML Kit)
+          {/* Row 4: Screenshot Auto-Watcher */}
+          <div className="p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }}
+                >
+                  <Camera className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold">Screenshot Watcher (ML Kit OCR)</div>
+                  <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                    Auto-files receipt &amp; ticket screenshots into Vault offline.
+                  </p>
+                </div>
               </div>
-              <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Automatically runs offline Google ML Kit OCR on new receipt/ticket screenshots and files bills &amp; deadlines into Vault + Radar.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <button
-                onClick={() =>
+              <NativeSwitch
+                checked={nativeStatus.screenshotWatcherEnabled}
+                ariaLabel="Toggle Screenshot Watcher"
+                onChange={() =>
                   void updateNativeFlag(
                     { screenshotWatcherEnabled: !nativeStatus.screenshotWatcherEnabled },
                     !nativeStatus.screenshotWatcherEnabled
@@ -308,113 +314,113 @@ export function PassiveShieldSheet({
                       : 'Background screenshot auto-watcher paused.'
                   )
                 }
-                className="tactile control-atelier w-full py-1.5 px-3 text-[11px] font-semibold"
-                style={{
-                  backgroundColor: nativeStatus.screenshotWatcherEnabled ? 'var(--safe-bg)' : 'var(--bg-card)',
-                  color: nativeStatus.screenshotWatcherEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
-                  border: 'var(--border-w) solid var(--border-line)',
-                }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void onScanScreenshotsNow()}
+              className="w-full py-1.5 px-3 control-atelier text-[11px] font-semibold flex items-center justify-center gap-1.5"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              <Camera className="w-3.5 h-3.5" /> Scan Phone Screenshots Now
+            </button>
+          </div>
+
+          {/* Row 5: Auto-File */}
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span
+                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }}
               >
-                Auto-Watcher: {nativeStatus.screenshotWatcherEnabled ? 'ON' : 'OFF'}
-              </button>
-              <button
-                onClick={() => void onScanScreenshotsNow()}
-                className="tactile control-atelier w-full py-1.5 px-3 text-[11px] font-semibold"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+                <Zap className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Auto-File Bills &amp; Deadlines</div>
+                <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                  Automatically saves verified scans into Vault &amp; Radar (1-tap Undo).
+                </p>
+              </div>
+            </div>
+            <NativeSwitch
+              checked={autoFileEnabled}
+              ariaLabel="Toggle Auto-File Bills and Deadlines"
+              onChange={(next) => onToggleAutoFile(next)}
+            />
+          </div>
+
+          {/* Row 6: Screen Capture Privacy */}
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span
+                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--accent)' }}
               >
-                Scan Screenshots Now
-              </button>
+                <EyeOff className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Screen &amp; Recents Privacy (FLAG_SECURE)</div>
+                <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
+                  Blocks Android screenshots, screen recording &amp; app-switcher thumbnails.
+                </p>
+              </div>
             </div>
+            <NativeSwitch
+              checked={nativeStatus.flagSecureEnabled}
+              ariaLabel="Toggle Screen Capture Privacy"
+              onChange={() =>
+                void updateNativeFlag(
+                  { flagSecureEnabled: !nativeStatus.flagSecureEnabled },
+                  !nativeStatus.flagSecureEnabled
+                    ? 'Screen Privacy (FLAG_SECURE) Enabled'
+                    : 'Screen Privacy paused (screenshots allowed)'
+                )
+              }
+            />
           </div>
         </div>
 
-        {/* 4. AUTO-FILING ON SCAN & WHATSAPP .APK GUARD */}
-        <div className="surface-subtle p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5 min-w-0 flex-1">
-            <div className="text-xs font-semibold flex items-center gap-1.5">
-              <Zap className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              Auto-File Bills &amp; Track Deadlines on Scan
+        {/* APK INSPECTOR TILE */}
+        <label
+          className="tactile surface-subtle p-3.5 flex items-center justify-between gap-3 cursor-pointer"
+          style={{ borderColor: 'var(--danger-border)' }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)' }}
+            >
+              <FileWarning className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold">Inspect Sideloaded .APK File</div>
+              <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                Checks READ_SMS, Accessibility, hidden droppers &amp; signer certs.
+              </p>
             </div>
-            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              Skips manual "Save Vault" &amp; "Track" clicks whenever you scan a receipt, PDF, or ticket (1-tap Undo shown).
-            </p>
           </div>
-          <button
-            onClick={() => onToggleAutoFile(!autoFileEnabled)}
-            className="tactile control-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
-            style={{
-              backgroundColor: autoFileEnabled ? 'var(--safe-bg)' : 'var(--bg-card)',
-              color: autoFileEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
-              border: 'var(--border-w) solid var(--border-line)',
-            }}
-          >
-            Auto-File: {autoFileEnabled ? 'ON' : 'OFF'}
-          </button>
-        </div>
-
-        <div className="surface-subtle p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5 min-w-0 flex-1">
-            <div className="text-xs font-semibold flex items-center gap-1.5">
-              <EyeOff className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              Screen Capture &amp; Recents Privacy (FLAG_SECURE)
-            </div>
-            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              Blocks Android screenshots, screen-recording apps, and recents preview thumbnails while viewing Vault documents.
-            </p>
-          </div>
-          <button
-            onClick={() =>
-              void updateNativeFlag(
-                { flagSecureEnabled: !nativeStatus.flagSecureEnabled },
-                !nativeStatus.flagSecureEnabled
-                  ? 'Screen Privacy (FLAG_SECURE) Enabled'
-                  : 'Screen Privacy paused (screenshots allowed)'
-              )
-            }
-            className="tactile control-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
-            style={{
-              backgroundColor: nativeStatus.flagSecureEnabled ? 'var(--safe-bg)' : 'var(--bg-card)',
-              color: nativeStatus.flagSecureEnabled ? 'var(--safe-fg)' : 'var(--text-main)',
-              border: 'var(--border-w) solid var(--border-line)',
-            }}
-          >
-            Screen Lock: {nativeStatus.flagSecureEnabled ? 'ON' : 'OFF'}
-          </button>
-        </div>
-
-        <div className="surface-subtle p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold flex items-center gap-1.5">
-              <FileWarning className="w-4 h-4" style={{ color: 'var(--danger-fg)' }} />
-              WhatsApp .apk Malware Inspector
-            </div>
-            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              Inspects any <code>.apk</code> before installation for OTP-stealing <code>READ_SMS</code> or remote <code>Accessibility</code> permissions.
-            </p>
-          </div>
-          <label
-            className="tactile control-atelier px-3.5 py-2 text-xs font-semibold shrink-0 cursor-pointer text-center"
+          <span
+            className="control-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
           >
-            Inspect .apk File
-            <input type="file" accept=".apk,application/vnd.android.package-archive" onChange={handleApkPick} className="hidden" />
-          </label>
-        </div>
+            Select
+          </span>
+          <input type="file" accept=".apk,application/vnd.android.package-archive" onChange={handleApkPick} className="hidden" />
+        </label>
 
-        {/* 5. DESKTOP CHROME / EDGE EXTENSION */}
-        <div className="surface-subtle p-3.5 space-y-1.5">
+        <div className="hidden lg:block surface-subtle p-3.5 space-y-1">
           <div className="text-xs font-semibold flex items-center gap-1.5">
             <Chrome className="w-4 h-4" style={{ color: 'var(--accent)' }} />
             Desktop Browser Extension (WhatsApp Web &amp; Gmail)
           </div>
           <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            Load <code className="mono-tabular">extensions/chrome-shield</code> in Chrome/Edge (<code>chrome://extensions</code> &rarr; Developer Mode &rarr; Load unpacked) to auto-badge phishing links &amp; capture receipts/trials in 1 click.
+            Load <code className="mono-tabular">extensions/chrome-shield</code> in Chrome/Edge to auto-badge phishing links &amp; capture receipts in 1 click.
           </p>
         </div>
 
         <div className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
           <GlobeLock className="w-3.5 h-3.5 shrink-0" />
-          <span>All scanning, ML Kit OCR, and Notification filtering run 100% on-device with explicit opt-in controls.</span>
+          <span>All scanning, ML Kit OCR, and Notification filtering run 100% on-device.</span>
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { GmailAutoSyncAdapter, decodeBase64UrlUtf8, parseGmailApiPayloadToText }
 import type { CheckHistoryRecord, DeadlineRecord, DocumentRecord, NeuralStatus } from '../../domain/types';
 import type { INotifier, IVaultStore } from '../../ports/interfaces';
 import {
+  decryptBackupPackage,
   decryptTextEnvelope,
   deriveDeterministicSyncKey,
   encryptTextEnvelope,
@@ -12,12 +13,20 @@ import {
   verifySecretPbkdf2,
 } from '../../utils/vaultBackupCrypto';
 import { isPrivateOrBlockedHost } from '../../../../workers/edge-api/src/index';
+import {
+  buildBillDisputeDraft,
+  buildBillSplitShareText,
+  buildDeadlineActionDraft,
+} from '../actionDraftEngine';
+import { detectVaultAnomalies } from '../anomalyEngine';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../apkInspector';
 import { buildAutoDeadlines, buildAutoVaultDocument, hasMatchingDocument, shouldAutoFileAnalysis } from '../autoFilingEngine';
 import { analyzeBillMath } from '../billMathEngine';
 import { buildBloomFilterBytes, checkDomainInBloom, isKnownThreatDomain, loadVerifiedBloomFeed } from '../bloomThreatEngine';
+import { buildPrintableClaimHtml, computeBundleSummary, exportSelectedVaultBak } from '../claimBundleEngine';
 import { analyzeFinePrint } from '../finePrintEngine';
 import { classifyTextWithMl } from '../mlClassifier';
+import { inspectDecodedQrPayload } from '../qrGuard';
 import { buildIcsContent, extractDeadlineHints } from '../radarEngine';
 import { analyzeScamMessage } from '../scamEngine';
 import { DeterministicAnalyzer } from '../unifiedAnalyzer';
@@ -363,5 +372,182 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     expect(sealed).not.toContain('HDFC');
     expect(await decryptTextEnvelope(sealed, key)).toBe('HDFC Rent Receipt ₹22,000');
     await expect(decryptTextEnvelope(sealed, wrongKey)).rejects.toThrow();
+  });
+
+  it('inspects UPI collect/mandate, spoofed URL, and open Wi-Fi QR payloads offline', () => {
+    const trap = inspectDecodedQrPayload(
+      'upi://mandate?pa=cashback-claim@ybl&pn=Refund%20Desk&am=4999.00&tn=Verify%20KYC%20Refund'
+    );
+    expect(trap.kind).toBe('upi_mandate');
+    expect(trap.riskLevel).toBe('high');
+    expect(trap.upiDetails?.payeeVpa).toBe('cashback-claim@ybl');
+    expect(trap.upiDetails?.isCollectOrMandate).toBe(true);
+
+    const urlQr = inspectDecodedQrPayload('https://hdfcbank.com@evil-login.xyz/kyc');
+    expect(urlQr.kind).toBe('url');
+    expect(urlQr.riskLevel).toBe('high');
+
+    const wifiQr = inspectDecodedQrPayload('WIFI:S:Airport_Free_WiFi;T:nopass;P:;;');
+    expect(wifiQr.kind).toBe('wifi');
+    expect(wifiQr.riskLevel).toBe('warn');
+    expect(wifiQr.wifiDetails?.ssid).toBe('Airport_Free_WiFi');
+  });
+
+  it('detects 7-day duplicate charges and >=12% price hikes across Vault history', () => {
+    const now = Date.parse('2026-11-29T10:00:00.000Z');
+    const twoDaysAgo = Date.parse('2026-11-27T10:00:00.000Z');
+    const thirtyDaysAgo = Date.parse('2026-10-28T10:00:00.000Z');
+
+    const docs: DocumentRecord[] = [
+      {
+        id: 'doc-bistro-1',
+        schemaVersion: 2,
+        docType: 'bill',
+        title: 'Spice Garden Bistro Receipt #401',
+        merchant: 'Spice Garden Bistro',
+        rawText: 'Spice Garden Bistro\nOrder #401\nGrand Total ₹1,490',
+        amountMinor: 149_000,
+        currency: 'INR',
+        docDateUtc: new Date(twoDaysAgo).toISOString(),
+        createdAtUtc: new Date(twoDaysAgo).toISOString(),
+        updatedAtUtc: new Date(twoDaysAgo).toISOString(),
+      },
+      {
+        id: 'doc-net-1',
+        schemaVersion: 2,
+        docType: 'bill',
+        title: 'Act Fibernet Monthly Plan',
+        merchant: 'Act Fibernet',
+        rawText: 'Act Fibernet Invoice Sept\nTotal ₹1,099',
+        amountMinor: 109_900,
+        currency: 'INR',
+        docDateUtc: new Date(thirtyDaysAgo).toISOString(),
+        createdAtUtc: new Date(thirtyDaysAgo).toISOString(),
+        updatedAtUtc: new Date(thirtyDaysAgo).toISOString(),
+      },
+    ];
+
+    const dupAlerts = detectVaultAnomalies({
+      candidateText: 'Spice Garden Bistro\nOrder #402\nGrand Total ₹1,490',
+      existingDocs: docs,
+      referenceDateMs: now,
+    });
+    expect(dupAlerts.some((a) => a.kind === 'duplicate_charge' && a.severity === 'high')).toBe(true);
+
+    // Same exact raw text should NOT self-flag
+    const selfCheck = detectVaultAnomalies({
+      candidateText: docs[0].rawText,
+      existingDocs: docs,
+      referenceDateMs: now,
+    });
+    expect(selfCheck).toHaveLength(0);
+
+    const hikeAlerts = detectVaultAnomalies({
+      candidateText: 'Act Fibernet Monthly Plan\nInvoice Nov\nTotal ₹1,399',
+      existingDocs: docs,
+      referenceDateMs: now,
+    });
+    expect(hikeAlerts.some((a) => a.kind === 'price_hike' && (a.deltaPct ?? 0) >= 27)).toBe(true);
+  });
+
+  it('catches AnyDesk remote-access lures and TRAI / fake bank mobile helplines', () => {
+    const anydesk = analyzeScamMessage(
+      'Customer Care: Download AnyDesk QuickSupport and tell the executive your 9 digit code for KYC refund.'
+    );
+    expect(anydesk.riskLevel).toBe('high');
+    expect(anydesk.findings.some((f) => f.tag === 'REMOTE ACCESS TRAP')).toBe(true);
+
+    const trai = analyzeScamMessage(
+      'TRAI Notice: Your mobile & Aadhaar will be disconnected in 2 hrs due to illegal parcel. Join Skype video call for CBI verification or Digital Arrest warrant.'
+    );
+    expect(trai.riskLevel).toBe('high');
+    expect(trai.findings.some((f) => f.tag === 'FAKE HELPLINE / SCAM CALL')).toBe(true);
+
+    const bankMobile = analyzeScamMessage(
+      'HDFC Bank refund desk: Call customer care immediately on +91 9876543210.'
+    );
+    expect(bankMobile.riskLevel).toBe('high');
+    expect(bankMobile.findings.some((f) => f.tag === 'FAKE HELPLINE / SCAM CALL' || f.tag === 'FAKE SUPPORT NUMBER')).toBe(true);
+  });
+
+  it('generates crisp dispute, bill-split, and deadline cancellation drafts + XSS-safe Claim bundles', async () => {
+    const billText = ['Bistro Hub', 'Pasta  400', 'Service Charge 10%  40', 'Grand Total  520'].join('\n');
+    const billRep = analyzeBillMath(billText);
+    const dispute = buildBillDisputeDraft({
+      report: billRep,
+      fairTotalMinor: 40_000,
+      merchantHint: 'Bistro Hub',
+    });
+    expect(dispute).toContain('Bistro Hub');
+    expect(dispute).toContain('₹400');
+    expect(dispute).toContain('₹520');
+
+    const split = buildBillSplitShareText({
+      title: 'Bistro Hub',
+      items: billRep.mathSummary?.items ?? [],
+      taxMinor: 0,
+      discountMinor: 0,
+      fairTotalMinor: 40_000,
+      splitWays: 2,
+      perPersonMinor: 20_000,
+      currency: 'INR',
+    });
+    expect(split).toContain('Split 2 ways: ₹200 / person');
+
+    const cancelDraft = buildDeadlineActionDraft({
+      id: 'dl-1',
+      schemaVersion: 2,
+      deadlineType: 'trial',
+      title: 'Adobe CC Trial',
+      merchant: 'Adobe',
+      amountMinor: 167_500,
+      currency: 'INR',
+      billingCycle: 'monthly',
+      dueAtUtc: '2026-12-01T00:00:00.000Z',
+      remindOffsetsSec: [-86400],
+      status: 'active',
+      createdAtUtc: '2026-11-28T00:00:00.000Z',
+      updatedAtUtc: '2026-11-28T00:00:00.000Z',
+    });
+    expect(cancelDraft).toContain('Cancel Free Trial');
+    expect(cancelDraft).toContain('₹1,675');
+
+    const bundleDocs: DocumentRecord[] = [
+      {
+        id: 'd1',
+        schemaVersion: 2,
+        docType: 'receipt',
+        title: 'Flight <script>alert(1)</script>',
+        merchant: 'IndiGo',
+        rawText: 'PNR XYZ123 <b>Total</b> ₹4,500',
+        imagePreviewDataUrl: 'javascript:alert(1)',
+        amountMinor: 450_000,
+        currency: 'INR',
+        pinned: true,
+        createdAtUtc: '2026-11-20T00:00:00.000Z',
+        updatedAtUtc: '2026-11-20T00:00:00.000Z',
+      },
+      {
+        id: 'd2',
+        schemaVersion: 2,
+        docType: 'bill',
+        title: 'Hotel Stay',
+        rawText: 'Room Charge ₹3,000',
+        amountMinor: 300_000,
+        currency: 'INR',
+        createdAtUtc: '2026-11-21T00:00:00.000Z',
+        updatedAtUtc: '2026-11-21T00:00:00.000Z',
+      },
+    ];
+    const summary = computeBundleSummary(bundleDocs);
+    expect(summary.totalsByCurrency.INR).toBe(750_000);
+    const html = buildPrintableClaimHtml(bundleDocs);
+    expect(html).toContain('₹7,500');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).not.toContain('javascript:alert(1)');
+
+    const { pkg } = await exportSelectedVaultBak(bundleDocs, [], 'claim-secret-2026');
+    const restored = await decryptBackupPackage('claim-secret-2026', pkg);
+    expect(restored.documents).toHaveLength(2);
   });
 });

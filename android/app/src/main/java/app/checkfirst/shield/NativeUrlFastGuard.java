@@ -89,6 +89,15 @@ public final class NativeUrlFastGuard {
         "\\b(otp|kyc|blocked|suspended|deactivated|immediately|verify\\s+pan|urgent|customs\\s+fee|parcel\\s+hold)\\b",
         Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern REMOTE_ACCESS_PATTERN = Pattern.compile(
+        "\\b(anydesk|teamviewer|quicksupport|quick\\s*support|rustdesk|hoptodesk|awesun|ultraviewer|screen\\s*shar(?:e|ing)|9[-\\s]?digit\\s*(?:code|id))\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern FAKE_HELPLINE_PATTERN = Pattern.compile(
+        "\\b(?:digital\\s+arrest|trai|cbi|ncb|cyber\\s+crime)\\b.{0,80}\\b(?:disconnect|blocked|suspended|warrant|illegal|aadhaar|skype|video\\s+call)\\b"
+            + "|\\b(?:hdfc|sbi|icici|paytm|phonepe|amazon|flipkart|customer\\s*care|helpline)\\b.{0,45}(?:\\+?91[-\\s]?)?[6-9]\\d{9}\\b",
+        Pattern.CASE_INSENSITIVE | Pattern.DOTALL
+    );
 
     private NativeUrlFastGuard() {}
 
@@ -322,6 +331,14 @@ public final class NativeUrlFastGuard {
             if (v.shouldInterrupt) {
                 return v;
             }
+        }
+
+        if (REMOTE_ACCESS_PATTERN.matcher(combined).find()) {
+            return new Verdict(true, "Screen-sharing / AnyDesk / TeamViewer remote-access scam lure", combined);
+        }
+
+        if (FAKE_HELPLINE_PATTERN.matcher(combined).find()) {
+            return new Verdict(true, "Fake helpline / Digital Arrest / TRAI impersonation trigger", combined);
         }
 
         if (URGENCY_PATTERN.matcher(combined).find() && (lower.contains("http") || (lower.contains("otp") && lower.contains("share")))) {

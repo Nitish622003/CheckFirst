@@ -45,6 +45,18 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
+            <!-- Long-press App Shortcuts & Quick Tile Deep Links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="checkfirst" android:host="action" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+
         </activity>
 
         <!-- Headless Android Link Gatekeeper: Safe links forward in <50ms, risky links open MainActivity -->
@@ -83,6 +95,21 @@
             </intent-filter>
         </service>
 
+        <!-- Android Quick Settings Tile (API 24+) to toggle On-Device DNS Shield -->
+        <service
+            android:name=".CheckFirstDnsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_shield"
+            android:label="DNS Shield"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -94,7 +121,10 @@
         </provider>
     </application>
 
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="scan_qr"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_qr"
+        android:shortcutShortLabel="@string/shortcut_qr_short"
+        android:shortcutLongLabel="@string/shortcut_qr_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="checkfirst://action?tab=check&amp;tool=qr"
+            android:targetPackage="app.checkfirst.shield"
+            android:targetClass="app.checkfirst.shield.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="check_clipboard"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_paste"
+        android:shortcutShortLabel="@string/shortcut_paste_short"
+        android:shortcutLongLabel="@string/shortcut_paste_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="checkfirst://action?tab=check&amp;tool=paste"
+            android:targetPackage="app.checkfirst.shield"
+            android:targetClass="app.checkfirst.shield.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_radar"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_radar"
+        android:shortcutShortLabel="@string/shortcut_radar_short"
+        android:shortcutLongLabel="@string/shortcut_radar_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="checkfirst://action?tab=radar"
+            android:targetPackage="app.checkfirst.shield"
+            android:targetClass="app.checkfirst.shield.MainActivity" />
+    </shortcut>
+</shortcuts>

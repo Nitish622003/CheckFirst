@@ -47,6 +47,21 @@ const CREDENTIAL_BAIT_PATTERNS = [
   /\bpay\s+(?:a\s+)?(?:small|nominal|verification)\s+fee\b/i,
 ];
 
+const REMOTE_ACCESS_PATTERNS = [
+  /\b(?:anydesk|teamviewer|quicksupport|quick\s*support|rustdesk|hoptodesk|awesun|ultraviewer|alpemix|zoho\s*assist)\b/i,
+  /\b(?:install|download|open)\b.{0,40}\b(?:screen\s*shar(?:e|ing)|remote\s*(?:access|control|desktop)|support\s*app)\b/i,
+  /\b9[-\s]?digit\s*(?:code|id|number|address)\b/i,
+];
+
+const FAKE_HELPLINE_PATTERNS = [
+  /\b(?:digital\s+arrest|trai|telecom\s+department|department\s+of\s+telecommunications|cbi|ncb|enforcement\s+directorate|cyber\s+crime\s+cell)\b.{0,80}\b(?:disconnect|blocked|suspend(?:ed)?|warrant|illegal\s+parcel|drugs|money\s+laundering|aadhaar|police|video\s+call|skype)\b/i,
+  /\b(?:call|dial|contact|reach|whatsapp)\b.{0,35}\b(?:helpline|customer\s*(?:care|support)|support\s*desk|refund\s*desk)\b.{0,35}(?:\+?91[-\s]?[6-9]\d{9}|1800[-\s]?\d{3}[-\s]?\d{3,4}|wa\.me\/\d+)/i,
+  /\b(?:call|contact|dial)\s+(?:immediately|urgently|now)\s*(?:on|at|:)?\s*(?:\+?91[-\s]?)?[6-9]\d{9}\b/i,
+];
+
+const MOBILE_CALLBACK_PATTERN = /(?:\+?91[-\s]?)?[6-9]\d{9}(?!\d)|wa\.me\/\d+/i;
+const PROTECTED_BANK_OR_APP = /\b(?:hdfc|sbi|icici|axis|kotak|paytm|phonepe|gpay|google\s*pay|amazon|flipkart|uidai|incometax|epfo)\b/i;
+
 export function analyzeScamMessage(
   rawText: string,
   rulepackVersion = '2026.11.2',
@@ -214,6 +229,61 @@ export function analyzeScamMessage(
     }
   }
 
+  let hasRemoteOrHelplineTrap = false;
+
+  for (const pat of REMOTE_ACCESS_PATTERNS) {
+    const m = text.match(pat);
+    if (m) {
+      hasRemoteOrHelplineTrap = true;
+      findings.push({
+        tag: 'REMOTE ACCESS TRAP',
+        source: 'rule',
+        severity: 'high',
+        title: 'Screen-sharing / remote-control app lure detected',
+        detail:
+          'Never install AnyDesk, TeamViewer, QuickSupport, or RustDesk or read a 9-digit screen code to callers claiming to be bank, telecom, or customer support.',
+        excerpt: m[0],
+      });
+      ruleScore += 55;
+      break;
+    }
+  }
+
+  let matchedFakeHelpline = false;
+  for (const pat of FAKE_HELPLINE_PATTERNS) {
+    const m = text.match(pat);
+    if (m) {
+      matchedFakeHelpline = true;
+      hasRemoteOrHelplineTrap = true;
+      findings.push({
+        tag: 'FAKE HELPLINE / SCAM CALL',
+        source: 'rule',
+        severity: 'high',
+        title: 'Fake helpline / govt extortion / callback scam pattern',
+        detail:
+          'Real banks, TRAI, customs, and police never demand immediate personal mobile callbacks, Skype/video calls, or "digital arrest" compliance.',
+        excerpt: m[0],
+      });
+      ruleScore += 48;
+      break;
+    }
+  }
+
+  if (!matchedFakeHelpline && PROTECTED_BANK_OR_APP.test(text) && MOBILE_CALLBACK_PATTERN.test(text)) {
+    const mobileMatch = text.match(MOBILE_CALLBACK_PATTERN);
+    hasRemoteOrHelplineTrap = true;
+    findings.push({
+      tag: 'FAKE SUPPORT NUMBER',
+      source: 'rule',
+      severity: 'high',
+      title: 'Impersonates trusted bank/service with personal mobile or WhatsApp number',
+      detail:
+        'Official banks and platforms do not run official KYC/refund support over 10-digit personal mobile numbers or WhatsApp links.',
+      excerpt: mobileMatch?.[0],
+    });
+    ruleScore += 48;
+  }
+
   // Classical ML Layer
   const ml = classifyTextWithMl(text);
   const mlScore = ml.scamRiskScore;
@@ -292,7 +362,9 @@ export function analyzeScamMessage(
     urlXRay,
     suggestedReply:
       riskLevel === 'high'
-        ? 'Action: Do not click links or reply. Block sender and save screenshot proof if needed.'
+        ? hasRemoteOrHelplineTrap
+          ? 'Action: Do NOT install remote-access apps (AnyDesk/TeamViewer) or call numbers in this message. Dial only the helpline printed on your physical bank card or inside the official app.'
+          : 'Action: Do not click links or reply. Block sender and save screenshot proof if needed.'
         : undefined,
     deadlineHints: [],
     rulepackVersion,

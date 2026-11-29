@@ -6,7 +6,9 @@ import { analyzeScamMessage } from './scamEngine';
 
 export function detectCheckKind(text: string): CheckKind {
   const hasUrlOrScamSignal =
-    /https?:\/\/|www\.|\b(?:otp|kyc|cvv|suspended|blocked|claim\s+prize|customs\s+fee)\b/i.test(text);
+    /(?:https?|upi|intent):\/\/|www\.|\b(?:otp|kyc|cvv|suspended|blocked|claim\s+prize|customs\s+fee|anydesk|teamviewer|quicksupport|rustdesk|trai|digital\s+arrest|customer\s*care)\b/i.test(
+      text
+    );
   const priceLines = text
     .split(/\r?\n/)
     .filter((l) => /(-?\s*[₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)\s*$/.test(l.trim())).length;

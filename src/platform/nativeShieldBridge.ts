@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export interface PendingShieldPayload {
-  kind: 'url' | 'text' | 'apk' | 'file' | 'none';
+  kind: 'url' | 'text' | 'apk' | 'file' | 'shortcut' | 'none';
   url?: string;
   text?: string;
   fileName?: string;
@@ -10,6 +10,8 @@ export interface PendingShieldPayload {
   signerSha256?: string;
   hasEmbeddedApk?: boolean;
   zipBombFlag?: boolean;
+  shortcutTab?: 'check' | 'radar' | 'vault' | 'shield';
+  shortcutTool?: 'qr' | 'paste';
 }
 
 export interface AutoCapturedNativeItem {
@@ -55,9 +57,16 @@ interface CheckFirstShieldPlugin {
   authenticateDeviceLock(options?: { reason?: string }): Promise<{ authenticated: boolean; reason?: string }>;
   openLinkHandlerSettings(): Promise<void>;
   openNotificationListenerSettings(): Promise<void>;
+  setSystemBarTheme(options: { bgHex: string; isDark: boolean }): Promise<void>;
+  setCanGoBack(options: { canGoBack: boolean }): Promise<void>;
+  requestCameraPermission(): Promise<{ granted: boolean }>;
   addListener(
     eventName: 'shieldIntentReceived',
     listenerFunc: (payload: PendingShieldPayload) => void
+  ): Promise<{ remove: () => Promise<void> }>;
+  addListener(
+    eventName: 'androidBackPressed',
+    listenerFunc: () => void
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -185,6 +194,56 @@ export async function authenticateDeviceLock(
     return await NativeShield.authenticateDeviceLock({ reason });
   } catch {
     return { authenticated: false, reason: 'Device unlock unavailable or cancelled.' };
+  }
+}
+
+export async function syncNativeSystemBars(bgHex: string, isDark: boolean): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await NativeShield.setSystemBarTheme({ bgHex, isDark });
+  } catch {
+    // Ignore on non-Android web runtimes
+  }
+}
+
+export async function setNativeCanGoBack(canGoBack: boolean): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await NativeShield.setCanGoBack({ canGoBack });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function ensureNativeCameraPermission(): Promise<boolean> {
+  if (!isNativeAndroidApp()) return true;
+  try {
+    const res = await NativeShield.requestCameraPermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
+export async function addAndroidBackListener(cb: () => void): Promise<() => void> {
+  if (!isNativeAndroidApp()) return () => {};
+  try {
+    const handle = await NativeShield.addListener('androidBackPressed', cb);
+    return () => {
+      void handle.remove();
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export function triggerHaptic(durationMs = 8): void {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(durationMs);
+    } catch {
+      // Ignore blocked vibration contexts
+    }
   }
 }
 
