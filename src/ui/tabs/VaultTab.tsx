@@ -2,6 +2,8 @@ import { useState, type ChangeEvent } from 'react';
 import {
   Camera,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Download,
   FileUp,
@@ -13,6 +15,7 @@ import {
   ShieldAlert,
   Square,
   Trash2,
+  TrendingUp,
   Unlink,
   Zap,
 } from 'lucide-react';
@@ -22,9 +25,10 @@ import {
   downloadClaimPacketHtml,
   exportSelectedVaultBak,
 } from '../../core/engines/claimBundleEngine';
+import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
-import { isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
+import { exportOrShareTextFile, isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { NativeSwitch } from '../components/NativeSwitch';
 
 interface VaultTabProps {
@@ -87,7 +91,9 @@ export function VaultTab({
   const [showPassphraseBox, setShowPassphraseBox] = useState(false);
   const [bundlePassphrase, setBundlePassphrase] = useState('');
   const [bundleBusy, setBundleBusy] = useState(false);
+  const [pulseExpanded, setPulseExpanded] = useState(false);
 
+  const spendPulse = computeSpendPulse(documents, deadlines);
   const selectedDocs = documents.filter((d) => selectedIds.has(d.id));
   const selectedSummary = computeBundleSummary(selectedDocs);
   const bundleTotalLabel = Object.entries(selectedSummary.totalsByCurrency)
@@ -124,18 +130,19 @@ export function VaultTab({
     setBundleBusy(true);
     try {
       const { pkg, filename } = await exportSelectedVaultBak(selectedDocs, deadlines, bundlePassphrase);
-      const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const outcome = await exportOrShareTextFile({
+        filename,
+        content: JSON.stringify(pkg, null, 2),
+        mimeType: 'application/json',
+        shareTitle: 'Save or Share Encrypted Vault Bundle',
+      });
       setBundlePassphrase('');
       setShowPassphraseBox(false);
-      onToast(`Encrypted subset exported (${selectedDocs.length} docs)!`);
+      onToast(
+        outcome === 'shared'
+          ? `Ready to save/share encrypted bundle (${selectedDocs.length} docs)!`
+          : `Encrypted subset exported (${selectedDocs.length} docs)!`
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to export encrypted bundle.');
     } finally {
@@ -316,6 +323,104 @@ export function VaultTab({
               </div>
             </div>
           </div>
+
+          {(documents.length > 0 || deadlines.length > 0) && (
+            <div className="card-atelier p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  <TrendingUp className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                  <span>Everyday Money Leak &amp; Spend Pulse</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(5);
+                    setPulseExpanded((v) => !v);
+                  }}
+                  className="tactile surface-subtle px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1"
+                >
+                  {pulseExpanded ? 'Hide' : 'Breakdown'}
+                  {pulseExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="surface-subtle p-2.5 min-w-0">
+                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    30d Logged
+                  </div>
+                  <div className="mono-tabular text-sm font-bold truncate mt-0.5">
+                    {formatMinorCurrency(spendPulse.monthSpendMinor, spendPulse.primaryCurrency)}
+                  </div>
+                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    {spendPulse.monthDocCount} docs
+                  </div>
+                </div>
+
+                <div className="surface-subtle p-2.5 min-w-0">
+                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    Recurring / mo
+                  </div>
+                  <div className="mono-tabular text-sm font-bold truncate mt-0.5" style={{ color: 'var(--warn-fg)' }}>
+                    {formatMinorCurrency(spendPulse.monthlyRecurringMinor, spendPulse.primaryCurrency)}
+                  </div>
+                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    {formatMinorCurrency(spendPulse.annualizedRecurringMinor, spendPulse.primaryCurrency)}/yr
+                  </div>
+                </div>
+
+                <div className="surface-subtle p-2.5 min-w-0">
+                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    Top Merchant
+                  </div>
+                  <div className="text-xs font-bold truncate mt-1">
+                    {spendPulse.topMerchants[0]?.merchant ?? 'None yet'}
+                  </div>
+                  <div className="text-[10px] mono-tabular truncate" style={{ color: 'var(--accent)' }}>
+                    {spendPulse.topMerchants[0]
+                      ? formatMinorCurrency(spendPulse.topMerchants[0].totalMinor, spendPulse.primaryCurrency)
+                      : '—'}
+                  </div>
+                </div>
+              </div>
+
+              {pulseExpanded && (
+                <div className="pt-2 border-t space-y-2 text-xs" style={{ borderColor: 'var(--border-line)' }}>
+                  {spendPulse.leakWarnings.length > 0 ? (
+                    <div className="space-y-1">
+                      {spendPulse.leakWarnings.map((w, idx) => (
+                        <div key={idx} className="surface-subtle px-2.5 py-1.5 text-[11px]">
+                          {w}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      Save receipts or recurring plans to surface 30-day money leaks automatically.
+                    </div>
+                  )}
+
+                  {spendPulse.topMerchants.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {spendPulse.topMerchants.map((m) => (
+                        <div
+                          key={m.merchant}
+                          className="surface-subtle px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="truncate font-medium">
+                            {m.merchant} ({m.count})
+                          </span>
+                          <span className="mono-tabular font-semibold shrink-0">
+                            {formatMinorCurrency(m.totalMinor, m.currency)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             <div className="relative flex-1">

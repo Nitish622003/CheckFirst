@@ -28,6 +28,11 @@ const ACTION_CHECKLISTS: Record<DeadlineType, string[]> = {
     'Check if a cheaper annual/family plan or free alternative fits better',
     'Mark Done here once renewed or cancelled',
   ],
+  refill: [
+    'Check remaining tablets or supply 2-3 days before running out',
+    'Keep the scanned prescription ready inside CheckFirst Vault',
+    'Confirm whether the course continues or needs a doctor review',
+  ],
 };
 
 interface RadarTabProps {
@@ -300,6 +305,7 @@ export function RadarTab({ services, deadlines, onRefresh, onToast }: RadarTabPr
               <option value="return">Return Window</option>
               <option value="subscription">Subscription Renewal</option>
               <option value="warranty">Warranty Expiry</option>
+              <option value="refill">Medicine Refill / Follow-Up</option>
             </select>
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -463,7 +469,9 @@ export function RadarTab({ services, deadlines, onRefresh, onToast }: RadarTabPr
                         ? 'Return Request Draft'
                         : item.deadlineType === 'warranty'
                           ? 'Warranty Claim Draft'
-                          : '1-Tap Cancellation Draft';
+                          : item.deadlineType === 'refill'
+                            ? 'Refill / Follow-Up Draft'
+                            : '1-Tap Cancellation Draft';
                     return (
                       <div
                         className="p-2.5 control-atelier space-y-2 border"

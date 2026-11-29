@@ -23,13 +23,15 @@ import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../apkInspe
 import { buildAutoDeadlines, buildAutoVaultDocument, hasMatchingDocument, shouldAutoFileAnalysis } from '../autoFilingEngine';
 import { analyzeBillMath } from '../billMathEngine';
 import { buildBloomFilterBytes, checkDomainInBloom, isKnownThreatDomain, loadVerifiedBloomFeed } from '../bloomThreatEngine';
+import { analyzeCareDocument } from '../careEngine';
 import { buildPrintableClaimHtml, computeBundleSummary, exportSelectedVaultBak } from '../claimBundleEngine';
 import { analyzeFinePrint } from '../finePrintEngine';
 import { classifyTextWithMl } from '../mlClassifier';
 import { inspectDecodedQrPayload } from '../qrGuard';
 import { buildIcsContent, extractDeadlineHints } from '../radarEngine';
 import { analyzeScamMessage } from '../scamEngine';
-import { DeterministicAnalyzer } from '../unifiedAnalyzer';
+import { computeSpendPulse } from '../spendPulseEngine';
+import { DeterministicAnalyzer, detectCheckKind } from '../unifiedAnalyzer';
 import { inspectUrlsXRay } from '../urlForensics';
 import { cosineSimilarity, searchVaultDocuments } from '../vaultSearchEngine';
 
@@ -549,5 +551,96 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     const { pkg } = await exportSelectedVaultBak(bundleDocs, [], 'claim-secret-2026');
     const restored = await decryptBackupPackage('claim-secret-2026', pkg);
     expect(restored.documents).toHaveLength(2);
+  });
+
+  it('computes offline 30d Spend Pulse & Money Leak breakdown from Vault + Radar records', () => {
+    const now = Date.parse('2026-11-29T12:00:00.000Z');
+    const recentIso = new Date(now - 5 * 86_400_000).toISOString();
+    const docs: DocumentRecord[] = [
+      {
+        id: 'sp-1',
+        schemaVersion: 2,
+        docType: 'bill',
+        title: 'Spice Garden Bistro',
+        merchant: 'Spice Garden',
+        rawText: 'Spice Garden\nService Charge 10% 108\nGrand Total 1490',
+        amountMinor: 149_000,
+        currency: 'INR',
+        docDateUtc: recentIso,
+        createdAtUtc: recentIso,
+        updatedAtUtc: recentIso,
+      },
+      {
+        id: 'sp-2',
+        schemaVersion: 2,
+        docType: 'receipt',
+        title: 'Metro Rail Topup',
+        merchant: 'Metro Rail',
+        rawText: 'Metro Rail Rs 500',
+        amountMinor: 50_000,
+        currency: 'INR',
+        docDateUtc: recentIso,
+        createdAtUtc: recentIso,
+        updatedAtUtc: recentIso,
+      },
+    ];
+    const dls: DeadlineRecord[] = [
+      {
+        id: 'dl-sub-1',
+        schemaVersion: 2,
+        deadlineType: 'subscription',
+        title: 'Spotify Family',
+        merchant: 'Spotify',
+        amountMinor: 17_900,
+        currency: 'INR',
+        billingCycle: 'monthly',
+        dueAtUtc: '2026-12-05T00:00:00.000Z',
+        remindOffsetsSec: [-86400],
+        status: 'active',
+        createdAtUtc: recentIso,
+        updatedAtUtc: recentIso,
+      },
+    ];
+
+    const pulse = computeSpendPulse(docs, dls, now);
+    expect(pulse.monthSpendMinor).toBe(199_000);
+    expect(pulse.monthlyRecurringMinor).toBe(17_900);
+    expect(pulse.annualizedRecurringMinor).toBe(214_800);
+    expect(pulse.topMerchants[0].merchant).toBe('Spice Garden');
+    expect(pulse.leakWarnings.some((w) => w.includes('service/convenience fees'))).toBe(true);
+  });
+
+  it('decodes prescriptions & lab reports offline with refill deadline hints and refill action drafts', () => {
+    const rxText = [
+      'Rx — Dr. Mehta Clinic',
+      'Tab Metformin 500mg BD PC',
+      'Tab Rosuvastatin 10mg HS',
+      'Lab note: HbA1c 6.8%, Creatinine 0.9 mg/dL',
+      'Refill course for 30 days',
+    ].join('\n');
+
+    expect(detectCheckKind(rxText)).toBe('care');
+    const report = analyzeCareDocument(rxText);
+    expect(report.kind).toBe('care');
+    expect(report.careSummary?.decodedInstructions.some((d) => d.code.includes('BD'))).toBe(true);
+    expect(report.careSummary?.decodedInstructions.some((d) => d.code === 'HS')).toBe(true);
+    expect(report.careSummary?.labHighlights.some((l) => l.marker.includes('HbA1c'))).toBe(true);
+    expect(report.deadlineHints[0]?.deadlineType).toBe('refill');
+
+    const draft = buildDeadlineActionDraft({
+      id: 'dl-refill',
+      schemaVersion: 2,
+      deadlineType: 'refill',
+      title: report.deadlineHints[0].title,
+      merchant: 'Clinic Pharmacy',
+      currency: 'INR',
+      billingCycle: 'once',
+      dueAtUtc: report.deadlineHints[0].dueAtUtc,
+      remindOffsetsSec: [-86400],
+      status: 'active',
+      createdAtUtc: '2026-11-29T00:00:00.000Z',
+      updatedAtUtc: '2026-11-29T00:00:00.000Z',
+    });
+    expect(draft).toContain('Medicine Refill');
   });
 });

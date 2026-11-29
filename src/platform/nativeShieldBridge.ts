@@ -34,6 +34,7 @@ export interface ShieldStatusNative {
   mediaPermissionGranted: boolean;
   feedSyncEnabled: boolean;
   flagSecureEnabled: boolean;
+  feedUrl?: string;
 }
 
 export interface NativeAutomationConfig {
@@ -60,6 +61,12 @@ interface CheckFirstShieldPlugin {
   setSystemBarTheme(options: { bgHex: string; isDark: boolean }): Promise<void>;
   setCanGoBack(options: { canGoBack: boolean }): Promise<void>;
   requestCameraPermission(): Promise<{ granted: boolean }>;
+  exportAndShareFile(options: {
+    filename: string;
+    content: string;
+    mimeType: string;
+    shareTitle?: string;
+  }): Promise<{ shared: boolean; filename?: string }>;
   addListener(
     eventName: 'shieldIntentReceived',
     listenerFunc: (payload: PendingShieldPayload) => void
@@ -223,6 +230,36 @@ export async function ensureNativeCameraPermission(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Exports or shares generated text documents (.html Claim Bundles, .vaultbak backups, .ics alerts).
+ * Uses Android FileProvider + Share Sheet inside Capacitor APK so WebView never drops blob downloads.
+ */
+export async function exportOrShareTextFile(options: {
+  filename: string;
+  content: string;
+  mimeType: string;
+  shareTitle?: string;
+}): Promise<'shared' | 'downloaded'> {
+  if (isNativeAndroidApp()) {
+    try {
+      const res = await NativeShield.exportAndShareFile(options);
+      if (res?.shared) return 'shared';
+    } catch {
+      // Fallback to browser anchor download below
+    }
+  }
+  const blob = new Blob([options.content], { type: `${options.mimeType};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = options.filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return 'downloaded';
 }
 
 export async function addAndroidBackListener(cb: () => void): Promise<() => void> {

@@ -130,6 +130,17 @@ export function buildDeadlineActionDraft(deadline: DeadlineRecord): string {
         'Please schedule pickup and share the return authorization & refund timeline.',
       ].join('\n');
 
+    case 'refill':
+      return [
+        `Subject: Medicine Refill / Follow-Up Request — ${deadline.title}`,
+        '',
+        `Hello ${vendor},`,
+        '',
+        `Please prepare a prescription refill / schedule a follow-up visit for "${deadline.title}" before ${dueDate}. Original prescription copy is archived in CheckFirst Vault.`,
+        '',
+        'Thank you.',
+      ].join('\n');
+
     case 'warranty':
     default:
       return [

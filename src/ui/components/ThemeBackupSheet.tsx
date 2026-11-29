@@ -3,6 +3,7 @@ import { Check, Cloud, Download, Lock, ShieldCheck, Unlink, Upload, X } from 'lu
 import type { ThemeId, VaultBackupPackage } from '../../core/domain/types';
 import type { IRestrictedCloudBackup, IVaultStore } from '../../core/ports/interfaces';
 import { createEncryptedBackup, decryptBackupPackage } from '../../core/utils/vaultBackupCrypto';
+import { exportOrShareTextFile } from '../../platform/nativeShieldBridge';
 import { THEME_CATALOG } from '../../themes/themes';
 
 interface ThemeBackupSheetProps {
@@ -47,16 +48,13 @@ export function ThemeBackupSheet({
     try {
       const snapshot = await vault.exportRawSnapshot();
       const pkg = await createEncryptedBackup(passphrase, snapshot);
-      const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `checkfirst-${new Date().toISOString().slice(0, 10)}.vaultbak`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      onToast('Encrypted .vaultbak exported!');
+      const outcome = await exportOrShareTextFile({
+        filename: `checkfirst-${new Date().toISOString().slice(0, 10)}.vaultbak`,
+        content: JSON.stringify(pkg, null, 2),
+        mimeType: 'application/json',
+        shareTitle: 'Save or Share CheckFirst .vaultbak',
+      });
+      onToast(outcome === 'shared' ? 'Share sheet opened for .vaultbak!' : 'Encrypted .vaultbak exported!');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Export failed.');
     } finally {

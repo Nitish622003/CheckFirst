@@ -5,6 +5,8 @@ import {
 } from '../../core/engines/bloomThreatEngine';
 
 const EDGE_API_URL = import.meta.env.VITE_EDGE_API_URL as string | undefined;
+const ENV_THREAT_FEED_URL = import.meta.env.VITE_THREAT_FEED_URL as string | undefined;
+const STORAGE_FEED_URL_KEY = 'checkfirst_threat_feed_url';
 
 export interface EdgeUnshortenResult {
   ok: boolean;
@@ -14,12 +16,43 @@ export interface EdgeUnshortenResult {
   blockedReason?: string;
 }
 
+export function getConfiguredThreatFeedUrl(): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = window.localStorage.getItem(STORAGE_FEED_URL_KEY)?.trim();
+      if (saved && /^https:\/\//i.test(saved)) return saved;
+    }
+  } catch {
+    // Ignore restricted storage contexts
+  }
+  if (ENV_THREAT_FEED_URL && /^https:\/\//i.test(ENV_THREAT_FEED_URL.trim())) {
+    return ENV_THREAT_FEED_URL.trim();
+  }
+  if (EDGE_API_URL && /^https:\/\//i.test(EDGE_API_URL.trim())) {
+    return `${EDGE_API_URL.trim().replace(/\/$/, '')}/threat-feed.json`;
+  }
+  return null;
+}
+
+export function setCustomThreatFeedUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (trimmed && !/^https:\/\//i.test(trimmed)) {
+    throw new Error('Threat feed URL must start with https://');
+  }
+  if (typeof window !== 'undefined' && window.localStorage) {
+    if (trimmed) window.localStorage.setItem(STORAGE_FEED_URL_KEY, trimmed);
+    else window.localStorage.removeItem(STORAGE_FEED_URL_KEY);
+  }
+  return trimmed;
+}
+
 export async function syncLocalThreatFeed(publicKeyB64: string): Promise<{ loaded: boolean; domains: number; verified: boolean }> {
   if (!publicKeyB64 || !publicKeyB64.trim()) {
     return { loaded: false, domains: 0, verified: false };
   }
   try {
-    const endpoint = EDGE_API_URL ? `${EDGE_API_URL.replace(/\/$/, '')}/threat-feed.json` : '/threat-feed.json';
+    const configured = getConfiguredThreatFeedUrl();
+    const endpoint = configured ?? (EDGE_API_URL ? `${EDGE_API_URL.replace(/\/$/, '')}/threat-feed.json` : '/threat-feed.json');
     const res = await fetch(endpoint, { cache: 'no-cache' });
     if (!res.ok) return { loaded: false, domains: 0, verified: false };
     const feed = (await res.json()) as SignedThreatFeed;

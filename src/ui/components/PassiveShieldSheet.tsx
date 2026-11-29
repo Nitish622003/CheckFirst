@@ -14,7 +14,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { isEdgeUnshortenerConfigured } from '../../adapters/cloud/edgeThreatClient';
+import {
+  getConfiguredThreatFeedUrl,
+  isEdgeUnshortenerConfigured,
+  setCustomThreatFeedUrl,
+} from '../../adapters/cloud/edgeThreatClient';
 import { SEED_THREAT_DOMAINS_LIST } from '../../core/engines/threatSeedList';
 import {
   configureNativeAutomation,
@@ -61,13 +65,37 @@ export function PassiveShieldSheet({
     mediaPermissionGranted: false,
     feedSyncEnabled: true,
     flagSecureEnabled: true,
+    feedUrl: '',
   });
+  const [feedUrlInput, setFeedUrlInput] = useState(() => getConfiguredThreatFeedUrl() ?? '');
 
   useEffect(() => {
     if (open) {
-      void fetchNativeShieldStatus().then(setNativeStatus);
+      void fetchNativeShieldStatus().then((status) => {
+        setNativeStatus(status);
+        setFeedUrlInput(status.feedUrl || getConfiguredThreatFeedUrl() || '');
+      });
     }
   }, [open]);
+
+  async function handleSaveFeedUrl() {
+    try {
+      const cleaned = setCustomThreatFeedUrl(feedUrlInput);
+      const updated = await configureNativeAutomation({
+        feedUrl: cleaned,
+        blockedDomains: SEED_THREAT_DOMAINS_LIST,
+      });
+      setNativeStatus(updated);
+      await onRefreshThreatFeed();
+      onToast(
+        cleaned
+          ? 'Saved signed HTTPS threat feed URL for background Android sync.'
+          : 'Cleared custom feed URL (using bundled local seed + /threat-feed.json).'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Invalid HTTPS feed URL.');
+    }
+  }
 
   if (!open) return null;
 
@@ -162,6 +190,24 @@ export function PassiveShieldSheet({
           </div>
           <div className="text-[10px] mono-tabular" style={{ color: 'var(--text-muted)' }}>
             Edge Unshortener: {isEdgeUnshortenerConfigured() ? 'Cloudflare Worker Active' : 'Local Only Mode'}
+          </div>
+          <div className="flex items-center gap-1.5 pt-1">
+            <input
+              type="url"
+              value={feedUrlInput}
+              onChange={(e) => setFeedUrlInput(e.target.value)}
+              placeholder="Optional HTTPS signed feed (e.g. https://.../threat-feed.json)"
+              className="flex-1 min-w-0 px-2.5 py-1.5 control-atelier text-[11px] mono-tabular outline-none"
+              style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
+            />
+            <button
+              type="button"
+              onClick={() => void handleSaveFeedUrl()}
+              className="tactile control-atelier px-2.5 py-1.5 text-[11px] font-semibold shrink-0"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              Save
+            </button>
           </div>
         </div>
 

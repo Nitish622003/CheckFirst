@@ -23,9 +23,9 @@ export interface ThemeMeta {
 }
 
 export type DocType = 'receipt' | 'bill' | 'contract' | 'message' | 'ticket' | 'other';
-export type CheckKind = 'scam' | 'bill_math' | 'fine_print';
+export type CheckKind = 'scam' | 'bill_math' | 'fine_print' | 'care';
 export type RiskLevel = 'low' | 'warn' | 'high';
-export type DeadlineType = 'return' | 'trial' | 'warranty' | 'subscription';
+export type DeadlineType = 'return' | 'trial' | 'warranty' | 'subscription' | 'refill';
 export type BillingCycle = 'once' | 'monthly' | 'yearly';
 export type DeadlineStatus = 'active' | 'done' | 'cancelled' | 'expired';
 
@@ -167,6 +167,20 @@ export interface ExtractedDeadlineHint {
   confidence: 'high' | 'medium';
 }
 
+export interface CareDecodedItem {
+  code: string;
+  meaning: string;
+  context?: string;
+}
+
+export interface CareSummary {
+  documentRole: 'prescription' | 'lab_report' | 'care_note';
+  decodedInstructions: CareDecodedItem[];
+  labHighlights: Array<{ marker: string; summary: string }>;
+  doctorQuestions: string[];
+  disclaimer: string;
+}
+
 export interface AnalysisReport {
   id: string;
   kind: CheckKind;
@@ -178,6 +192,7 @@ export interface AnalysisReport {
   ensemble: EnsembleBreakdown;
   urlXRay: UrlXRayReport[];
   mathSummary?: BillMathSummary;
+  careSummary?: CareSummary;
   suggestedReply?: string;
   deadlineHints: ExtractedDeadlineHint[];
   rulepackVersion: string;

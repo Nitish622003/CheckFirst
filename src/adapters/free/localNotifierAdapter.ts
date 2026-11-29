@@ -3,21 +3,20 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import type { DeadlineRecord } from '../../core/domain/types';
 import { buildIcsContent } from '../../core/engines/radarEngine';
 import type { INotifier } from '../../core/ports/interfaces';
+import { exportOrShareTextFile } from '../../platform/nativeShieldBridge';
 
 export class LocalNotifierAdapter implements INotifier {
   readonly channel = 'capacitor-and-ics-notifications';
 
   downloadIcs(deadline: DeadlineRecord): void {
     const ics = buildIcsContent(deadline);
-    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `checkfirst-${deadline.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 36)}.ics`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const filename = `checkfirst-${deadline.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 36)}.ics`;
+    void exportOrShareTextFile({
+      filename,
+      content: ics,
+      mimeType: 'text/calendar',
+      shareTitle: 'Add CheckFirst Reminder to Calendar',
+    });
   }
 
   async requestLocalNotificationPermission(): Promise<boolean> {

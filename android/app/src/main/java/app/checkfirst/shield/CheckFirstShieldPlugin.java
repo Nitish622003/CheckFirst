@@ -17,6 +17,7 @@ import android.os.Build;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import androidx.activity.result.ActivityResult;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -31,6 +32,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.lang.ref.WeakReference;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -331,6 +333,7 @@ public class CheckFirstShieldPlugin extends Plugin {
         out.put("mediaPermissionGranted", ScreenshotWatcherWorker.hasMediaPermission(ctx));
         out.put("feedSyncEnabled", p.getBoolean(NativeUrlFastGuard.KEY_FEED_SYNC, true));
         out.put("flagSecureEnabled", p.getBoolean(NativeUrlFastGuard.KEY_FLAG_SECURE, true));
+        out.put("feedUrl", p.getString(NativeUrlFastGuard.KEY_FEED_URL, ""));
         call.resolve(out);
     }
 
@@ -360,7 +363,12 @@ public class CheckFirstShieldPlugin extends Plugin {
         }
         if (call.hasOption("feedUrl")) {
             String url = call.getString("feedUrl", "");
-            if (url != null) ed.putString(NativeUrlFastGuard.KEY_FEED_URL, url);
+            if (url != null) {
+                String trimmedUrl = url.trim();
+                if (trimmedUrl.isEmpty() || trimmedUrl.startsWith("https://")) {
+                    ed.putString(NativeUrlFastGuard.KEY_FEED_URL, trimmedUrl);
+                }
+            }
         }
         ed.apply();
 
@@ -496,6 +504,57 @@ public class CheckFirstShieldPlugin extends Plugin {
         JSObject out = new JSObject();
         out.put("granted", granted);
         call.resolve(out);
+    }
+
+    @PluginMethod
+    public void exportAndShareFile(PluginCall call) {
+        String rawName = call.getString("filename", "checkfirst-export.txt");
+        String content = call.getString("content", "");
+        String mimeType = call.getString("mimeType", "text/plain");
+        String shareTitle = call.getString("shareTitle", "Export CheckFirst File");
+
+        if (content == null || content.length() > 12_000_000) {
+            call.reject("Invalid or oversized export content.");
+            return;
+        }
+        String safeName = (rawName != null ? rawName : "checkfirst-export.txt")
+            .replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (safeName.isEmpty() || safeName.startsWith(".")) {
+            safeName = "checkfirst_" + safeName;
+        }
+
+        try {
+            File exportDir = new File(getContext().getCacheDir(), "exports");
+            if (!exportDir.exists() && !exportDir.mkdirs()) {
+                call.reject("Could not create export directory.");
+                return;
+            }
+            File outFile = new File(exportDir, safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            Uri contentUri = FileProvider.getUriForFile(
+                getContext(),
+                getContext().getPackageName() + ".fileprovider",
+                outFile
+            );
+            Intent shareIntent = new Intent(Intent.ACTION_SEND);
+            shareIntent.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "text/plain");
+            shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+            shareIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
+            shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            Intent chooser = Intent.createChooser(shareIntent, shareTitle);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContext().startActivity(chooser);
+
+            JSObject out = new JSObject();
+            out.put("shared", true);
+            out.put("filename", safeName);
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Failed to share file: " + e.getMessage());
+        }
     }
 
     @PluginMethod

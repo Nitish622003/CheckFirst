@@ -1,21 +1,34 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# CheckFirst R8 / ProGuard Keep Rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Preserve CheckFirst native bridge plugins, services, workers & annotations
+-keep class app.checkfirst.shield.** { *; }
+-keepclassmembers class app.checkfirst.shield.** {
+    @com.getcapacitor.PluginMethod public *;
+    @com.getcapacitor.annotation.PermissionCallback *;
+    @com.getcapacitor.annotation.ActivityCallback *;
+    public *;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Preserve Capacitor runtime reflection & JavascriptInterface bridge
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+    @com.getcapacitor.PluginMethod <methods>;
+}
+-keep class com.getcapacitor.** { *; }
+-dontwarn com.getcapacitor.**
+
+# Preserve AndroidX WorkManager workers & foreground/VPN/Tile components
+-keep public class * extends androidx.work.Worker
+-keep public class * extends androidx.work.ListenableWorker
+-keep public class * extends android.net.VpnService
+-keep public class * extends android.service.quicksettings.TileService
+-keep public class * extends android.service.notification.NotificationListenerService
+
+# ML Kit optional reflection guards
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+-dontwarn org.bouncycastle.**

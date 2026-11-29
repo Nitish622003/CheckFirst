@@ -23,6 +23,9 @@ export function inferDocTypeFromText(text: string, kind: AnalysisReport['kind'])
   if (kind === 'fine_print' || /\b(lease|agreement|terms|membership|cancellation|warranty|subscription|trial)\b/i.test(text)) {
     return 'contract';
   }
+  if (kind === 'care') {
+    return 'other';
+  }
   if (/\b(order\s*#|invoice|receipt|paid|warranty|delivered)\b/i.test(text)) {
     return 'receipt';
   }
@@ -49,6 +52,7 @@ export function shouldAutoFileAnalysis(text: string, report: AnalysisReport): Au
     !isScamLure &&
     (report.kind === 'bill_math' ||
       report.kind === 'fine_print' ||
+      report.kind === 'care' ||
       looksTransactional ||
       docType === 'ticket' ||
       docType === 'receipt' ||

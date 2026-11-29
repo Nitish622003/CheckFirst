@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { Clock, Cloud, Cpu, Palette, Search, Shield, ShieldCheck, UserCircle2 } from 'lucide-react';
-import { syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
+import { getConfiguredThreatFeedUrl, syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
 import { createAppServices } from './adapters/registry';
 import {
   clearCloudSyncPassphrase,
@@ -290,7 +290,8 @@ export function App() {
   const refreshThreatFeed = useCallback(async () => {
     const res = await syncLocalThreatFeed(THREAT_FEED_PUBLIC_KEY_B64);
     setThreatFeedInfo(res);
-    void configureNativeAutomation({ blockedDomains: SEED_THREAT_DOMAINS_LIST });
+    const feedUrl = getConfiguredThreatFeedUrl() ?? undefined;
+    void configureNativeAutomation({ blockedDomains: SEED_THREAT_DOMAINS_LIST, ...(feedUrl ? { feedUrl } : {}) });
     if (res.loaded) {
       showToast(`Signed threat feed active (${res.domains} domains verified)`);
     }
@@ -372,7 +373,8 @@ export function App() {
 
       setUser(session);
       setThreatFeedInfo(feedRes);
-      void configureNativeAutomation({ blockedDomains: SEED_THREAT_DOMAINS_LIST });
+      const feedUrl = getConfiguredThreatFeedUrl() ?? undefined;
+      void configureNativeAutomation({ blockedDomains: SEED_THREAT_DOMAINS_LIST, ...(feedUrl ? { feedUrl } : {}) });
 
       removeIntentListener = await addShieldIntentListener((payload) => {
         void applyPendingIntent(payload);

@@ -2,6 +2,7 @@ import type { DeadlineRecord, DocumentRecord, VaultBackupPackage } from '../doma
 import type { VaultSnapshot } from '../ports/interfaces';
 import { formatMinorCurrency, nowUtc } from '../utils/ids';
 import { createEncryptedBackup } from '../utils/vaultBackupCrypto';
+import { exportOrShareTextFile } from '../../platform/nativeShieldBridge';
 
 export interface BundleSummary {
   docCount: number;
@@ -163,19 +164,16 @@ export function buildPrintableClaimHtml(docs: DocumentRecord[], bundleTitle = 'C
 </html>`;
 }
 
-/** Download printable HTML packet usable directly in browser or Android PDF printer. */
+/** Download or share printable HTML packet usable directly in browser or Android PDF printer. */
 export function downloadClaimPacketHtml(docs: DocumentRecord[], bundleTitle?: string): string {
   const html = buildPrintableClaimHtml(docs, bundleTitle);
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
   const filename = `checkfirst-claim-bundle-${new Date().toISOString().slice(0, 10)}.html`;
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  void exportOrShareTextFile({
+    filename,
+    content: html,
+    mimeType: 'text/html',
+    shareTitle: 'Save or Print Claim / Tax Bundle',
+  });
   return filename;
 }
 

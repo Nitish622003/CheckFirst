@@ -12,6 +12,7 @@ import {
   FileUp,
   FileWarning,
   FolderPlus,
+  HeartPulse,
   History,
   Link2,
   QrCode,
@@ -386,7 +387,13 @@ export function CheckTab({
   async function handleSaveToVault() {
     if (!inputText.trim()) return;
     const docType: DocumentRecord['docType'] =
-      report?.kind === 'bill_math' ? 'bill' : report?.kind === 'fine_print' ? 'contract' : 'message';
+      report?.kind === 'bill_math'
+        ? 'bill'
+        : report?.kind === 'fine_print'
+          ? 'contract'
+          : report?.kind === 'care'
+            ? 'other'
+            : 'message';
     const firstLine =
       inputText
         .split(/\r?\n/)
@@ -408,7 +415,15 @@ export function CheckTab({
       rawText: inputText.trim(),
       imagePreviewDataUrl: previewOrig ?? undefined,
       embedding,
-      tags: [report?.kind === 'bill_math' ? 'bill' : report?.kind === 'fine_print' ? 'contract' : 'check'],
+      tags: [
+        report?.kind === 'bill_math'
+          ? 'bill'
+          : report?.kind === 'fine_print'
+            ? 'contract'
+            : report?.kind === 'care'
+              ? 'care'
+              : 'check',
+      ],
       amountMinor: report?.mathSummary?.printedTotalMinor ?? report?.mathSummary?.expectedTotalMinor ?? undefined,
       currency: report?.mathSummary?.currency ?? detectCurrencySymbol(inputText),
       docDateUtc: nowUtc(),
@@ -739,13 +754,14 @@ export function CheckTab({
             </div>
 
             <div className="space-y-2.5">
-              <div className="grid grid-cols-4 gap-1 p-1 surface-subtle">
+              <div className="grid grid-cols-5 gap-1 p-1 surface-subtle">
                 {(
                   [
                     { id: 'auto', label: 'Auto' },
                     { id: 'scam', label: 'Scam' },
                     { id: 'bill_math', label: 'Bill' },
                     { id: 'fine_print', label: 'Terms' },
+                    { id: 'care', label: 'Care' },
                   ] as const
                 ).map((m) => (
                   <button
@@ -755,7 +771,7 @@ export function CheckTab({
                       setPreferredMode(m.id);
                       void executeAnalysis(inputText, m.id, false);
                     }}
-                    className="tactile control-atelier py-1.5 text-[11px] font-semibold text-center"
+                    className="tactile control-atelier py-1.5 text-[10.5px] sm:text-[11px] font-semibold text-center"
                     style={{
                       backgroundColor: preferredMode === m.id ? 'var(--bg-card)' : 'transparent',
                       color: preferredMode === m.id ? 'var(--text-main)' : 'var(--text-muted)',
@@ -1147,6 +1163,49 @@ export function CheckTab({
                       <Copy className="w-3.5 h-3.5" />
                       Dispute Overcharge Draft
                     </button>
+                  </div>
+                </div>
+              )}
+
+              {report.careSummary && (
+                <div className="surface-subtle p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mono-tabular text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+                      <HeartPulse className="w-3.5 h-3.5" />
+                      {report.careSummary.documentRole === 'lab_report' ? 'Plain-English Lab Guide' : 'Prescription & Dose Guide'}
+                    </span>
+                  </div>
+
+                  {report.careSummary.decodedInstructions.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {report.careSummary.decodedInstructions.map((d, idx) => (
+                        <div key={idx} className="p-2 control-atelier text-xs" style={{ backgroundColor: 'var(--bg-card)' }}>
+                          <div className="font-semibold">
+                            <span className="mono-tabular" style={{ color: 'var(--accent)' }}>{d.code}</span> — {d.meaning}
+                          </div>
+                          {d.context && (
+                            <div className="text-[10px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                              {d.context}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {report.careSummary.labHighlights.length > 0 && (
+                    <div className="space-y-1.5">
+                      {report.careSummary.labHighlights.map((lab, idx) => (
+                        <div key={idx} className="p-2 control-atelier text-xs" style={{ backgroundColor: 'var(--bg-card)' }}>
+                          <div className="font-semibold">{lab.marker}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{lab.summary}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="text-[10px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                    {report.careSummary.disclaimer}
                   </div>
                 </div>
               )}
