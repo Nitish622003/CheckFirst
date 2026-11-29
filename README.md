@@ -2,7 +2,7 @@
 
 **Offline-first personal financial guard, scam link X-ray, bill auditor, deadline tracker, and encrypted document vault — built with zero paid LLM API calls.**
 
-CheckFirst (`v0.3.0`) protects everyday consumers (**ages 20 to 70+**) before they pay, click, sign, or install. It combines deterministic rule and integer-math engines, classical machine learning, optional in-browser ONNX neural inference, on-device OCR, a cryptographic threat-feed shield, and end-to-end encrypted local storage across a **React + Vite Web/PWA app**, an **Android APK** (`app.checkfirst.shield` via Capacitor + native Android security services), a **Chrome/Edge Manifest V3 extension**, and a thin **Cloudflare Worker**.
+CheckFirst (`v0.3.0`) protects everyday consumers before they pay, click, sign, or install. It combines deterministic rule and integer-math engines, classical machine learning, optional in-browser ONNX neural inference, on-device OCR, a cryptographic threat-feed shield, and end-to-end encrypted local storage across a **React + Vite Web/PWA app**, an **Android APK** (`app.checkfirst.shield` via Capacitor + native Android security services), a **Chrome/Edge Manifest V3 extension**, and a thin **Cloudflare Worker**.
 
 ---
 
