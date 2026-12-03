@@ -5,6 +5,7 @@ import type { IRestrictedCloudBackup, IVaultStore } from '../../core/ports/inter
 import { createEncryptedBackup, decryptBackupPackage } from '../../core/utils/vaultBackupCrypto';
 import { exportOrShareTextFile } from '../../platform/nativeShieldBridge';
 import { THEME_CATALOG } from '../../themes/themes';
+import { Portal } from './Portal';
 
 interface ThemeBackupSheetProps {
   open: boolean;
@@ -121,15 +122,16 @@ export function ThemeBackupSheet({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      style={{ background: 'rgba(0, 0, 0, 0.62)', backdropFilter: 'blur(6px)' }}
-    >
-      <div className="absolute inset-0" onClick={onClose} />
+    <Portal onClose={onClose}>
       <div
-        className="relative z-10 w-full sm:max-w-2xl max-h-[88vh] overflow-y-auto card-atelier sheet-atelier p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-5"
-        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+        className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        style={{ backgroundColor: 'rgba(0, 0, 0, 0.62)' }}
       >
+        <div className="absolute inset-0" onClick={onClose} />
+        <div
+          className="relative z-10 w-full sm:max-w-2xl max-h-[86dvh] overflow-y-auto overscroll-contain card-atelier sheet-atelier p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-5"
+          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+        >
         <div className="sm:hidden flex justify-center -mt-1 pb-1">
           <span className="w-10 h-1 rounded-full opacity-40" style={{ backgroundColor: 'var(--text-muted)' }} />
         </div>
@@ -302,6 +304,7 @@ export function ThemeBackupSheet({
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   );
 }

@@ -17,6 +17,7 @@ import {
   type QrInspectionResult,
 } from '../../core/engines/qrGuard';
 import { ensureNativeCameraPermission } from '../../platform/nativeShieldBridge';
+import { Portal } from './Portal';
 
 interface QrScannerModalProps {
   open: boolean;
@@ -158,11 +159,20 @@ export function QrScannerModal({ open, onClose, onInspectInCheck, onToast }: QrS
         : { bg: 'var(--safe-bg)', fg: 'var(--safe-fg)', border: 'var(--safe-border)' };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+    <Portal
+      onClose={() => {
+        stopCamera();
+        onClose();
+      }}
+    >
       <div
-        className="w-full max-w-lg surface-atelier max-h-[88vh] flex flex-col overflow-hidden"
-        style={{ backgroundColor: 'var(--bg-card)' }}
+        className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+        style={{ backgroundColor: 'rgba(0, 0, 0, 0.6)' }}
       >
+        <div
+          className="w-full max-w-lg surface-atelier max-h-[85dvh] flex flex-col overflow-hidden"
+          style={{ backgroundColor: 'var(--bg-card)' }}
+        >
         <div
           className="px-4 py-3 border-b flex items-center justify-between gap-2"
           style={{ borderColor: 'var(--border-line)' }}
@@ -397,6 +407,7 @@ export function QrScannerModal({ open, onClose, onInspectInCheck, onToast }: QrS
           )}
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   );
 }

@@ -48,13 +48,32 @@ import {
 import { applyTheme, THEME_CATALOG } from './themes/themes';
 import { AuthModal } from './ui/components/AuthModal';
 import { PassiveShieldSheet } from './ui/components/PassiveShieldSheet';
+import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
 import { ThemeBackupSheet } from './ui/components/ThemeBackupSheet';
 import { CheckTab } from './ui/tabs/CheckTab';
 import { RadarTab } from './ui/tabs/RadarTab';
 import { VaultTab } from './ui/tabs/VaultTab';
+import { MobileCheckScreen } from './ui/mobile/MobileCheckScreen';
+import { MobileRadarScreen } from './ui/mobile/MobileRadarScreen';
+import { MobileVaultScreen } from './ui/mobile/MobileVaultScreen';
 
 type ActiveTab = 'check' | 'radar' | 'vault';
+
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 1023px)').matches : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const onChange = () => setIsMobile(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return isMobile;
+}
 
 const QUICK_THEME_IDS: ThemeId[] = [
   'liquid-glass',
@@ -68,6 +87,7 @@ const QUICK_THEME_IDS: ThemeId[] = [
 
 export function App() {
   const services = useMemo(() => createAppServices(), []);
+  const isMobile = useIsMobileViewport();
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<ActiveTab>('check');
   const [mobileCheckPane, setMobileCheckPane] = useState<'input' | 'report'>('input');
@@ -409,13 +429,20 @@ export function App() {
 
   const backStateRef = useRef({ shieldOpen: false, sheetOpen: false, authOpen: false, tab: 'check' as ActiveTab, mobileCheckPane: 'input' as 'input' | 'report' });
   useEffect(() => {
+    const syncCanGoBack = () => {
+      void setNativeCanGoBack(
+        Boolean(shieldOpen || sheetOpen || authOpen || hasOpenPortal() || tab !== 'check' || mobileCheckPane === 'report')
+      );
+    };
     backStateRef.current = { shieldOpen, sheetOpen, authOpen, tab, mobileCheckPane };
-    void setNativeCanGoBack(Boolean(shieldOpen || sheetOpen || authOpen || tab !== 'check' || mobileCheckPane === 'report'));
+    syncCanGoBack();
+    return subscribePortalCount(syncCanGoBack);
   }, [shieldOpen, sheetOpen, authOpen, tab, mobileCheckPane]);
 
   useEffect(() => {
     let removeBackListener: () => void = () => {};
     void addAndroidBackListener(() => {
+      if (tryCloseTopPortal()) return;
       const s = backStateRef.current;
       if (s.shieldOpen) {
         setShieldOpen(false);
@@ -439,7 +466,11 @@ export function App() {
     const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (prefersReduced) return;
     const ctx = gsap.context(() => {
-      gsap.fromTo(stageRef.current, { opacity: 0.72, y: 8 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out' });
+      gsap.fromTo(
+        stageRef.current,
+        { opacity: 0.72, y: 8 },
+        { opacity: 1, y: 0, duration: 0.24, ease: 'power2.out', clearProps: 'transform,opacity' }
+      );
     });
     return () => ctx.revert();
   }, [tab, ready]);
@@ -701,35 +732,30 @@ export function App() {
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
         <div className="px-4 h-14 flex items-center justify-between gap-3">
-          <div className="flex-1 min-w-0 flex items-center gap-2.5 overflow-hidden">
+          <div className="flex items-center gap-2.5 min-w-0">
             <span
               className="w-8.5 h-8.5 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 shadow-xs"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
               CF
             </span>
-            <div className="flex-1 min-w-0">
-              <div className="display-serif text-[17px] leading-tight truncate">
-                {tab === 'check' ? 'CheckFirst' : tab === 'radar' ? 'Radar' : 'Vault'}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic(6);
-                  setSheetOpen(true);
-                }}
-                className="mono-tabular text-[10px] leading-tight mt-0.5 flex items-center gap-1 w-full min-w-0 text-left"
-                style={{ color: 'var(--text-muted)' }}
-                aria-label="Open theme and backup studio"
-              >
-                <Palette className="w-2.5 h-2.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                <span className="truncate">{activeThemeMeta.name}</span>
-                <span className="shrink-0 opacity-75">▾</span>
-              </button>
-            </div>
+            <span className="display-serif text-xl leading-none truncate">
+              {tab === 'check' ? 'CheckFirst' : tab === 'radar' ? 'Radar' : 'Vault'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setSheetOpen(true);
+              }}
+              className="tactile surface-subtle w-9 h-9 rounded-full flex items-center justify-center"
+              aria-label="Themes and Backup"
+            >
+              <Palette className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            </button>
             <button
               onClick={() => {
                 triggerHaptic(6);
@@ -764,7 +790,7 @@ export function App() {
 
       <div
         ref={mobileScrollRef}
-        className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain lg:overflow-visible flex flex-col min-w-0"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain lg:overflow-visible flex flex-col min-w-0"
       >
         <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 hidden lg:flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-1.5 shrink-0">
@@ -836,8 +862,59 @@ export function App() {
           )}
           {!ready ? (
             <div className="card-atelier p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
-              Opening encrypted local IndexedDB vault...
+              Loading vault...
             </div>
+          ) : isMobile ? (
+            tab === 'check' ? (
+              <MobileCheckScreen
+                services={services}
+                neuralStatus={neuralStatus}
+                checkHistory={checkHistory}
+                documents={documents}
+                deadlines={deadlines}
+                autoFileEnabled={autoFileEnabled}
+                initialText={checkSeedText}
+                gatekeeperUrl={gatekeeperUrl}
+                nativeApkReport={nativeApkReport}
+                pane={mobileCheckPane}
+                onPaneChange={setMobileCheckPane}
+                shortcutTrigger={shortcutTrigger}
+                onSavedToVault={() => refreshVault()}
+                onSavedToRadar={refreshRadar}
+                onHistoryAdded={() => refreshVault()}
+                onToast={showToast}
+              />
+            ) : tab === 'radar' ? (
+              <MobileRadarScreen services={services} deadlines={deadlines} onRefresh={refreshRadar} onToast={showToast} />
+            ) : (
+              <MobileVaultScreen
+                services={services}
+                neuralStatus={neuralStatus}
+                documents={documents}
+                deadlines={deadlines}
+                checkHistory={checkHistory}
+                query={vaultQuery}
+                filterType={vaultFilter}
+                pinnedOnly={pinnedOnly}
+                autoFileEnabled={autoFileEnabled}
+                onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+                onGmailAutoSync={handleGmailAutoSync}
+                onDisconnectGmail={handleDisconnectGmail}
+                onScanScreenshotsNow={handleScanScreenshotsNow}
+                onQueryChange={setVaultQuery}
+                onFilterChange={setVaultFilter}
+                onPinnedOnlyChange={setPinnedOnly}
+                onRefresh={() => refreshVault()}
+                onSendToCheck={(txt) => {
+                  setGatekeeperUrl(null);
+                  setNativeApkReport(null);
+                  setCheckSeedText(txt);
+                  setMobileCheckPane('report');
+                  setTab('check');
+                }}
+                onToast={showToast}
+              />
+            )
           ) : tab === 'check' ? (
             <CheckTab
               services={services}
@@ -982,7 +1059,7 @@ export function App() {
 
       {toast && (
         <div
-          className="fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 control-atelier text-xs font-semibold shadow-lg max-w-[90vw] flex items-center gap-3"
+          className="fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-[80] px-4 py-2.5 control-atelier text-xs font-semibold shadow-lg max-w-[90vw] flex items-center gap-3"
           style={{ backgroundColor: 'var(--text-main)', color: 'var(--bg-card)' }}
         >
           <span>{toast.msg}</span>

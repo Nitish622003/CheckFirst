@@ -30,6 +30,7 @@ import {
   type ShieldStatusNative,
 } from '../../platform/nativeShieldBridge';
 import { NativeSwitch } from './NativeSwitch';
+import { Portal } from './Portal';
 
 interface PassiveShieldSheetProps {
   open: boolean;
@@ -125,15 +126,16 @@ export function PassiveShieldSheet({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      style={{ background: 'rgba(0, 0, 0, 0.58)', backdropFilter: 'blur(6px)' }}
-    >
-      <div className="absolute inset-0" onClick={onClose} />
+    <Portal onClose={onClose}>
       <div
-        className="relative z-10 w-full sm:max-w-xl max-h-[90vh] overflow-y-auto card-atelier sheet-atelier p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-3.5"
-        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+        className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        style={{ backgroundColor: 'rgba(0, 0, 0, 0.58)' }}
       >
+        <div className="absolute inset-0" onClick={onClose} />
+        <div
+          className="relative z-10 w-full sm:max-w-xl max-h-[88dvh] overflow-y-auto overscroll-contain card-atelier sheet-atelier p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-3.5"
+          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+        >
         <div className="sm:hidden flex justify-center -mt-1 pb-0.5">
           <span className="w-10 h-1 rounded-full opacity-35" style={{ backgroundColor: 'var(--text-muted)' }} />
         </div>
@@ -223,9 +225,9 @@ export function PassiveShieldSheet({
                 <Wifi className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-semibold">On-Device Local DNS Shield</div>
+                <div className="text-xs font-semibold">On-Device DNS Shield</div>
                 <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-                  Dual-stack IPv4+IPv6 loopback VPN blocking scam domains across all apps.
+                  Blocks scam domains across all apps.
                 </p>
               </div>
             </div>
@@ -247,9 +249,9 @@ export function PassiveShieldSheet({
                   <Smartphone className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold">Silent Safe-Link Relay (&lt;5ms)</div>
+                  <div className="text-xs font-semibold">Silent Safe-Link Relay</div>
                   <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-                    Strips trackers &amp; opens clean links in Chrome; interrupts scams automatically.
+                    Opens clean links; interrupts traps automatically.
                   </p>
                 </div>
               </div>
@@ -296,7 +298,7 @@ export function PassiveShieldSheet({
                 <div className="min-w-0">
                   <div className="text-xs font-semibold">Notification Pre-Scanner</div>
                   <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-                    Scans incoming SMS &amp; WhatsApp banners strictly in RAM before you tap.
+                    Checks incoming alerts locally in RAM.
                   </p>
                 </div>
               </div>
@@ -343,9 +345,9 @@ export function PassiveShieldSheet({
                   <Camera className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold">Screenshot Watcher (ML Kit OCR)</div>
+                  <div className="text-xs font-semibold">Screenshot Watcher</div>
                   <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-                    Auto-files receipt &amp; ticket screenshots into Vault offline.
+                    Finds bills &amp; tickets from new screenshots.
                   </p>
                 </div>
               </div>
@@ -384,7 +386,7 @@ export function PassiveShieldSheet({
               <div className="min-w-0">
                 <div className="text-xs font-semibold">Auto-File Bills &amp; Deadlines</div>
                 <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-                  Automatically saves verified scans into Vault &amp; Radar (1-tap Undo).
+                  Saves scanned receipts &amp; trials automatically.
                 </p>
               </div>
             </div>
@@ -405,9 +407,9 @@ export function PassiveShieldSheet({
                 <EyeOff className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-semibold">Screen &amp; Recents Privacy (FLAG_SECURE)</div>
+                <div className="text-xs font-semibold">Screen Privacy Lock</div>
                 <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-                  Blocks Android screenshots, screen recording &amp; app-switcher thumbnails.
+                  Blocks app screenshots &amp; switcher thumbnails.
                 </p>
               </div>
             </div>
@@ -469,6 +471,7 @@ export function PassiveShieldSheet({
           <span>All scanning, ML Kit OCR, and Notification filtering run 100% on-device.</span>
         </div>
       </div>
-    </div>
+      </div>
+    </Portal>
   );
 }

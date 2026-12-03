@@ -52,7 +52,7 @@ export function PrivacyLockOverlay({ locked, pinHash, onUnlock }: PrivacyLockOve
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-5"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-5"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-main)' }}
     >
       <div

@@ -1,0 +1,736 @@
+import { useRef, useState, type ChangeEvent } from 'react';
+import {
+  Camera,
+  CheckSquare,
+  Download,
+  FileText,
+  FileUp,
+  Lock,
+  Mail,
+  Pin,
+  Search,
+  ShieldAlert,
+  Square,
+  Trash2,
+  TrendingUp,
+  Unlink,
+  X,
+} from 'lucide-react';
+import type { CheckHistoryRecord, DeadlineRecord, DocType, DocumentRecord, NeuralStatus } from '../../core/domain/types';
+import {
+  computeBundleSummary,
+  downloadClaimPacketHtml,
+  exportSelectedVaultBak,
+} from '../../core/engines/claimBundleEngine';
+import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
+import type { AppServices } from '../../core/ports/interfaces';
+import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
+import { exportOrShareTextFile, isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
+import { NativeSwitch } from '../components/NativeSwitch';
+import { Portal } from '../components/Portal';
+
+interface MobileVaultScreenProps {
+  services: AppServices;
+  neuralStatus: NeuralStatus;
+  documents: Array<DocumentRecord & { semanticScore?: number }>;
+  deadlines: DeadlineRecord[];
+  checkHistory: CheckHistoryRecord[];
+  query: string;
+  filterType: DocType | 'all';
+  pinnedOnly: boolean;
+  autoFileEnabled: boolean;
+  onToggleAutoFile: (next: boolean) => void;
+  onGmailAutoSync: (useSample?: boolean) => Promise<void>;
+  onDisconnectGmail: () => void;
+  onScanScreenshotsNow: () => Promise<void>;
+  onQueryChange: (q: string) => void;
+  onFilterChange: (f: DocType | 'all') => void;
+  onPinnedOnlyChange: (p: boolean) => void;
+  onRefresh: () => Promise<void>;
+  onSendToCheck: (text: string) => void;
+  onToast: (msg: string) => void;
+}
+
+const FILTERS: Array<{ id: DocType | 'all'; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'receipt', label: 'Receipts' },
+  { id: 'bill', label: 'Bills' },
+  { id: 'ticket', label: 'Tickets' },
+  { id: 'contract', label: 'Contracts' },
+  { id: 'message', label: 'Messages' },
+];
+
+export function MobileVaultScreen({
+  services,
+  neuralStatus,
+  documents,
+  deadlines,
+  checkHistory,
+  query,
+  filterType,
+  pinnedOnly,
+  autoFileEnabled,
+  onToggleAutoFile,
+  onGmailAutoSync,
+  onDisconnectGmail,
+  onScanScreenshotsNow,
+  onQueryChange,
+  onFilterChange,
+  onPinnedOnlyChange,
+  onRefresh,
+  onSendToCheck,
+  onToast,
+}: MobileVaultScreenProps) {
+  const [subView, setSubView] = useState<'docs' | 'history'>('docs');
+  const [detailDoc, setDetailDoc] = useState<DocumentRecord | null>(null);
+  const [pulseSheetOpen, setPulseSheetOpen] = useState(false);
+  const [syncSheetOpen, setSyncSheetOpen] = useState(false);
+  const [gmailBusy, setGmailBusy] = useState(false);
+
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bundlePassOpen, setBundlePassOpen] = useState(false);
+  const [bundlePass, setBundlePass] = useState('');
+  const [bundleBusy, setBundleBusy] = useState(false);
+
+  const addFileRef = useRef<HTMLInputElement>(null);
+
+  const spendPulse = computeSpendPulse(documents, deadlines);
+  const selectedDocs = documents.filter((d) => selectedIds.has(d.id));
+  const selectedSummary = computeBundleSummary(selectedDocs);
+  const selectedTotalLabel = Object.entries(selectedSummary.totalsByCurrency)
+    .map(([cur, minor]) => formatMinorCurrency(minor, cur))
+    .join(' + ');
+
+  async function handleAddFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      onToast(`Indexing ${file.name}...`);
+      const extracted = await services.ocr.extractFromFile(file, { enhanceContrast: true });
+      const lower = extracted.text.toLowerCase();
+      const inferredType: DocType = /pnr|boarding|flight|train|seat/.test(lower)
+        ? 'ticket'
+        : /lease|agreement|terms|non-refundable/.test(lower)
+          ? 'contract'
+          : /electricity|gst|invoice|bill/.test(lower)
+            ? 'bill'
+            : 'receipt';
+
+      let embedding: number[] | undefined;
+      if (neuralStatus.state === 'ready') {
+        const vec = await services.neural.embed(extracted.text);
+        if (vec) embedding = vec;
+      }
+
+      await services.vault.saveDocument({
+        id: newId(),
+        schemaVersion: 2,
+        docType: inferredType,
+        title: file.name.replace(/\.[^.]+$/, ''),
+        rawText: extracted.text,
+        imagePreviewDataUrl: extracted.previewDataUrl,
+        embedding,
+        mimeType: file.type,
+        currency: detectCurrencySymbol(extracted.text),
+        docDateUtc: nowUtc(),
+        createdAtUtc: nowUtc(),
+        updatedAtUtc: nowUtc(),
+      });
+      await onRefresh();
+      onToast(`Saved "${file.name}".`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to save file.');
+    }
+  }
+
+  function toggleDoc(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleSubsetVaultBak() {
+    if (selectedDocs.length === 0) return;
+    if (bundlePass.trim().length < 6) {
+      onToast('Enter min 6 character passphrase.');
+      return;
+    }
+    setBundleBusy(true);
+    try {
+      const { pkg, filename } = await exportSelectedVaultBak(selectedDocs, deadlines, bundlePass);
+      const outcome = await exportOrShareTextFile({
+        filename,
+        content: JSON.stringify(pkg, null, 2),
+        mimeType: 'application/json',
+        shareTitle: 'Save Encrypted Vault Bundle',
+      });
+      setBundlePass('');
+      setBundlePassOpen(false);
+      onToast(outcome === 'shared' ? 'Share sheet opened for bundle.' : 'Encrypted bundle downloaded.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Export failed.');
+    } finally {
+      setBundleBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <input
+        ref={addFileRef}
+        type="file"
+        accept="image/*,.pdf,.txt,.eml"
+        onChange={handleAddFile}
+        className="hidden"
+      />
+
+      {/* CLEAN TOP SEARCH + ACTIONS */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            placeholder={neuralStatus.state === 'ready' ? 'Search naturally...' : 'Search vault...'}
+            className="w-full pl-9 pr-3 py-2.5 rounded-full card-atelier text-sm outline-none"
+          />
+        </div>
+        <button
+          type="button"
+          aria-label="Select documents to export bundle"
+          onClick={() => {
+            triggerHaptic(6);
+            setSubView('docs');
+            setSelectMode((v) => !v);
+            setBundlePassOpen(false);
+          }}
+          className="tactile w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+          style={{
+            backgroundColor: selectMode ? 'var(--accent)' : 'var(--bg-card)',
+            color: selectMode ? 'var(--accent-ink)' : 'var(--text-main)',
+            border: '1px solid var(--border-line)',
+          }}
+        >
+          <CheckSquare className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="Add document to Vault"
+          onClick={() => {
+            triggerHaptic(6);
+            addFileRef.current?.click();
+          }}
+          className="tactile w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+        >
+          <FileUp className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* SINGLE HORIZONTAL FILTER RAIL */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {FILTERS.map((f) => {
+          const active = subView === 'docs' && filterType === f.id && !pinnedOnly;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => {
+                triggerHaptic(5);
+                setSubView('docs');
+                onPinnedOnlyChange(false);
+                onFilterChange(f.id);
+              }}
+              className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+              style={{
+                backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
+                color: active ? 'var(--accent-ink)' : 'var(--text-main)',
+                border: `1px solid ${active ? 'var(--accent)' : 'var(--border-line)'}`,
+              }}
+            >
+              {f.label}
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(5);
+            setSubView('docs');
+            onPinnedOnlyChange(!pinnedOnly);
+          }}
+          className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1 shrink-0"
+          style={{
+            backgroundColor: subView === 'docs' && pinnedOnly ? 'var(--accent)' : 'var(--bg-card)',
+            color: subView === 'docs' && pinnedOnly ? 'var(--accent-ink)' : 'var(--text-main)',
+            border: `1px solid ${subView === 'docs' && pinnedOnly ? 'var(--accent)' : 'var(--border-line)'}`,
+          }}
+        >
+          <Pin className="w-3 h-3" /> Pinned
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(5);
+            setSubView('history');
+            setSelectMode(false);
+          }}
+          className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+          style={{
+            backgroundColor: subView === 'history' ? 'var(--accent)' : 'var(--bg-card)',
+            color: subView === 'history' ? 'var(--accent-ink)' : 'var(--text-main)',
+            border: `1px solid ${subView === 'history' ? 'var(--accent)' : 'var(--border-line)'}`,
+          }}
+        >
+          Log ({checkHistory.length})
+        </button>
+      </div>
+
+      {/* COMPACT 2-PILL LAUNCHER STRIP (REPLACES GIANT INLINE BOXES) */}
+      {subView === 'docs' && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(6);
+              setPulseSheetOpen(true);
+            }}
+            className="tactile card-atelier rounded-2xl p-3 flex items-center gap-2.5 text-left"
+          >
+            <span
+              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              <TrendingUp className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="mono-tabular text-xs font-bold truncate">
+                {formatMinorCurrency(spendPulse.monthSpendMinor, spendPulse.primaryCurrency)}
+              </div>
+              <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                Spend Pulse (30d)
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(6);
+              setSyncSheetOpen(true);
+            }}
+            className="tactile card-atelier rounded-2xl p-3 flex items-center gap-2.5 text-left"
+          >
+            <span
+              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              <Mail className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-bold truncate">Auto Inbox</div>
+              <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                Gmail &amp; Photos
+              </div>
+            </div>
+          </button>
+        </div>
+      )}
+
+      {/* BUNDLE SELECT TOOLBAR */}
+      {selectMode && subView === 'docs' && (
+        <div className="card-atelier rounded-2xl p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span>
+              <strong>{selectedDocs.length}</strong> picked
+              {selectedTotalLabel ? (
+                <strong className="mono-tabular" style={{ color: 'var(--accent)' }}>
+                  {' '}· {selectedTotalLabel}
+                </strong>
+              ) : null}
+            </span>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set(documents.map((d) => d.id)))}
+                className="px-2.5 py-1 rounded-lg surface-subtle text-[11px] font-semibold"
+              >
+                All ({documents.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedIds(new Set());
+                  setSelectMode(false);
+                }}
+                className="px-2.5 py-1 rounded-lg surface-subtle text-[11px] font-semibold"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={selectedDocs.length === 0}
+              onClick={() => {
+                const file = downloadClaimPacketHtml(selectedDocs);
+                onToast(`Claim sheet ${file} ready.`);
+              }}
+              className="tactile py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-45"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+            >
+              <Download className="w-3.5 h-3.5" /> Claim .HTML
+            </button>
+            <button
+              type="button"
+              disabled={selectedDocs.length === 0}
+              onClick={() => setBundlePassOpen((v) => !v)}
+              className="tactile surface-subtle py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-45"
+            >
+              <Lock className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> .vaultbak
+            </button>
+          </div>
+
+          {bundlePassOpen && (
+            <div className="flex gap-2">
+              <input
+                type="password"
+                value={bundlePass}
+                onChange={(e) => setBundlePass(e.target.value)}
+                placeholder="Passphrase (min 6 chars)"
+                className="flex-1 min-w-0 px-3 py-1.5 surface-subtle rounded-xl text-xs outline-none"
+              />
+              <button
+                type="button"
+                disabled={bundleBusy}
+                onClick={() => void handleSubsetVaultBak()}
+                className="tactile px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                {bundleBusy ? '...' : 'Export'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* CLEAN SCANNABLE LIST */}
+      {subView === 'docs' ? (
+        documents.length === 0 ? (
+          <div className="card-atelier rounded-2xl p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+            No documents match. Tap + to scan or use Auto Inbox.
+          </div>
+        ) : (
+          <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+            {documents.map((doc) => {
+              const checked = selectedIds.has(doc.id);
+              return (
+                <div
+                  key={doc.id}
+                  onClick={() => {
+                    triggerHaptic(5);
+                    if (selectMode) toggleDoc(doc.id);
+                    else setDetailDoc(doc);
+                  }}
+                  className="p-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {selectMode ? (
+                      <span style={{ color: checked ? 'var(--accent)' : 'var(--text-muted)' }}>
+                        {checked ? <CheckSquare className="w-4.5 h-4.5" /> : <Square className="w-4.5 h-4.5" />}
+                      </span>
+                    ) : (
+                      <span
+                        className="w-9 h-9 rounded-xl surface-subtle flex items-center justify-center shrink-0"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        <FileText className="w-4 h-4" />
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold truncate flex items-center gap-1.5">
+                        <span className="truncate">{doc.title}</span>
+                        {doc.pinned && <Pin className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />}
+                      </div>
+                      <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                        {doc.docType} · {doc.merchant ? `${doc.merchant} · ` : ''}
+                        {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
+                      </div>
+                    </div>
+                  </div>
+
+                  {doc.amountMinor ? (
+                    <span className="mono-tabular text-xs font-bold shrink-0">
+                      {formatMinorCurrency(doc.amountMinor, doc.currency)}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : checkHistory.length === 0 ? (
+        <div className="card-atelier rounded-2xl p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+          Scan log is empty.
+        </div>
+      ) : (
+        <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+          {checkHistory.map((h) => {
+            const dotColor =
+              h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)';
+            return (
+              <div
+                key={h.id}
+                onClick={() => onSendToCheck(h.fullText || h.snippet)}
+                className="p-3.5 flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate">{h.headline}</div>
+                    <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                      {h.snippet}
+                    </div>
+                  </div>
+                </div>
+                <span className="mono-tabular text-xs font-bold shrink-0">{h.score}%</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* DOCUMENT DETAIL SHEET */}
+      {detailDoc && (
+        <Portal onClose={() => setDetailDoc(null)}>
+          <div
+            className="fixed inset-0 z-[70] flex items-end justify-center"
+            style={{ backgroundColor: 'rgba(0, 0, 0, 0.58)' }}
+          >
+            <div className="absolute inset-0" onClick={() => setDetailDoc(null)} />
+            <div
+              className="relative z-10 w-full rounded-t-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3.5 max-h-[82dvh] overflow-y-auto overscroll-contain shadow-2xl"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+            >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <span className="mono-tabular text-[11px] uppercase font-bold" style={{ color: 'var(--accent)' }}>
+                  {detailDoc.docType}
+                </span>
+                <h2 className="display-serif text-xl mt-0.5 leading-snug">{detailDoc.title}</h2>
+                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {detailDoc.merchant ? `${detailDoc.merchant} · ` : ''}
+                  {new Date(detailDoc.docDateUtc ?? detailDoc.createdAtUtc).toLocaleDateString()}
+                  {detailDoc.amountMinor ? ` · ${formatMinorCurrency(detailDoc.amountMinor, detailDoc.currency)}` : ''}
+                </div>
+              </div>
+              <button type="button" onClick={() => setDetailDoc(null)} className="p-2 rounded-full surface-subtle">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {detailDoc.imagePreviewDataUrl && (
+              <img
+                src={detailDoc.imagePreviewDataUrl}
+                alt={detailDoc.title}
+                className="w-full max-h-48 object-contain rounded-2xl bg-black/5"
+              />
+            )}
+
+            <pre className="surface-subtle p-3 rounded-2xl text-xs whitespace-pre-wrap font-sans leading-relaxed max-h-56 overflow-y-auto">
+              {detailDoc.rawText}
+            </pre>
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const raw = detailDoc.rawText;
+                  setDetailDoc(null);
+                  onSendToCheck(raw);
+                }}
+                className="tactile py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+              >
+                <ShieldAlert className="w-3.5 h-3.5" /> Inspect
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await services.vault.togglePinDocument(detailDoc.id);
+                  await onRefresh();
+                  setDetailDoc(null);
+                }}
+                className="tactile surface-subtle py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
+              >
+                <Pin className="w-3.5 h-3.5" /> {detailDoc.pinned ? 'Unpin' : 'Pin'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await services.vault.deleteDocument(detailDoc.id);
+                  await onRefresh();
+                  setDetailDoc(null);
+                  onToast('Deleted.');
+                }}
+                className="tactile surface-subtle py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
+                style={{ color: 'var(--danger-fg)' }}
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete
+              </button>
+            </div>
+          </div>
+          </div>
+        </Portal>
+      )}
+
+      {/* SPEND PULSE SHEET */}
+      {pulseSheetOpen && (
+        <Portal onClose={() => setPulseSheetOpen(false)}>
+          <div
+            className="fixed inset-0 z-[70] flex items-end justify-center"
+            style={{ backgroundColor: 'rgba(0, 0, 0, 0.58)' }}
+          >
+            <div className="absolute inset-0" onClick={() => setPulseSheetOpen(false)} />
+            <div
+              className="relative z-10 w-full rounded-t-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 max-h-[82dvh] overflow-y-auto overscroll-contain shadow-2xl"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+            >
+            <div className="flex items-center justify-between">
+              <h2 className="display-serif text-xl">Spend Pulse &amp; Leaks</h2>
+              <button type="button" onClick={() => setPulseSheetOpen(false)} className="p-2 rounded-full surface-subtle">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="surface-subtle p-3 rounded-2xl">
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>30-Day Logged</div>
+                <div className="mono-tabular text-lg font-bold mt-0.5">
+                  {formatMinorCurrency(spendPulse.monthSpendMinor, spendPulse.primaryCurrency)}
+                </div>
+              </div>
+              <div className="surface-subtle p-3 rounded-2xl">
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Recurring Burn</div>
+                <div className="mono-tabular text-lg font-bold mt-0.5" style={{ color: 'var(--warn-fg)' }}>
+                  {formatMinorCurrency(spendPulse.monthlyRecurringMinor, spendPulse.primaryCurrency)}/mo
+                </div>
+              </div>
+            </div>
+
+            {spendPulse.leakWarnings.length > 0 && (
+              <div className="space-y-1.5">
+                {spendPulse.leakWarnings.map((w, i) => (
+                  <div key={i} className="surface-subtle px-3 py-2 rounded-xl text-xs">
+                    {w}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {spendPulse.topMerchants.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold">Top Merchants</div>
+                {spendPulse.topMerchants.map((m) => (
+                  <div key={m.merchant} className="surface-subtle px-3 py-2 rounded-xl flex justify-between text-xs">
+                    <span className="truncate font-medium">{m.merchant} ({m.count})</span>
+                    <span className="mono-tabular font-bold">{formatMinorCurrency(m.totalMinor, m.currency)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          </div>
+        </Portal>
+      )}
+
+      {/* AUTO INBOX SYNC SHEET */}
+      {syncSheetOpen && (
+        <Portal onClose={() => setSyncSheetOpen(false)}>
+          <div
+            className="fixed inset-0 z-[70] flex items-end justify-center"
+            style={{ backgroundColor: 'rgba(0, 0, 0, 0.58)' }}
+          >
+            <div className="absolute inset-0" onClick={() => setSyncSheetOpen(false)} />
+            <div
+              className="relative z-10 w-full rounded-t-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3.5 max-h-[82dvh] overflow-y-auto overscroll-contain shadow-2xl"
+              style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+            >
+            <div className="flex items-center justify-between">
+              <h2 className="display-serif text-xl">Inbox &amp; Screenshot Sync</h2>
+              <button type="button" onClick={() => setSyncSheetOpen(false)} className="p-2 rounded-full surface-subtle">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="surface-subtle p-3.5 rounded-2xl flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold">Auto-File Receipts &amp; Deadlines</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Saves scanned bills &amp; trials</div>
+              </div>
+              <NativeSwitch checked={autoFileEnabled} ariaLabel="Toggle Auto-File" onChange={onToggleAutoFile} />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={gmailBusy}
+                onClick={async () => {
+                  setGmailBusy(true);
+                  try {
+                    await onGmailAutoSync(!services.gmailSync.isConfigured);
+                  } finally {
+                    setGmailBusy(false);
+                  }
+                }}
+                className="tactile py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+              >
+                <Mail className="w-3.5 h-3.5" />
+                {gmailBusy
+                  ? 'Syncing...'
+                  : services.gmailSync.isConfigured
+                    ? services.gmailSync.isConnected
+                      ? 'Sync Gmail'
+                      : 'Connect Gmail'
+                    : 'Sample Inbox'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void onScanScreenshotsNow()}
+                className="tactile surface-subtle py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                {isNativeAndroidApp() ? 'Screenshots' : 'Screenshots (APK)'}
+              </button>
+            </div>
+
+            {services.gmailSync.isConnected && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDisconnectGmail();
+                  setSyncSheetOpen(false);
+                }}
+                className="tactile w-full py-2 surface-subtle rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Unlink className="w-3.5 h-3.5" /> Disconnect Gmail
+              </button>
+            )}
+          </div>
+          </div>
+        </Portal>
+      )}
+    </div>
+  );
+}
