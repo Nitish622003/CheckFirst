@@ -29,6 +29,7 @@ import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
 import { exportOrShareTextFile, isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
+import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { NativeSwitch } from '../components/NativeSwitch';
 
 interface VaultTabProps {
@@ -49,6 +50,8 @@ interface VaultTabProps {
   onFilterChange: (f: DocType | 'all') => void;
   onPinnedOnlyChange: (p: boolean) => void;
   onRefresh: () => Promise<void>;
+  onClearDocuments: (ids?: string[]) => Promise<void>;
+  onClearHistory: (ids?: string[]) => Promise<void>;
   onSendToCheck: (text: string) => void;
   onToast: (msg: string) => void;
 }
@@ -80,6 +83,8 @@ export function VaultTab({
   onFilterChange,
   onPinnedOnlyChange,
   onRefresh,
+  onClearDocuments,
+  onClearHistory,
   onSendToCheck,
   onToast,
 }: VaultTabProps) {
@@ -536,6 +541,20 @@ export function VaultTab({
                     <CheckSquare className="w-3.5 h-3.5" />
                     {selectMode ? 'Done Selecting' : 'Claim / Tax Bundle'}
                   </button>
+                  <ConfirmClearButton
+                    label={filterType !== 'all' || pinnedOnly || query.trim() ? 'Clear Filtered' : 'Clear All'}
+                    count={documents.length}
+                    onConfirm={async () => {
+                      setSelectedDocId(null);
+                      setSelectedIds(new Set());
+                      setSelectMode(false);
+                      await onClearDocuments(
+                        filterType !== 'all' || pinnedOnly || query.trim()
+                          ? documents.map((d) => d.id)
+                          : undefined
+                      );
+                    }}
+                  />
                 </div>
               </div>
 
@@ -718,6 +737,19 @@ export function VaultTab({
         </>
       ) : (
         <div className="space-y-2.5">
+          {checkHistory.length > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+                {checkHistory.length} saved check log{checkHistory.length === 1 ? '' : 's'}
+              </span>
+              <ConfirmClearButton label="Clear All" count={checkHistory.length} onConfirm={() => onClearHistory()} />
+            </div>
+          )}
+          {checkHistory.length === 0 && (
+            <div className="card-atelier p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+              Check log is empty. Run any scan in Check Studio to record history.
+            </div>
+          )}
           {checkHistory.map((h) => (
             <div
               key={h.id}

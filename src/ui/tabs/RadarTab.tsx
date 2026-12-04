@@ -6,6 +6,7 @@ import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import { formatCountdownLabel, formatMinorCurrency, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
+import { ConfirmClearButton } from '../components/ConfirmClearButton';
 
 const ACTION_CHECKLISTS: Record<DeadlineType, string[]> = {
   trial: [
@@ -39,10 +40,11 @@ interface RadarTabProps {
   services: AppServices;
   deadlines: DeadlineRecord[];
   onRefresh: () => Promise<void>;
+  onClearDeadlines: (ids?: string[]) => Promise<void>;
   onToast: (msg: string) => void;
 }
 
-export function RadarTab({ services, deadlines, onRefresh, onToast }: RadarTabProps) {
+export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onToast }: RadarTabProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -150,6 +152,9 @@ export function RadarTab({ services, deadlines, onRefresh, onToast }: RadarTabPr
           <h1 className="display-serif text-4xl leading-tight mt-0.5">Never lose money to a missed clock.</h1>
         </div>
         <div className="flex gap-2">
+          {deadlines.length > 0 && (
+            <ConfirmClearButton label="Clear All" count={deadlines.length} onConfirm={() => onClearDeadlines()} />
+          )}
           <label className="tactile surface-subtle px-3 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
             <FileUp className="w-3.5 h-3.5" /> Scan Receipt
             <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleReceiptScan} className="hidden" />
@@ -170,6 +175,9 @@ export function RadarTab({ services, deadlines, onRefresh, onToast }: RadarTabPr
           {activeItems.length} Active Timer{activeItems.length === 1 ? '' : 's'}
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
+          {deadlines.length > 0 && (
+            <ConfirmClearButton compact label="Clear All" onConfirm={() => onClearDeadlines()} />
+          )}
           <label className="tactile surface-subtle px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
             <FileUp className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
             <span>Scan</span>

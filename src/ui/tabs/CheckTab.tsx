@@ -48,6 +48,7 @@ import { detectCheckKind } from '../../core/engines/unifiedAnalyzer';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
 import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeShieldBridge';
+import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { EnsembleGauge } from '../components/EnsembleGauge';
 import { QrScannerModal } from '../components/QrScannerModal';
 
@@ -104,6 +105,7 @@ interface CheckTabProps {
   onSavedToVault: () => Promise<void>;
   onSavedToRadar: () => Promise<void>;
   onHistoryAdded: () => Promise<void>;
+  onClearHistory: () => Promise<void>;
   onToast: (msg: string, undoAction?: () => Promise<void>) => void;
 }
 
@@ -124,6 +126,7 @@ export function CheckTab({
   onSavedToVault,
   onSavedToRadar,
   onHistoryAdded,
+  onClearHistory,
   onToast,
 }: CheckTabProps) {
   const [inputText, setInputText] = useState(initialText || DEMO_SAMPLES[0].text);
@@ -837,20 +840,23 @@ export function CheckTab({
                 <span className="mono-tabular text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
                   <History className="w-3 h-3" /> Recent Checks
                 </span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onHistoryAdded();
-                    if (inputText.trim()) {
-                      await executeAnalysis(inputText, preferredMode, false);
-                    }
-                    onToast('Reloaded recent checks & refreshed analysis');
-                  }}
-                  className="tactile pill-atelier px-2 py-0.5 mono-tabular text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
-                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--accent)', border: 'var(--border-w) solid var(--border-line)' }}
-                >
-                  <RefreshCw className="w-2.5 h-2.5" /> Reload
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onHistoryAdded();
+                      if (inputText.trim()) {
+                        await executeAnalysis(inputText, preferredMode, false);
+                      }
+                      onToast('Reloaded recent checks & refreshed analysis');
+                    }}
+                    className="tactile pill-atelier px-2 py-0.5 mono-tabular text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--accent)', border: 'var(--border-w) solid var(--border-line)' }}
+                  >
+                    <RefreshCw className="w-2.5 h-2.5" /> Reload
+                  </button>
+                  <ConfirmClearButton compact label="Clear All" onConfirm={onClearHistory} />
+                </div>
               </div>
               <div className="space-y-1.5">
                 {checkHistory.slice(0, 3).map((h) => {

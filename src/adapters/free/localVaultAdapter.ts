@@ -354,6 +354,22 @@ export class LocalVaultAdapter implements IVaultStore {
     }
   }
 
+  async clearDocuments(filter?: { docType?: DocumentRecord['docType'] | 'all'; ids?: string[] }): Promise<string[]> {
+    const ts = nowUtc();
+    const idSet = filter?.ids ? new Set(filter.ids) : null;
+    const clearedIds: string[] = [];
+    for (const doc of this.state.documents) {
+      if (doc.deletedAtUtc) continue;
+      if (idSet && !idSet.has(doc.id)) continue;
+      if (!idSet && filter?.docType && filter.docType !== 'all' && doc.docType !== filter.docType) continue;
+      doc.deletedAtUtc = ts;
+      doc.updatedAtUtc = ts;
+      clearedIds.push(doc.id);
+    }
+    if (clearedIds.length > 0) await this.persist();
+    return clearedIds;
+  }
+
   async listDeadlines(): Promise<DeadlineRecord[]> {
     return this.state.deadlines
       .filter((d) => !d.deletedAtUtc)
@@ -385,6 +401,21 @@ export class LocalVaultAdapter implements IVaultStore {
     }
   }
 
+  async clearDeadlines(ids?: string[]): Promise<string[]> {
+    const ts = nowUtc();
+    const idSet = ids ? new Set(ids) : null;
+    const clearedIds: string[] = [];
+    for (const dl of this.state.deadlines) {
+      if (dl.deletedAtUtc) continue;
+      if (idSet && !idSet.has(dl.id)) continue;
+      dl.deletedAtUtc = ts;
+      dl.updatedAtUtc = ts;
+      clearedIds.push(dl.id);
+    }
+    if (clearedIds.length > 0) await this.persist();
+    return clearedIds;
+  }
+
   async listCheckHistory(): Promise<CheckHistoryRecord[]> {
     return this.state.checkHistory
       .filter((h) => !h.deletedAtUtc)
@@ -401,6 +432,67 @@ export class LocalVaultAdapter implements IVaultStore {
     await this.persist();
   }
 
+  async deleteCheckHistory(id: string): Promise<void> {
+    const h = this.state.checkHistory.find((x) => x.id === id);
+    if (h) {
+      h.deletedAtUtc = nowUtc();
+      await this.persist();
+    }
+  }
+
+  async clearCheckHistory(ids?: string[]): Promise<string[]> {
+    const ts = nowUtc();
+    const idSet = ids ? new Set(ids) : null;
+    const clearedIds: string[] = [];
+    for (const h of this.state.checkHistory) {
+      if (h.deletedAtUtc) continue;
+      if (idSet && !idSet.has(h.id)) continue;
+      h.deletedAtUtc = ts;
+      clearedIds.push(h.id);
+    }
+    if (clearedIds.length > 0) await this.persist();
+    return clearedIds;
+  }
+
+  async restoreDeleted(ids: {
+    documentIds?: string[];
+    deadlineIds?: string[];
+    historyIds?: string[];
+  }): Promise<void> {
+    const ts = nowUtc();
+    let changed = false;
+    if (ids.documentIds?.length) {
+      const set = new Set(ids.documentIds);
+      for (const doc of this.state.documents) {
+        if (set.has(doc.id) && doc.deletedAtUtc) {
+          doc.deletedAtUtc = null;
+          doc.updatedAtUtc = ts;
+          changed = true;
+        }
+      }
+    }
+    if (ids.deadlineIds?.length) {
+      const set = new Set(ids.deadlineIds);
+      for (const dl of this.state.deadlines) {
+        if (set.has(dl.id) && dl.deletedAtUtc) {
+          dl.deletedAtUtc = null;
+          dl.updatedAtUtc = ts;
+          changed = true;
+        }
+      }
+    }
+    if (ids.historyIds?.length) {
+      const set = new Set(ids.historyIds);
+      for (const h of this.state.checkHistory) {
+        if (set.has(h.id) && h.deletedAtUtc) {
+          h.deletedAtUtc = null;
+          changed = true;
+        }
+      }
+    }
+    if (changed) await this.persist();
+  }
+
   async getPreference(key: string): Promise<string | null> {
     return this.state.preferences[key] ?? null;
   }
@@ -415,6 +507,14 @@ export class LocalVaultAdapter implements IVaultStore {
       documents: this.state.documents.filter((d) => !d.deletedAtUtc),
       deadlines: this.state.deadlines.filter((d) => !d.deletedAtUtc),
       checkHistory: this.state.checkHistory.filter((h) => !h.deletedAtUtc),
+    };
+  }
+
+  async exportSyncSnapshot(): Promise<VaultSnapshot> {
+    return {
+      documents: [...this.state.documents],
+      deadlines: [...this.state.deadlines],
+      checkHistory: [...this.state.checkHistory],
     };
   }
 

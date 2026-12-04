@@ -17,6 +17,7 @@ import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import { formatCountdownLabel, formatMinorCurrency, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
+import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { Portal } from '../components/Portal';
 
 const ACTION_CHECKLISTS: Record<DeadlineType, string[]> = {
@@ -51,10 +52,11 @@ interface MobileRadarScreenProps {
   services: AppServices;
   deadlines: DeadlineRecord[];
   onRefresh: () => Promise<void>;
+  onClearDeadlines: (ids?: string[]) => Promise<void>;
   onToast: (msg: string) => void;
 }
 
-export function MobileRadarScreen({ services, deadlines, onRefresh, onToast }: MobileRadarScreenProps) {
+export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadlines, onToast }: MobileRadarScreenProps) {
   const [filter, setFilter] = useState<'all' | 'urgent' | 'subs' | 'returns' | 'refill'>('all');
   const [activeSheetItem, setActiveSheetItem] = useState<DeadlineRecord | null>(null);
   const [showAddSheet, setShowAddSheet] = useState(false);
@@ -253,6 +255,19 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onToast }: M
       </div>
 
       {/* SCANNABLE TIMELINE ROWS */}
+      {visibleDeadlines.length > 0 && (
+        <div className="flex items-center justify-between px-0.5">
+          <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+            {visibleDeadlines.length} reminder{visibleDeadlines.length === 1 ? '' : 's'}
+          </span>
+          <ConfirmClearButton
+            compact
+            label={filter === 'all' ? 'Clear All' : 'Clear Filtered'}
+            onConfirm={() => onClearDeadlines(filter === 'all' ? undefined : visibleDeadlines.map((d) => d.id))}
+          />
+        </div>
+      )}
+
       {visibleDeadlines.length === 0 ? (
         <div className="card-atelier rounded-2xl p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
           No deadlines in this filter. Tap + Add or scan a receipt.

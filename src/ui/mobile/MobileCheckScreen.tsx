@@ -45,6 +45,7 @@ import type { QrInspectionResult } from '../../core/engines/qrGuard';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
 import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeShieldBridge';
+import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { EnsembleGauge } from '../components/EnsembleGauge';
 import { QrScannerModal } from '../components/QrScannerModal';
 
@@ -100,6 +101,7 @@ interface MobileCheckScreenProps {
   onSavedToVault: () => Promise<void>;
   onSavedToRadar: () => Promise<void>;
   onHistoryAdded: () => Promise<void>;
+  onClearHistory: () => Promise<void>;
   onToast: (msg: string, undoAction?: () => Promise<void>) => void;
 }
 
@@ -119,6 +121,7 @@ export function MobileCheckScreen({
   onSavedToVault,
   onSavedToRadar,
   onHistoryAdded,
+  onClearHistory,
   onToast,
 }: MobileCheckScreenProps) {
   const [inputText, setInputText] = useState(initialText ?? '');
@@ -673,8 +676,11 @@ export function MobileCheckScreen({
           {/* MINIMAL RECENT LIST */}
           {checkHistory.length > 0 && (
             <div className="space-y-2 pt-1">
-              <div className="text-xs font-semibold px-0.5" style={{ color: 'var(--text-muted)' }}>
-                Recent Checks
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+                  Recent Checks
+                </span>
+                <ConfirmClearButton compact label="Clear All" onConfirm={onClearHistory} />
               </div>
               <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
                 {checkHistory.slice(0, 3).map((h) => {

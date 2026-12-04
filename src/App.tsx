@@ -127,6 +127,9 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const bgHiddenAtRef = useRef<number | null>(null);
   const pinHashRef = useRef<string>('');
+  const vaultParamsRef = useRef({ query: vaultQuery, filterType: vaultFilter, pinnedOnly });
+  vaultParamsRef.current = { query: vaultQuery, filterType: vaultFilter, pinnedOnly };
+  const vaultReqSeqRef = useRef(0);
 
   const showToast = useCallback((msg: string, undo?: () => Promise<void>) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -137,25 +140,81 @@ export function App() {
   }, []);
 
   const refreshVault = useCallback(
-    async (q = vaultQuery, f = vaultFilter, p = pinnedOnly) => {
+    async (q?: string, f?: DocType | 'all', p?: boolean) => {
+      const reqId = ++vaultReqSeqRef.current;
+      const targetQ = q !== undefined ? q : vaultParamsRef.current.query;
+      const targetF = f !== undefined ? f : vaultParamsRef.current.filterType;
+      const targetP = p !== undefined ? p : vaultParamsRef.current.pinnedOnly;
       let queryEmbedding: number[] | null = null;
-      if (q.trim() && services.neural.getStatus().state === 'ready') {
-        queryEmbedding = await services.neural.embed(q);
+      if (targetQ.trim() && services.neural.getStatus().state === 'ready') {
+        queryEmbedding = await services.neural.embed(targetQ);
       }
       const [docs, hist] = await Promise.all([
-        services.vault.listDocuments({ query: q, queryEmbedding, docType: f, pinnedOnly: p }),
+        services.vault.listDocuments({ query: targetQ, queryEmbedding, docType: targetF, pinnedOnly: targetP }),
         services.vault.listCheckHistory(),
       ]);
+      if (reqId !== vaultReqSeqRef.current) return;
       setDocuments(docs);
       setCheckHistory(hist);
     },
-    [services, vaultQuery, vaultFilter, pinnedOnly]
+    [services]
   );
 
   const refreshRadar = useCallback(async () => {
     const list = await services.vault.listDeadlines();
     setDeadlines(list);
   }, [services]);
+
+  const handleClearDocuments = useCallback(
+    async (ids?: string[]) => {
+      const clearedIds = await services.vault.clearDocuments(ids ? { ids } : { docType: 'all' });
+      await refreshVault();
+      if (clearedIds.length === 0) return;
+      showToast(
+        `Cleared ${clearedIds.length} Vault item${clearedIds.length === 1 ? '' : 's'}`,
+        async () => {
+          await services.vault.restoreDeleted({ documentIds: clearedIds });
+          await refreshVault();
+          showToast('Restored Vault items.');
+        }
+      );
+    },
+    [services, refreshVault, showToast]
+  );
+
+  const handleClearDeadlines = useCallback(
+    async (ids?: string[]) => {
+      const clearedIds = await services.vault.clearDeadlines(ids);
+      await refreshRadar();
+      if (clearedIds.length === 0) return;
+      showToast(
+        `Cleared ${clearedIds.length} Radar item${clearedIds.length === 1 ? '' : 's'}`,
+        async () => {
+          await services.vault.restoreDeleted({ deadlineIds: clearedIds });
+          await refreshRadar();
+          showToast('Restored Radar reminders.');
+        }
+      );
+    },
+    [services, refreshRadar, showToast]
+  );
+
+  const handleClearCheckHistory = useCallback(
+    async (ids?: string[]) => {
+      const clearedIds = await services.vault.clearCheckHistory(ids);
+      await refreshVault();
+      if (clearedIds.length === 0) return;
+      showToast(
+        `Cleared ${clearedIds.length} check log${clearedIds.length === 1 ? '' : 's'}`,
+        async () => {
+          await services.vault.restoreDeleted({ historyIds: clearedIds });
+          await refreshVault();
+          showToast('Restored check history.');
+        }
+      );
+    },
+    [services, refreshVault, showToast]
+  );
 
   const runSync = useCallback(
     async (targetUser = user) => {
@@ -882,10 +941,17 @@ export function App() {
                 onSavedToVault={() => refreshVault()}
                 onSavedToRadar={refreshRadar}
                 onHistoryAdded={() => refreshVault()}
+                onClearHistory={() => handleClearCheckHistory()}
                 onToast={showToast}
               />
             ) : tab === 'radar' ? (
-              <MobileRadarScreen services={services} deadlines={deadlines} onRefresh={refreshRadar} onToast={showToast} />
+              <MobileRadarScreen
+                services={services}
+                deadlines={deadlines}
+                onRefresh={refreshRadar}
+                onClearDeadlines={handleClearDeadlines}
+                onToast={showToast}
+              />
             ) : (
               <MobileVaultScreen
                 services={services}
@@ -905,6 +971,8 @@ export function App() {
                 onFilterChange={setVaultFilter}
                 onPinnedOnlyChange={setPinnedOnly}
                 onRefresh={() => refreshVault()}
+                onClearDocuments={handleClearDocuments}
+                onClearHistory={handleClearCheckHistory}
                 onSendToCheck={(txt) => {
                   setGatekeeperUrl(null);
                   setNativeApkReport(null);
@@ -933,10 +1001,17 @@ export function App() {
               onSavedToVault={() => refreshVault()}
               onSavedToRadar={refreshRadar}
               onHistoryAdded={() => refreshVault()}
+              onClearHistory={() => handleClearCheckHistory()}
               onToast={showToast}
             />
           ) : tab === 'radar' ? (
-            <RadarTab services={services} deadlines={deadlines} onRefresh={refreshRadar} onToast={showToast} />
+            <RadarTab
+              services={services}
+              deadlines={deadlines}
+              onRefresh={refreshRadar}
+              onClearDeadlines={handleClearDeadlines}
+              onToast={showToast}
+            />
           ) : (
             <VaultTab
               services={services}
@@ -956,6 +1031,8 @@ export function App() {
               onFilterChange={setVaultFilter}
               onPinnedOnlyChange={setPinnedOnly}
               onRefresh={() => refreshVault()}
+              onClearDocuments={handleClearDocuments}
+              onClearHistory={handleClearCheckHistory}
               onSendToCheck={(txt) => {
                 setGatekeeperUrl(null);
                 setNativeApkReport(null);

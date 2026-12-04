@@ -26,6 +26,7 @@ import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
 import { exportOrShareTextFile, isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
+import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { NativeSwitch } from '../components/NativeSwitch';
 import { Portal } from '../components/Portal';
 
@@ -47,6 +48,8 @@ interface MobileVaultScreenProps {
   onFilterChange: (f: DocType | 'all') => void;
   onPinnedOnlyChange: (p: boolean) => void;
   onRefresh: () => Promise<void>;
+  onClearDocuments: (ids?: string[]) => Promise<void>;
+  onClearHistory: (ids?: string[]) => Promise<void>;
   onSendToCheck: (text: string) => void;
   onToast: (msg: string) => void;
 }
@@ -78,6 +81,8 @@ export function MobileVaultScreen({
   onFilterChange,
   onPinnedOnlyChange,
   onRefresh,
+  onClearDocuments,
+  onClearHistory,
   onSendToCheck,
   onToast,
 }: MobileVaultScreenProps) {
@@ -431,60 +436,86 @@ export function MobileVaultScreen({
             No documents match. Tap + to scan or use Auto Inbox.
           </div>
         ) : (
-          <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
-            {documents.map((doc) => {
-              const checked = selectedIds.has(doc.id);
-              return (
-                <div
-                  key={doc.id}
-                  onClick={() => {
-                    triggerHaptic(5);
-                    if (selectMode) toggleDoc(doc.id);
-                    else setDetailDoc(doc);
-                  }}
-                  className="p-3.5 flex items-center justify-between gap-3 cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {selectMode ? (
-                      <span style={{ color: checked ? 'var(--accent)' : 'var(--text-muted)' }}>
-                        {checked ? <CheckSquare className="w-4.5 h-4.5" /> : <Square className="w-4.5 h-4.5" />}
-                      </span>
-                    ) : (
-                      <span
-                        className="w-9 h-9 rounded-xl surface-subtle flex items-center justify-center shrink-0"
-                        style={{ color: 'var(--accent)' }}
-                      >
-                        <FileText className="w-4 h-4" />
-                      </span>
-                    )}
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold truncate flex items-center gap-1.5">
-                        <span className="truncate">{doc.title}</span>
-                        {doc.pinned && <Pin className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />}
-                      </div>
-                      <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        {doc.docType} · {doc.merchant ? `${doc.merchant} · ` : ''}
-                        {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
+          <>
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                {documents.length} item{documents.length === 1 ? '' : 's'}
+                {filterType !== 'all' || pinnedOnly || query.trim() ? ' (filtered)' : ''}
+              </span>
+              <ConfirmClearButton
+                compact
+                label={filterType !== 'all' || pinnedOnly || query.trim() ? 'Clear Filtered' : 'Clear All'}
+                onConfirm={() =>
+                  onClearDocuments(
+                    filterType !== 'all' || pinnedOnly || query.trim()
+                      ? documents.map((d) => d.id)
+                      : undefined
+                  )
+                }
+              />
+            </div>
+            <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+              {documents.map((doc) => {
+                const checked = selectedIds.has(doc.id);
+                return (
+                  <div
+                    key={doc.id}
+                    onClick={() => {
+                      triggerHaptic(5);
+                      if (selectMode) toggleDoc(doc.id);
+                      else setDetailDoc(doc);
+                    }}
+                    className="p-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {selectMode ? (
+                        <span style={{ color: checked ? 'var(--accent)' : 'var(--text-muted)' }}>
+                          {checked ? <CheckSquare className="w-4.5 h-4.5" /> : <Square className="w-4.5 h-4.5" />}
+                        </span>
+                      ) : (
+                        <span
+                          className="w-9 h-9 rounded-xl surface-subtle flex items-center justify-center shrink-0"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          <FileText className="w-4 h-4" />
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold truncate flex items-center gap-1.5">
+                          <span className="truncate">{doc.title}</span>
+                          {doc.pinned && <Pin className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />}
+                        </div>
+                        <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          {doc.docType} · {doc.merchant ? `${doc.merchant} · ` : ''}
+                          {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {doc.amountMinor ? (
-                    <span className="mono-tabular text-xs font-bold shrink-0">
-                      {formatMinorCurrency(doc.amountMinor, doc.currency)}
-                    </span>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
+                    {doc.amountMinor ? (
+                      <span className="mono-tabular text-xs font-bold shrink-0">
+                        {formatMinorCurrency(doc.amountMinor, doc.currency)}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )
       ) : checkHistory.length === 0 ? (
         <div className="card-atelier rounded-2xl p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
           Scan log is empty.
         </div>
       ) : (
-        <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+        <>
+          <div className="flex items-center justify-between px-0.5">
+            <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+              {checkHistory.length} log entr{checkHistory.length === 1 ? 'y' : 'ies'}
+            </span>
+            <ConfirmClearButton compact label="Clear All" onConfirm={() => onClearHistory()} />
+          </div>
+          <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
           {checkHistory.map((h) => {
             const dotColor =
               h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)';
@@ -507,7 +538,8 @@ export function MobileVaultScreen({
               </div>
             );
           })}
-        </div>
+          </div>
+        </>
       )}
 
       {/* DOCUMENT DETAIL SHEET */}

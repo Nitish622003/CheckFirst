@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LocalVaultAdapter } from '../../../adapters/free/localVaultAdapter';
 import { syncLocalThreatFeed } from '../../../adapters/cloud/edgeThreatClient';
 import { GmailAutoSyncAdapter, decodeBase64UrlUtf8, parseGmailApiPayloadToText } from '../../../adapters/cloud/gmailAutoSyncAdapter';
 import type { CheckHistoryRecord, DeadlineRecord, DocumentRecord, NeuralStatus } from '../../domain/types';
@@ -235,12 +236,17 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
       saveDocument: async (d) => { storedDocs.push(d); },
       togglePinDocument: async () => {},
       deleteDocument: async () => {},
+      clearDocuments: async () => [],
       listDeadlines: async () => storedDeadlines,
       saveDeadline: async (dl) => { storedDeadlines.push(dl); },
       updateDeadlineStatus: async () => {},
       deleteDeadline: async () => {},
+      clearDeadlines: async () => [],
       listCheckHistory: async () => storedHist,
       saveCheckHistory: async (h) => { storedHist.push(h); },
+      deleteCheckHistory: async () => {},
+      clearCheckHistory: async () => [],
+      restoreDeleted: async () => {},
       getPreference: async () => null,
       setPreference: async () => {},
       exportRawSnapshot: async () => ({ documents: storedDocs, deadlines: storedDeadlines, checkHistory: storedHist }),
@@ -642,5 +648,46 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
       updatedAtUtc: '2026-11-29T00:00:00.000Z',
     });
     expect(draft).toContain('Medicine Refill');
+  });
+
+  it('filters Vault documents strictly by docType and supports Clear All + Undo across sections', async () => {
+    const vault = new LocalVaultAdapter();
+    await vault.init();
+
+    const allDocs = await vault.listDocuments({ docType: 'all' });
+    expect(allDocs.length).toBeGreaterThanOrEqual(4);
+
+    const ticketOnly = await vault.listDocuments({ docType: 'ticket' });
+    expect(ticketOnly.length).toBeGreaterThan(0);
+    expect(ticketOnly.every((d) => d.docType === 'ticket')).toBe(true);
+
+    const contractOnly = await vault.listDocuments({ docType: 'contract' });
+    expect(contractOnly.length).toBeGreaterThan(0);
+    expect(contractOnly.every((d) => d.docType === 'contract')).toBe(true);
+
+    // Clear filtered tickets -> restore -> clear all documents/deadlines/history
+    const clearedTicketIds = await vault.clearDocuments({ docType: 'ticket' });
+    expect(clearedTicketIds.length).toBe(ticketOnly.length);
+    expect(await vault.listDocuments({ docType: 'ticket' })).toHaveLength(0);
+    expect((await vault.listDocuments({ docType: 'contract' })).length).toBe(contractOnly.length);
+
+    await vault.restoreDeleted({ documentIds: clearedTicketIds });
+    expect((await vault.listDocuments({ docType: 'ticket' })).length).toBe(ticketOnly.length);
+
+    const allDocIds = await vault.clearDocuments({ docType: 'all' });
+    const allDlIds = await vault.clearDeadlines();
+    const allHistIds = await vault.clearCheckHistory();
+    expect(allDocIds.length).toBe(allDocs.length);
+    expect(allDlIds.length).toBeGreaterThan(0);
+    expect(allHistIds.length).toBeGreaterThan(0);
+
+    expect(await vault.listDocuments({ docType: 'all' })).toHaveLength(0);
+    expect(await vault.listDeadlines()).toHaveLength(0);
+    expect(await vault.listCheckHistory()).toHaveLength(0);
+
+    // Tombstones remain available for cloud sync so cleared demo data is not resurrected
+    const syncSnap = await vault.exportSyncSnapshot();
+    expect(syncSnap.documents.every((d) => Boolean(d.deletedAtUtc))).toBe(true);
+    expect(syncSnap.deadlines.every((dl) => Boolean(dl.deletedAtUtc))).toBe(true);
   });
 });

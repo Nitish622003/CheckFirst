@@ -79,7 +79,7 @@ export class SupabaseSyncAdapter implements ISyncEngine {
     this.setStatus({ state: 'syncing', message: 'Syncing encrypted local records with Supabase...' });
 
     try {
-      const snap = await vault.exportRawSnapshot();
+      const snap = (await vault.exportSyncSnapshot?.()) ?? (await vault.exportRawSnapshot());
       const syncKey = volatileSyncPassphrase
         ? await deriveDeterministicSyncKey(volatileSyncPassphrase, user.id)
         : null;

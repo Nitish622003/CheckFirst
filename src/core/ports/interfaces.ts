@@ -55,15 +55,21 @@ export interface IVaultStore {
   saveDocument(doc: DocumentRecord): Promise<void>;
   togglePinDocument(id: string): Promise<void>;
   deleteDocument(id: string): Promise<void>;
+  clearDocuments(filter?: { docType?: DocumentRecord['docType'] | 'all'; ids?: string[] }): Promise<string[]>;
   listDeadlines(): Promise<DeadlineRecord[]>;
   saveDeadline(deadline: DeadlineRecord): Promise<void>;
   updateDeadlineStatus(id: string, status: DeadlineRecord['status']): Promise<void>;
   deleteDeadline(id: string): Promise<void>;
+  clearDeadlines(ids?: string[]): Promise<string[]>;
   listCheckHistory(): Promise<CheckHistoryRecord[]>;
   saveCheckHistory(entry: CheckHistoryRecord): Promise<void>;
+  deleteCheckHistory(id: string): Promise<void>;
+  clearCheckHistory(ids?: string[]): Promise<string[]>;
+  restoreDeleted(ids: { documentIds?: string[]; deadlineIds?: string[]; historyIds?: string[] }): Promise<void>;
   getPreference(key: string): Promise<string | null>;
   setPreference(key: string, value: string): Promise<void>;
   exportRawSnapshot(): Promise<VaultSnapshot>;
+  exportSyncSnapshot?(): Promise<VaultSnapshot>;
   importRawSnapshot(snapshot: VaultSnapshot): Promise<number>;
 }
 
