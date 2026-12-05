@@ -477,15 +477,25 @@ export function MobileVaultScreen({
                 const checked = selectedIds.has(doc.id);
                 const displayTitle = resolveCleanDocTitle(doc.title, doc.rawText);
                 const dateLabel = formatShortDate(doc.docDateUtc ?? doc.createdAtUtc);
+                const handleActivateRow = () => {
+                  triggerHaptic(5);
+                  if (selectMode) toggleDoc(doc.id);
+                  else {
+                    setEditingDoc(false);
+                    setDetailDoc(doc);
+                  }
+                };
                 return (
                   <div
                     key={doc.id}
-                    onClick={() => {
-                      triggerHaptic(5);
-                      if (selectMode) toggleDoc(doc.id);
-                      else {
-                        setEditingDoc(false);
-                        setDetailDoc(doc);
+                    role="button"
+                    tabIndex={0}
+                    onClick={handleActivateRow}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleActivateRow();
                       }
                     }}
                     className="tactile px-4 py-4 flex items-start justify-between gap-3.5 cursor-pointer"

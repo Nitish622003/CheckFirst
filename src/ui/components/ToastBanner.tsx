@@ -4,6 +4,7 @@ import type { ThemeId } from '../../core/domain/types';
 export interface ToastItem {
   msg: string;
   undo?: () => Promise<void>;
+  actionLabel?: string;
 }
 
 interface ToastBannerProps {
@@ -55,7 +56,7 @@ export function ToastBanner({ toast, activeTheme, onDismiss }: ToastBannerProps)
       }}
     >
       <Icon className="w-4 h-4 shrink-0" style={{ color: iconColor }} />
-      <span className="truncate sm:whitespace-normal">{toast.msg}</span>
+      <span className="line-clamp-3 break-words">{toast.msg}</span>
 
       {toast.undo && (
         <button
@@ -71,7 +72,7 @@ export function ToastBanner({ toast, activeTheme, onDismiss }: ToastBannerProps)
             color: '#7DD3FC',
           }}
         >
-          Undo
+          {toast.actionLabel ?? 'Undo'}
         </button>
       )}
 

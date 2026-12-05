@@ -323,5 +323,30 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
       </Portal>
     );
     expect(portalHtml).toBe('');
+
+    const updateToastHtml = renderToStaticMarkup(
+      <ToastBanner
+        toast={{ msg: 'App update ready offline', undo: vi.fn(noopAsync), actionLabel: 'Reload' }}
+        activeTheme="dark-graphite"
+        onDismiss={noop}
+      />
+    );
+    expect(updateToastHtml).toContain('App update ready offline');
+    expect(updateToastHtml).toContain('Reload');
+
+    const guardRulesHtml = renderToStaticMarkup(
+      <GuardTab
+        threatFeedInfo={{ loaded: true, domains: 302, verified: true }}
+        neuralStatus={{ state: 'ready', progressPct: 100, detail: 'Active', modelName: 'MiniLM' }}
+        autoFileEnabled={true}
+        onToggleAutoFile={noop}
+        onScanScreenshotsNow={noopAsync}
+        onApkSelected={noopAsync}
+        onRefreshThreatFeed={noopAsync}
+        onOpenPermissions={noop}
+        onToast={noop}
+      />
+    );
+    expect(guardRulesHtml).toContain('My Allow &amp; Block Rules');
   });
 });

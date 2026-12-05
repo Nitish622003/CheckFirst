@@ -1,6 +1,7 @@
 import { parse as parseDomain } from 'tldts';
 import type { RiskLevel, UrlXRayReport } from '../domain/types';
 import { isKnownThreatDomain } from './bloomThreatEngine';
+import { isUserBlocked, isUserTrusted } from './userTrustList';
 
 const SHORTENERS = new Set(['bit.ly', 'tinyurl.com', 't.co', 'rb.gy', 'cutt.ly', 'is.gd', 'ow.ly', 'shorturl.at']);
 const RISKY_TLDS = new Set(['xyz', 'top', 'click', 'loan', 'buzz', 'support', 'tk', 'ml', 'ga', 'cf', 'gq', 'vip']);
@@ -125,12 +126,19 @@ export function inspectUrlsXRay(text: string): UrlXRayReport[] {
       const isPersonalHandle =
         /^(?:\d{10}|[a-z0-9._-]+@(?:okicici|okaxis|oksbi|okhdfcbank|ybl|ibl|axl|paytm|apl))$/i.test(pa) && !mc;
 
+      const userBlockedUpi = isUserBlocked(pa);
+      const userTrustedUpi = !userBlockedUpi && isUserTrusted(pa);
+
       const reasons: string[] = [
         isCollectOrMandate
           ? `Collect / auto-debit mandate to "${pa}"${am ? ` for ₹${am}` : ''} — approving sends money OUT`
           : `UPI payment link to "${pa}"${am ? ` for ₹${am}` : ' (editable amount)'}`,
       ];
-      if (isPersonalHandle) {
+      if (userBlockedUpi) {
+        reasons.unshift('Personal blocklist: you blocked this payee ID');
+      } else if (userTrustedUpi) {
+        reasons.unshift('Trusted payee ID in your allowlist');
+      } else if (isPersonalHandle) {
         reasons.push('Personal UPI ID without merchant code');
       }
 
@@ -157,7 +165,7 @@ export function inspectUrlsXRay(text: string): UrlXRayReport[] {
           isPersonalHandle,
           amountEditable: !am,
         },
-        risk: 'high',
+        risk: userBlockedUpi || isCollectOrMandate || !userTrustedUpi ? 'high' : 'low',
         reasons,
       });
       continue;
@@ -214,6 +222,8 @@ export function inspectUrlsXRay(text: string): UrlXRayReport[] {
     const isShortener = SHORTENERS.has(rootDomain);
     const inThreatBloom = isKnownThreatDomain(host) || isKnownThreatDomain(rootDomain);
     const spoofedBrand = detectTyposquatBrand(rootDomain);
+    const userBlockedDomain = isUserBlocked(host) || isUserBlocked(rootDomain);
+    const userTrustedDomain = !userBlockedDomain && (isUserTrusted(host) || isUserTrusted(rootDomain));
 
     const strippedTrackers: string[] = [];
     const clean = new URL(parsed.toString());
@@ -229,6 +239,10 @@ export function inspectUrlsXRay(text: string): UrlXRayReport[] {
     const reasons: string[] = [];
     let risk: RiskLevel = 'low';
 
+    if (userBlockedDomain) {
+      reasons.push('Personal blocklist: manually blocked by you');
+      risk = 'high';
+    }
     if (hasAuthoritySpoof) {
       reasons.push(`Embedded "@${host}" credential spoof hides true destination`);
       risk = 'high';
@@ -264,6 +278,10 @@ export function inspectUrlsXRay(text: string): UrlXRayReport[] {
     if (subdomain.split('.').length >= 2 || /login|verify|kyc|secure|update/i.test(subdomain)) {
       reasons.push(`Deceptive subdomain prefix "${subdomain}"`);
       risk = 'high';
+    }
+    if (userTrustedDomain && !hasAuthoritySpoof && !isRawIp && !isPunycode) {
+      reasons.splice(0, reasons.length, 'Trusted by your personal allowlist');
+      risk = 'low';
     }
     if (reasons.length === 0) {
       reasons.push('Standard domain structure (still confirm sender identity)');

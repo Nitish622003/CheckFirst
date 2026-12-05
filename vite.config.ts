@@ -18,6 +18,7 @@ export default defineConfig({
           'vendor-react': ['react', 'react-dom', 'lucide-react', 'gsap'],
           'vendor-pdf': ['pdfjs-dist'],
           'vendor-ocr': ['tesseract.js'],
+          'vendor-nlp': ['chrono-node', 'tldts'],
         },
       },
     },

@@ -167,6 +167,7 @@ export function CheckTab({
     handleSaveToVault,
     handleTrackDeadlines,
     handleInspectQr,
+    handleTrustOrBlockTarget,
     interactiveTotalMinor,
     perPersonMinor,
     badgeColors,
@@ -687,7 +688,27 @@ export function CheckTab({
                           {u.reasons.join(' • ')}
                         </div>
                       </div>
-                      <div className="flex gap-1.5 shrink-0">
+                      <div className="flex flex-wrap gap-1.5 shrink-0">
+                        {u.rootDomain && (u.scheme === 'http' || u.scheme === 'https' || u.scheme === 'upi') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleTrustOrBlockTarget(u.rootDomain, 'allow')}
+                              className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold"
+                              style={{ backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)' }}
+                            >
+                              Trust
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleTrustOrBlockTarget(u.rootDomain, 'block')}
+                              className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold"
+                              style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)' }}
+                            >
+                              Block
+                            </button>
+                          </>
+                        )}
                         {u.isShortener && (
                           <button
                             onClick={() => {

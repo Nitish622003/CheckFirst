@@ -32,6 +32,13 @@ import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../apkInspe
 import { buildAutoDeadlines, buildAutoVaultDocument, hasMatchingDocument, shouldAutoFileAnalysis } from '../autoFilingEngine';
 import { analyzeBillMath } from '../billMathEngine';
 import { buildBloomFilterBytes, checkDomainInBloom, isKnownThreatDomain, loadVerifiedBloomFeed } from '../bloomThreatEngine';
+import {
+  addUserTrustRule,
+  clearUserTrustLists,
+  getUserTrustLists,
+  normalizeTrustRuleKey,
+  removeUserTrustRule,
+} from '../userTrustList';
 import { analyzeCareDocument } from '../careEngine';
 import { buildPrintableClaimHtml, computeBundleSummary, exportSelectedVaultBak } from '../claimBundleEngine';
 import { analyzeFinePrint } from '../finePrintEngine';
@@ -734,5 +741,38 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     expect(formatDocTypeLabel('contract')).toBe('Contract');
     expect(formatShortDate('2026-11-24T06:10:00.000Z')).toContain('2026');
     expect(splitStructuredLines('Signal one: suspicious domain; Next step: verify in app')).toHaveLength(2);
+  });
+
+  it('normalizes personal allowlist & blocklist rules and overrides scam URL scoring safely', () => {
+    clearUserTrustLists();
+    try {
+      expect(normalizeTrustRuleKey('https://www.Merchant.Example.com/pay?id=1')).toBe('merchant.example.com');
+      expect(normalizeTrustRuleKey('upi://pay?pa=coffee@okaxis&pn=Cafe')).toBe('coffee@okaxis');
+
+      const blockedRes = addUserTrustRule('shady-promo.example.org', 'block');
+      expect(blockedRes.ok).toBe(true);
+      const scamRep = analyzeScamMessage('Visit https://sub.shady-promo.example.org/claim for offer');
+      expect(scamRep.riskLevel).toBe('high');
+      expect(scamRep.findings.some((f) => f.tag === 'PERSONAL BLOCKLIST')).toBe(true);
+
+      // Moving same domain to allowlist overrides false positives while clearing blocklist
+      const allowedRes = addUserTrustRule('shady-promo.example.org', 'allow');
+      expect(allowedRes.lists.blocklist).toHaveLength(0);
+      expect(allowedRes.lists.allowlist).toContain('shady-promo.example.org');
+
+      const xrayAllowed = inspectUrlsXRay('https://sub.shady-promo.example.org/claim')[0];
+      expect(xrayAllowed?.risk).toBe('low');
+      expect(xrayAllowed?.reasons[0]).toContain('Trusted by your personal allowlist');
+
+      // Authority @ spoofing must still stay blocked even if root domain was trusted
+      const spoofed = inspectUrlsXRay('https://hdfc.com@sub.shady-promo.example.org/login')[0];
+      expect(spoofed?.hasAuthoritySpoof).toBe(true);
+      expect(spoofed?.risk).toBe('high');
+
+      removeUserTrustRule('shady-promo.example.org', 'allow');
+      expect(getUserTrustLists().allowlist).toHaveLength(0);
+    } finally {
+      clearUserTrustLists();
+    }
   });
 });

@@ -25,6 +25,13 @@ import {
 import type { NeuralStatus } from '../../core/domain/types';
 import { SEED_THREAT_DOMAINS_LIST } from '../../core/engines/threatSeedList';
 import {
+  addUserTrustRule,
+  getUserTrustLists,
+  removeUserTrustRule,
+  type TrustRuleKind,
+  type UserTrustLists,
+} from '../../core/engines/userTrustList';
+import {
   configureNativeAutomation,
   fetchNativeShieldStatus,
   isNativeAndroidApp,
@@ -73,6 +80,9 @@ export function GuardTab({
     feedUrl: '',
   });
   const [feedUrlInput, setFeedUrlInput] = useState(() => getConfiguredThreatFeedUrl() ?? '');
+  const [trustLists, setTrustLists] = useState<UserTrustLists>(() => getUserTrustLists());
+  const [ruleInput, setRuleInput] = useState('');
+  const [ruleKind, setRuleKind] = useState<TrustRuleKind>('block');
   const [setupDismissed, setSetupDismissed] = useState(() => {
     try {
       return typeof localStorage !== 'undefined' && localStorage.getItem('checkfirst_shield_setup_dismissed') === '1';
@@ -88,12 +98,38 @@ export function GuardTab({
     });
   }, []);
 
+  async function syncNativeBlockedList(userBlocked: string[]) {
+    const merged = Array.from(new Set([...SEED_THREAT_DOMAINS_LIST, ...userBlocked]));
+    const updated = await configureNativeAutomation({ blockedDomains: merged });
+    setNativeStatus(updated);
+  }
+
+  function handleAddTrustRule() {
+    const res = addUserTrustRule(ruleInput, ruleKind);
+    if (!res.ok) {
+      onToast('Enter a valid domain (e.g. site.com) or UPI ID (name@bank).');
+      return;
+    }
+    setTrustLists(res.lists);
+    setRuleInput('');
+    void syncNativeBlockedList(res.lists.blocklist);
+    onToast(ruleKind === 'allow' ? `Added "${res.key}" to Trusted allowlist.` : `Blocked "${res.key}" in local Guard.`);
+  }
+
+  function handleRemoveTrustRule(key: string, kind: TrustRuleKind) {
+    const updatedLists = removeUserTrustRule(key, kind);
+    setTrustLists(updatedLists);
+    void syncNativeBlockedList(updatedLists.blocklist);
+    onToast(`Removed "${key}" from ${kind === 'allow' ? 'Allowlist' : 'Blocklist'}.`);
+  }
+
   async function handleSaveFeedUrl() {
     try {
       const cleaned = setCustomThreatFeedUrl(feedUrlInput);
+      const merged = Array.from(new Set([...SEED_THREAT_DOMAINS_LIST, ...trustLists.blocklist]));
       const updated = await configureNativeAutomation({
         feedUrl: cleaned,
-        blockedDomains: SEED_THREAT_DOMAINS_LIST,
+        blockedDomains: merged,
       });
       setNativeStatus(updated);
       await onRefreshThreatFeed();
@@ -105,7 +141,8 @@ export function GuardTab({
 
   async function handleToggleDns() {
     const next = !nativeStatus.dnsShieldActive;
-    const res = await toggleAndroidDnsShield(next, SEED_THREAT_DOMAINS_LIST);
+    const merged = Array.from(new Set([...SEED_THREAT_DOMAINS_LIST, ...trustLists.blocklist]));
+    const res = await toggleAndroidDnsShield(next, merged);
     setNativeStatus((prev) => ({ ...prev, dnsShieldActive: res.active }));
     onToast(res.reason ?? (res.active ? 'DNS Shield On' : 'DNS Shield Off'));
   }
@@ -617,6 +654,110 @@ export function GuardTab({
             }
           />
         </div>
+      </div>
+
+      {/* PERSONAL ALLOW & BLOCK RULES */}
+      <div className="card-atelier p-4 rounded-2xl space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-semibold">My Allow &amp; Block Rules</div>
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              Override false alarms or block custom scam domains &amp; UPI IDs
+            </p>
+          </div>
+          <span className="pill-atelier px-2 py-0.5 text-[10.5px] font-semibold surface-subtle tabular">
+            {trustLists.allowlist.length + trustLists.blocklist.length} Rules
+          </span>
+        </div>
+
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+          <div className="flex p-0.5 surface-subtle rounded-lg shrink-0">
+            {(
+              [
+                { id: 'block', label: 'Block' },
+                { id: 'allow', label: 'Trust' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setRuleKind(opt.id)}
+                className="px-2.5 py-1 rounded-md text-[11px] font-semibold"
+                style={{
+                  backgroundColor: ruleKind === opt.id ? 'var(--bg-card)' : 'transparent',
+                  color:
+                    ruleKind === opt.id
+                      ? opt.id === 'block'
+                        ? 'var(--danger-fg)'
+                        : 'var(--safe-fg)'
+                      : 'var(--text-muted)',
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            value={ruleInput}
+            onChange={(e) => setRuleInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddTrustRule();
+              }
+            }}
+            placeholder="domain.com or handle@upi"
+            className="flex-1 min-w-0 px-3 py-2 surface-subtle control-atelier text-[11px] mono-tabular outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleAddTrustRule}
+            className="tactile control-atelier px-3 py-2 text-[11px] font-semibold shrink-0"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+          >
+            Add
+          </button>
+        </div>
+
+        {(trustLists.allowlist.length > 0 || trustLists.blocklist.length > 0) && (
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {trustLists.blocklist.map((entry) => (
+              <span
+                key={`block:${entry}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] mono-tabular font-semibold"
+                style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)', border: '1px solid var(--danger-border)' }}
+              >
+                <span>Block: {entry}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove blocked rule ${entry}`}
+                  onClick={() => handleRemoveTrustRule(entry, 'block')}
+                  className="hover:opacity-75"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+            {trustLists.allowlist.map((entry) => (
+              <span
+                key={`allow:${entry}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] mono-tabular font-semibold"
+                style={{ backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)', border: '1px solid var(--safe-border)' }}
+              >
+                <span>Trust: {entry}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove trusted rule ${entry}`}
+                  onClick={() => handleRemoveTrustRule(entry, 'allow')}
+                  className="hover:opacity-75"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* APK INSPECTOR */}

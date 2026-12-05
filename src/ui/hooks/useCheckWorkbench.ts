@@ -16,6 +16,7 @@ import {
   shouldAutoFileAnalysis,
 } from '../../core/engines/autoFilingEngine';
 import type { QrInspectionResult } from '../../core/engines/qrGuard';
+import { addUserTrustRule, type TrustRuleKind } from '../../core/engines/userTrustList';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, newId, nowUtc, truncateAtWord } from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
@@ -429,6 +430,18 @@ export function useCheckWorkbench({
     onSwitchToReport?.();
   }
 
+  async function handleTrustOrBlockTarget(rawTarget: string, kind: TrustRuleKind) {
+    const res = addUserTrustRule(rawTarget, kind);
+    if (!res.ok) {
+      onToast('Could not parse domain or UPI ID for rule.');
+      return;
+    }
+    onToast(kind === 'allow' ? `Trusted "${res.key}" in your allowlist.` : `Blocked "${res.key}" in Guard.`);
+    if (inputText.trim()) {
+      await executeAnalysis(inputText, preferredMode, false);
+    }
+  }
+
   const interactiveSubtotalMinor = editableItems
     .filter((it) => it.included)
     .reduce((sum, it) => sum + it.totalMinor, 0);
@@ -480,6 +493,7 @@ export function useCheckWorkbench({
     handleSaveToVault,
     handleTrackDeadlines,
     handleInspectQr,
+    handleTrustOrBlockTarget,
     interactiveSubtotalMinor,
     interactiveTotalMinor,
     perPersonMinor,

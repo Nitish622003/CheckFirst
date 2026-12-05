@@ -20,7 +20,23 @@ if (
   window.location.protocol.startsWith('http')
 ) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => {});
+    void navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          window.dispatchEvent(new CustomEvent('checkfirst:sw-update', { detail: reg.waiting }));
+        }
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              window.dispatchEvent(new CustomEvent('checkfirst:sw-update', { detail: worker }));
+            }
+          });
+        });
+      })
+      .catch(() => {});
   });
 }
 

@@ -52,10 +52,12 @@ import { ToastBanner } from './ui/components/ToastBanner';
 import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
-import { CheckTab } from './ui/tabs/CheckTab';
 import type { ProfileSection } from './ui/tabs/ProfileTab';
-import { MobileCheckScreen } from './ui/mobile/MobileCheckScreen';
 
+const CheckTab = lazy(() => import('./ui/tabs/CheckTab').then((m) => ({ default: m.CheckTab })));
+const MobileCheckScreen = lazy(() =>
+  import('./ui/mobile/MobileCheckScreen').then((m) => ({ default: m.MobileCheckScreen }))
+);
 const GuardTab = lazy(() => import('./ui/tabs/GuardTab').then((m) => ({ default: m.GuardTab })));
 const ProfileTab = lazy(() => import('./ui/tabs/ProfileTab').then((m) => ({ default: m.ProfileTab })));
 const RadarTab = lazy(() => import('./ui/tabs/RadarTab').then((m) => ({ default: m.RadarTab })));
@@ -95,7 +97,7 @@ export function App() {
   const [themePopoverOpen, setThemePopoverOpen] = useState(false);
   const [mobileCheckPane, setMobileCheckPane] = useState<'input' | 'report'>('input');
   const [theme, setTheme] = useState<ThemeId>('atelier-ivory');
-  const [toast, setToast] = useState<{ msg: string; undo?: () => Promise<void> } | null>(null);
+  const [toast, setToast] = useState<{ msg: string; undo?: () => Promise<void>; actionLabel?: string } | null>(null);
   const [autoFileEnabled, setAutoFileEnabled] = useState(true);
 
   const [user, setUser] = useState<UserSession | null>(null);
@@ -132,13 +134,29 @@ export function App() {
   vaultParamsRef.current = { query: vaultQuery, filterType: vaultFilter, pinnedOnly };
   const vaultReqSeqRef = useRef(0);
 
-  const showToast = useCallback((msg: string, undo?: () => Promise<void>) => {
+  const showToast = useCallback((msg: string, undo?: () => Promise<void>, actionLabel?: string) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    setToast({ msg, undo });
+    setToast({ msg, undo, actionLabel });
     toastTimerRef.current = window.setTimeout(() => {
       setToast((curr) => (curr?.msg === msg ? null : curr));
     }, undo ? 5000 : 2600);
   }, []);
+
+  useEffect(() => {
+    const onSwUpdate = (event: Event) => {
+      const worker = (event as CustomEvent<ServiceWorker | undefined>).detail;
+      showToast(
+        'App update ready offline',
+        async () => {
+          worker?.postMessage({ type: 'SKIP_WAITING' });
+          window.location.reload();
+        },
+        'Reload'
+      );
+    };
+    window.addEventListener('checkfirst:sw-update', onSwUpdate);
+    return () => window.removeEventListener('checkfirst:sw-update', onSwUpdate);
+  }, [showToast]);
 
   const refreshVault = useCallback(
     async (q?: string, f?: DocType | 'all', p?: boolean) => {

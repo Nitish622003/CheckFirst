@@ -157,6 +157,7 @@ export function MobileCheckScreen({
     handleSaveToVault,
     handleTrackDeadlines,
     handleInspectQr,
+    handleTrustOrBlockTarget,
     interactiveTotalMinor,
     perPersonMinor,
     badgeColors,
@@ -567,8 +568,8 @@ export function MobileCheckScreen({
                 >
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <div className="min-w-0">
-                    <div className="font-bold truncate">{al.title}</div>
-                    <div className="text-[11px] opacity-90 truncate">{al.detail}</div>
+                    <div className="font-bold leading-snug">{al.title}</div>
+                    <div className="text-[11px] opacity-90 leading-snug">{al.detail}</div>
                   </div>
                 </div>
               ))}
@@ -580,17 +581,37 @@ export function MobileCheckScreen({
           {report.urlXRay.length > 0 && (
             <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
               {report.urlXRay.map((u, i) => (
-                <div key={i} className="p-3 flex items-center justify-between gap-2">
+                <div key={i} className="p-3 flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="mono-tabular text-xs font-bold flex items-center gap-1.5 truncate">
+                    <div className="mono-tabular text-xs font-bold flex items-center gap-1.5 break-all">
                       <Link2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                      <span className="truncate">{u.subdomain ? `${u.subdomain}.${u.rootDomain}` : u.rootDomain}</span>
+                      <span>{u.subdomain ? `${u.subdomain}.${u.rootDomain}` : u.rootDomain}</span>
                     </div>
-                    <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    <div className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
                       {u.reasons[0]}
                     </div>
                   </div>
-                  <div className="flex gap-1.5 shrink-0">
+                  <div className="flex flex-wrap gap-1.5 shrink-0">
+                    {u.rootDomain && (u.scheme === 'http' || u.scheme === 'https' || u.scheme === 'upi') && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleTrustOrBlockTarget(u.rootDomain, 'allow')}
+                          className="pill-atelier px-2 py-1 text-[11px] font-semibold"
+                          style={{ backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)' }}
+                        >
+                          Trust
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleTrustOrBlockTarget(u.rootDomain, 'block')}
+                          className="pill-atelier px-2 py-1 text-[11px] font-semibold"
+                          style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)' }}
+                        >
+                          Block
+                        </button>
+                      </>
+                    )}
                     {u.isShortener && (
                       <button
                         type="button"

@@ -645,15 +645,25 @@ export function VaultTab({
             {documents.map((doc) => {
               const expanded = !selectMode && selectedDocId === doc.id;
               const isChecked = selectedIds.has(doc.id);
+              const handleToggleRow = () => {
+                if (selectMode) {
+                  triggerHaptic(5);
+                  toggleSelectedDoc(doc.id);
+                } else {
+                  setSelectedDocId(expanded ? null : doc.id);
+                }
+              };
               return (
                 <div
                   key={doc.id}
-                  onClick={() => {
-                    if (selectMode) {
-                      triggerHaptic(5);
-                      toggleSelectedDoc(doc.id);
-                    } else {
-                      setSelectedDocId(expanded ? null : doc.id);
+                  role="button"
+                  tabIndex={0}
+                  onClick={handleToggleRow}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleToggleRow();
                     }
                   }}
                   className="card-atelier p-4 space-y-2.5 cursor-pointer tactile"

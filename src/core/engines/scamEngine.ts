@@ -75,6 +75,22 @@ export function analyzeScamMessage(
 
   for (const xray of urlXRay) {
     const host = xray.subdomain ? `${xray.subdomain}.${xray.rootDomain}` : xray.rootDomain;
+    const userBlocked = xray.reasons.some((r) => r.includes('Personal blocklist'));
+    const userTrusted = xray.reasons.some(
+      (r) => r.includes('Trusted by your personal allowlist') || r.includes('Trusted payee ID')
+    );
+
+    if (userBlocked) {
+      findings.push({
+        tag: 'PERSONAL BLOCKLIST',
+        source: 'rule',
+        severity: 'high',
+        title: `Manually blocked destination "${xray.rootDomain}"`,
+        detail: 'Blocked by your personal domain / UPI blocklist inside Guard.',
+        excerpt: xray.rawUrl,
+      });
+      ruleScore += 65;
+    }
     if (xray.hasAuthoritySpoof) {
       findings.push({
         tag: 'URL @ SPOOFING',
@@ -86,7 +102,7 @@ export function analyzeScamMessage(
       });
       ruleScore += 55;
     }
-    if (xray.isUpiCollect) {
+    if (xray.isUpiCollect && (!userTrusted || xray.upiDetails?.isCollectOrMandate)) {
       findings.push({
         tag: 'UPI DEBIT TRAP',
         source: 'rule',
@@ -108,7 +124,7 @@ export function analyzeScamMessage(
       });
       ruleScore += 45;
     }
-    if (xray.spoofedBrand) {
+    if (xray.spoofedBrand && !userTrusted) {
       findings.push({
         tag: 'TYPOSQUAT DOMAIN',
         source: 'rule',
@@ -119,7 +135,7 @@ export function analyzeScamMessage(
       });
       ruleScore += 50;
     }
-    if (xray.reasons.some((r) => r.includes('Bloom feed'))) {
+    if (xray.reasons.some((r) => r.includes('Bloom feed')) && !userTrusted) {
       findings.push({
         tag: 'SIGNED THREAT FEED',
         source: 'rule',
@@ -180,6 +196,7 @@ export function analyzeScamMessage(
     }
 
     for (const [brand, officialDomains] of Object.entries(OFFICIAL_BRANDS)) {
+      if (userTrusted) break;
       const mentionsBrand = new RegExp(`\\b${brand}\\b`, 'i').test(text) || host.includes(brand);
       const isOfficial = officialDomains.includes(xray.rootDomain);
       if (mentionsBrand && !isOfficial && !xray.isShortener && xray.rootDomain) {
