@@ -48,6 +48,7 @@ import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeSh
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { EnsembleGauge } from '../components/EnsembleGauge';
 import { QrScannerModal } from '../components/QrScannerModal';
+import { StructuredText } from '../components/StructuredText';
 
 const MOBILE_DEMOS: Array<{ id: string; label: string; kind: CheckKind; text: string }> = [
   {
@@ -766,6 +767,9 @@ export function MobileCheckScreen({
             </div>
 
             <h2 className="display-serif text-2xl leading-snug">{report.headline}</h2>
+            <div className="surface-subtle p-3 rounded-xl">
+              <StructuredText text={report.summary} compact className="text-xs leading-relaxed" dotColor={badgeColors.fg} />
+            </div>
             <EnsembleGauge ensemble={report.ensemble} riskLevel={report.riskLevel} />
           </div>
 
@@ -1001,10 +1005,10 @@ export function MobileCheckScreen({
                     {open ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
                   </button>
                   {open && (
-                    <div className="pt-2 pl-4 space-y-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                      <p>{f.detail}</p>
+                    <div className="pt-2 pl-4 space-y-1.5 text-xs">
+                      <StructuredText text={f.detail} compact className="text-xs leading-relaxed" dotColor={dotColor} />
                       {f.excerpt && (
-                        <div className="mono-tabular text-[10px] surface-subtle px-2 py-1 rounded-lg truncate">
+                        <div className="mono-tabular text-[10px] surface-subtle px-2.5 py-1.5 rounded-lg break-words">
                           {f.excerpt}
                         </div>
                       )}
@@ -1038,8 +1042,8 @@ export function MobileCheckScreen({
                 </button>
               </div>
               {showReplyPreview && (
-                <div className="surface-subtle p-3 rounded-xl text-xs whitespace-pre-line">
-                  {report.suggestedReply}
+                <div className="surface-subtle p-3 rounded-xl text-xs">
+                  <StructuredText text={report.suggestedReply} muted={false} compact className="text-xs leading-relaxed" />
                 </div>
               )}
             </div>

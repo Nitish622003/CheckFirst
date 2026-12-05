@@ -405,11 +405,16 @@ export function ProfileTab({
                 <div className="min-w-0">
                   <div className="text-sm font-semibold">Uploaded Library</div>
                   <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    Search uploaded files, bills &amp; docs ({documents.length})
+                    Bills, PDFs &amp; docs search
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="pill-atelier px-2 py-0.5 text-[11px] font-semibold tabular surface-subtle">
+                  {documents.length}
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              </div>
             </button>
 
             <button
@@ -430,11 +435,16 @@ export function ProfileTab({
                 <div className="min-w-0">
                   <div className="text-sm font-semibold">Scan History</div>
                   <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    Past link, SMS, bill &amp; APK inspections ({checkHistory.length})
+                    Links, SMS, bills &amp; APKs
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="pill-atelier px-2 py-0.5 text-[11px] font-semibold tabular surface-subtle">
+                  {checkHistory.length}
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              </div>
             </button>
           </div>
         </div>
@@ -442,7 +452,7 @@ export function ProfileTab({
         {/* SECTION 2: PERMISSIONS & PREFERENCES */}
         <div className="space-y-1.5">
           <div className="px-1 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-            Permissions &amp; Preferences
+            Permissions &amp; Controls
           </div>
           <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
             <button
@@ -461,13 +471,24 @@ export function ProfileTab({
                   <ShieldCheck className="w-4.5 h-4.5" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold">Permissions &amp; Offline AI</div>
+                  <div className="text-sm font-semibold">Permissions &amp; AI</div>
                   <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    Links, notifications, photos &amp; Smart AI status
+                    Links, alerts, photos &amp; offline AI
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className="pill-atelier px-2 py-0.5 text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: neuralStatus.state === 'error' ? 'var(--warn-bg)' : 'var(--safe-bg)',
+                    color: neuralStatus.state === 'error' ? 'var(--warn-fg)' : 'var(--safe-fg)',
+                  }}
+                >
+                  {neuralStatus.state === 'ready' ? 'AI On' : neuralStatus.state === 'error' ? 'Rules' : 'Warming'}
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              </div>
             </button>
 
             <button
@@ -488,11 +509,22 @@ export function ProfileTab({
                 <div className="min-w-0">
                   <div className="text-sm font-semibold">Settings, PIN &amp; Backups</div>
                   <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    Theme appearance, App PIN, Cloud Sync &amp; Drive
+                    Themes, App Lock &amp; Drive sync
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className="pill-atelier px-2 py-0.5 text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: pinEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                    color: pinEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
+                  }}
+                >
+                  {pinEnabled ? 'PIN On' : 'PIN Off'}
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              </div>
             </button>
 
             <button
@@ -513,7 +545,7 @@ export function ProfileTab({
                 <div className="min-w-0">
                   <div className="text-sm font-semibold">Device Protection</div>
                   <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    DNS scam blocker &amp; .APK scanner
+                    DNS blocker &amp; .APK scanner
                   </div>
                 </div>
               </div>
@@ -758,7 +790,7 @@ export function ProfileTab({
       <div className="max-w-2xl mx-auto space-y-4 page-enter">
         <SubViewHeader title="Permissions & AI" />
 
-        <div className="card-atelier p-4 space-y-2">
+        <div className="card-atelier p-4 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold">
               <Cpu className="w-4 h-4" style={{ color: 'var(--accent)' }} />
@@ -774,9 +806,16 @@ export function ProfileTab({
               {neuralStatus.state === 'ready' ? 'Active' : neuralStatus.state === 'error' ? 'Fast Rules' : 'Warming'}
             </span>
           </div>
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            Bundled MiniLM AI runs 100% locally with automatic fast-rule fallback on low-memory devices.
-          </p>
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <div className="surface-subtle px-2.5 py-1.5 rounded-lg">
+              <div style={{ color: 'var(--text-muted)' }}>Model</div>
+              <div className="font-semibold">MiniLM · 100% Offline</div>
+            </div>
+            <div className="surface-subtle px-2.5 py-1.5 rounded-lg">
+              <div style={{ color: 'var(--text-muted)' }}>Fallback</div>
+              <div className="font-semibold">Instant Rule Engine</div>
+            </div>
+          </div>
           {neuralStatus.state === 'downloading' && (
             <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border-line)' }}>
               <div className="h-full transition-all" style={{ width: `${neuralStatus.progressPct}%`, backgroundColor: 'var(--accent)' }} />
@@ -853,9 +892,20 @@ export function ProfileTab({
             <div className="flex items-center gap-3 min-w-0">
               <Wifi className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
               <div className="min-w-0">
-                <div className="text-xs font-semibold">DNS Shield VPN</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold">DNS Shield</span>
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: nativeStatus.dnsShieldActive ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                      color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {nativeStatus.dnsShieldActive ? 'On' : 'Off'}
+                  </span>
+                </div>
                 <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  {nativeStatus.dnsShieldActive ? 'Active' : 'Off'}
+                  Blocks scam domains
                 </div>
               </div>
             </div>
@@ -865,7 +915,7 @@ export function ProfileTab({
               onChange={async () => {
                 const res = await toggleAndroidDnsShield(!nativeStatus.dnsShieldActive, SEED_THREAT_DOMAINS_LIST);
                 setNativeStatus((prev) => ({ ...prev, dnsShieldActive: res.active }));
-                onToast(res.reason ?? (res.active ? 'DNS Shield Enabled' : 'DNS Shield Paused'));
+                onToast(res.reason ?? (res.active ? 'DNS Shield On' : 'DNS Shield Off'));
               }}
             />
           </div>
@@ -874,8 +924,19 @@ export function ProfileTab({
             <div className="flex items-center gap-3 min-w-0">
               <Zap className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
               <div className="min-w-0">
-                <div className="text-xs font-semibold">Auto-Save Bills &amp; Deadlines</div>
-                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Automatically files receipts on check</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold">Auto-Save Bills</span>
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: autoFileEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                      color: autoFileEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {autoFileEnabled ? 'On' : 'Off'}
+                  </span>
+                </div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Saves receipts on scan</div>
               </div>
             </div>
             <NativeSwitch checked={autoFileEnabled} ariaLabel="Toggle Auto-Save" onChange={onToggleAutoFile} />
@@ -885,21 +946,28 @@ export function ProfileTab({
             <div className="flex items-center gap-3 min-w-0">
               <EyeOff className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
               <div className="min-w-0">
-                <div className="text-xs font-semibold">Screen Privacy Lock</div>
-                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Blocks screenshots in Android app</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold">Screen Privacy Lock</span>
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: nativeStatus.flagSecureEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                      color: nativeStatus.flagSecureEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {nativeStatus.flagSecureEnabled ? 'On' : 'Off'}
+                  </span>
+                </div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Hides screen in switcher</div>
               </div>
             </div>
             <NativeSwitch
               checked={nativeStatus.flagSecureEnabled}
               ariaLabel="Toggle Screen Privacy"
               onChange={async () => {
-                if (!nativeStatus.isNativeAndroid) {
-                  onToast('FLAG_SECURE runs on the Android APK build.');
-                  return;
-                }
                 const updated = await configureNativeAutomation({ flagSecureEnabled: !nativeStatus.flagSecureEnabled });
                 setNativeStatus(updated);
-                onToast(updated.flagSecureEnabled ? 'Screen Privacy Enabled' : 'Screen Privacy Paused');
+                onToast(updated.flagSecureEnabled ? 'Screen Privacy On' : 'Screen Privacy Off');
               }}
             />
           </div>

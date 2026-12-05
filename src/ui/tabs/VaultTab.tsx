@@ -215,7 +215,7 @@ export function VaultTab({
           <div className="hidden lg:block">
             <h1 className="text-2xl font-bold tracking-tight">Memory Vault</h1>
             <p className="text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              Search saved receipts, bills, tickets, leases &amp; inspection logs on your device.
+              Receipts, bills, tickets, leases &amp; scan logs
             </p>
           </div>
 
@@ -285,7 +285,7 @@ export function VaultTab({
                   Auto-Sync Inbox &amp; Screenshots
                 </div>
                 <p className="text-[11px] hidden sm:block" style={{ color: 'var(--text-muted)' }}>
-                  Automatically imports receipts, tickets &amp; trial dates on your device.
+                  Imports receipts, tickets &amp; cutoff dates
                 </p>
               </div>
               <div className="flex lg:hidden items-center gap-1.5 shrink-0">
@@ -392,19 +392,26 @@ export function VaultTab({
                   </div>
                 </div>
 
-                <div className="surface-subtle p-2.5 min-w-0">
-                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const top = spendPulse.topMerchants[0]?.merchant;
+                    if (top) onQueryChange(query === top ? '' : top);
+                  }}
+                  className="tactile surface-subtle p-2.5 min-w-0 text-left"
+                >
+                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                     Top Merchant
                   </div>
                   <div className="text-xs font-bold truncate mt-1">
                     {spendPulse.topMerchants[0]?.merchant ?? 'None yet'}
                   </div>
-                  <div className="text-[10px] mono-tabular truncate" style={{ color: 'var(--accent)' }}>
+                  <div className="text-[10px] mono-tabular" style={{ color: 'var(--accent)' }}>
                     {spendPulse.topMerchants[0]
-                      ? formatMinorCurrency(spendPulse.topMerchants[0].totalMinor, spendPulse.primaryCurrency)
+                      ? `${formatMinorCurrency(spendPulse.topMerchants[0].totalMinor, spendPulse.primaryCurrency)} · Filter`
                       : '—'}
                   </div>
-                </div>
+                </button>
               </div>
 
               {pulseExpanded && (

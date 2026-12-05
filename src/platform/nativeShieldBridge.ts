@@ -132,18 +132,47 @@ export async function forwardSafeLinkToBrowser(url: string): Promise<boolean> {
   }
 }
 
+const WEB_SHIELD_PREFS_KEY = 'checkfirst_web_shield_prefs_v1';
+
+function readWebShieldStatus(): ShieldStatusNative {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(WEB_SHIELD_PREFS_KEY) : null;
+    if (!raw) return DEFAULT_STATUS;
+    const parsed = JSON.parse(raw) as Partial<ShieldStatusNative>;
+    return { ...DEFAULT_STATUS, ...parsed, isNativeAndroid: false };
+  } catch {
+    return DEFAULT_STATUS;
+  }
+}
+
+function writeWebShieldStatus(patch: Partial<ShieldStatusNative>): ShieldStatusNative {
+  const next = { ...readWebShieldStatus(), ...patch, isNativeAndroid: false };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(WEB_SHIELD_PREFS_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
 export async function toggleAndroidDnsShield(
   enable: boolean,
   blockedDomains: string[]
 ): Promise<{ active: boolean; reason?: string }> {
   if (!isNativeAndroidApp()) {
-    return { active: false, reason: 'Local DNS VPN Shield runs on the Android APK build.' };
+    const next = writeWebShieldStatus({ dnsShieldActive: enable });
+    return {
+      active: next.dnsShieldActive,
+      reason: next.dnsShieldActive ? 'Web Link Filter On (APK needed for OS VPN)' : 'DNS Shield Off',
+    };
   }
   return NativeShield.toggleDnsShield({ enable, blockedDomains });
 }
 
 export async function fetchNativeShieldStatus(): Promise<ShieldStatusNative> {
-  if (!isNativeAndroidApp()) return DEFAULT_STATUS;
+  if (!isNativeAndroidApp()) return readWebShieldStatus();
   try {
     return await NativeShield.getShieldStatus();
   } catch {
@@ -152,7 +181,16 @@ export async function fetchNativeShieldStatus(): Promise<ShieldStatusNative> {
 }
 
 export async function configureNativeAutomation(config: NativeAutomationConfig): Promise<ShieldStatusNative> {
-  if (!isNativeAndroidApp()) return DEFAULT_STATUS;
+  if (!isNativeAndroidApp()) {
+    const patch: Partial<ShieldStatusNative> = {};
+    if (typeof config.silentPassEnabled === 'boolean') patch.silentPassEnabled = config.silentPassEnabled;
+    if (typeof config.notifScannerEnabled === 'boolean') patch.notifScannerEnabled = config.notifScannerEnabled;
+    if (typeof config.screenshotWatcherEnabled === 'boolean') patch.screenshotWatcherEnabled = config.screenshotWatcherEnabled;
+    if (typeof config.feedSyncEnabled === 'boolean') patch.feedSyncEnabled = config.feedSyncEnabled;
+    if (typeof config.flagSecureEnabled === 'boolean') patch.flagSecureEnabled = config.flagSecureEnabled;
+    if (typeof config.feedUrl === 'string') patch.feedUrl = config.feedUrl;
+    return writeWebShieldStatus(patch);
+  }
   try {
     return await NativeShield.setAutomationConfig(config);
   } catch {

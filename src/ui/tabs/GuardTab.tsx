@@ -88,11 +88,7 @@ export function GuardTab({
       });
       setNativeStatus(updated);
       await onRefreshThreatFeed();
-      onToast(
-        cleaned
-          ? 'Saved signed HTTPS threat feed URL for background Android sync.'
-          : 'Cleared custom feed URL (using bundled local seed + /threat-feed.json).'
-      );
+      onToast(cleaned ? 'Custom threat feed saved.' : 'Using default threat feed.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Invalid HTTPS feed URL.');
     }
@@ -102,14 +98,10 @@ export function GuardTab({
     const next = !nativeStatus.dnsShieldActive;
     const res = await toggleAndroidDnsShield(next, SEED_THREAT_DOMAINS_LIST);
     setNativeStatus((prev) => ({ ...prev, dnsShieldActive: res.active }));
-    onToast(res.reason ?? (res.active ? 'On-Device DNS Shield Enabled!' : 'DNS Shield Paused'));
+    onToast(res.reason ?? (res.active ? 'DNS Shield On' : 'DNS Shield Off'));
   }
 
   async function updateNativeFlag(patch: Parameters<typeof configureNativeAutomation>[0], message: string) {
-    if (!nativeStatus.isNativeAndroid) {
-      onToast('Install the Android APK build to toggle background OS automation.');
-      return;
-    }
     const updated = await configureNativeAutomation(patch);
     setNativeStatus(updated);
     onToast(message);
@@ -129,7 +121,7 @@ export function GuardTab({
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight">Device Protection</h1>
           <p className="text-xs lg:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            Real-time link safety, scam detection &amp; privacy controls on your device.
+            Live link blocking, alert checks &amp; privacy locks
           </p>
         </div>
         <button
@@ -138,55 +130,102 @@ export function GuardTab({
             triggerHaptic(6);
             onOpenPermissions();
           }}
-          className="tactile surface-subtle px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5"
+          className="tactile surface-subtle px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 shrink-0"
         >
           <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
           Permissions
         </button>
       </div>
 
-      {/* CLEAN 3-COL STATUS SUMMARY STRIP */}
+      {/* INTERACTIVE 3-COL CONTROL STRIP */}
       <div className="card-atelier grid grid-cols-3 divide-x overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
-        <div className="p-3.5 min-w-0">
-          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>Blocklist</div>
-          <div className="text-base sm:text-lg font-bold tabular mt-0.5">{threatFeedInfo.domains || 12} Sites</div>
-          <div className="text-[11px] font-semibold mt-0.5" style={{ color: 'var(--safe-fg)' }}>
-            {threatFeedInfo.verified ? 'Verified' : 'Built-in'}
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            void onRefreshThreatFeed();
+          }}
+          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1 hover:bg-black/5"
+        >
+          <div className="flex items-center justify-between gap-1 w-full">
+            <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Blocklist</span>
+            <RefreshCw className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
           </div>
-        </div>
+          <div className="text-base sm:text-lg font-bold tabular">{threatFeedInfo.domains || 12} Sites</div>
+          <div className="flex items-center gap-1 text-[11px] font-semibold" style={{ color: 'var(--safe-fg)' }}>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--safe-fg)' }} />
+            <span>{threatFeedInfo.verified ? 'Verified' : 'Ready'}</span>
+          </div>
+        </button>
 
-        <div className="p-3.5 min-w-0">
-          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>DNS Shield</div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={nativeStatus.dnsShieldActive}
+          aria-label="Toggle DNS Shield"
+          onClick={() => {
+            triggerHaptic(8);
+            void handleToggleDns();
+          }}
+          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1"
+          style={nativeStatus.dnsShieldActive ? { backgroundColor: 'var(--safe-bg)' } : undefined}
+        >
+          <div className="flex items-center justify-between gap-1 w-full">
+            <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>DNS Shield</span>
+            <span
+              className="w-7 h-4 rounded-full p-0.5 flex items-center transition-colors shrink-0"
+              style={{
+                backgroundColor: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--bg-subtle)',
+                justifyContent: nativeStatus.dnsShieldActive ? 'flex-end' : 'flex-start',
+                border: '1px solid var(--border-line)',
+              }}
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full"
+                style={{ backgroundColor: nativeStatus.dnsShieldActive ? '#FFFFFF' : 'var(--text-muted)' }}
+              />
+            </span>
+          </div>
           <div
-            className="text-base sm:text-lg font-bold mt-0.5"
+            className="text-base sm:text-lg font-bold"
             style={{ color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-main)' }}
           >
-            {nativeStatus.dnsShieldActive ? 'Active' : 'Off'}
+            {nativeStatus.dnsShieldActive ? 'On' : 'Off'}
           </div>
-          <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-            {nativeStatus.isNativeAndroid ? 'Local VPN' : 'Android app'}
+          <div className="text-[11px]" style={{ color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-muted)' }}>
+            {nativeStatus.dnsShieldActive ? (nativeStatus.isNativeAndroid ? 'VPN Active' : 'Web Filter') : 'Tap to toggle'}
           </div>
-        </div>
+        </button>
 
-        <div className="p-3.5 min-w-0">
-          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>Smart AI</div>
-          <div className="text-base sm:text-lg font-bold mt-0.5 flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            onOpenPermissions();
+          }}
+          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1 hover:bg-black/5"
+        >
+          <div className="flex items-center justify-between gap-1 w-full">
+            <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Smart AI</span>
+            <ChevronRight className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
+          </div>
+          <div className="text-base sm:text-lg font-bold flex items-center gap-1.5">
             <Cpu className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-            <span className="truncate">
+            <span>
               {neuralStatus.state === 'ready'
                 ? 'Active'
                 : neuralStatus.state === 'error'
-                  ? 'Fast Rules'
+                  ? 'Rules'
                   : `${neuralStatus.progressPct || 15}%`}
             </span>
           </div>
-          <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
             100% offline
           </div>
-        </div>
+        </button>
       </div>
 
-      {/* SIGNED FEED & CUSTOM URL */}
+      {/* THREAT FEED */}
       <div className="card-atelier p-4 rounded-2xl space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -197,9 +236,9 @@ export function GuardTab({
               <ShieldCheck className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">Daily Threat Blocklist</div>
-              <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                Redirect Check: {isEdgeUnshortenerConfigured() ? 'Cloud Active' : 'Local Mode'}
+              <div className="text-xs font-semibold">Daily Threat Blocklist</div>
+              <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                {isEdgeUnshortenerConfigured() ? 'Cloud Link Check · On' : 'On-Device Filter · Auto Sync'}
               </div>
             </div>
           </div>
@@ -218,7 +257,7 @@ export function GuardTab({
               onChange={() =>
                 void updateNativeFlag(
                   { feedSyncEnabled: !nativeStatus.feedSyncEnabled },
-                  !nativeStatus.feedSyncEnabled ? '24h background WorkManager sync enabled.' : '24h background feed sync paused.'
+                  !nativeStatus.feedSyncEnabled ? 'Auto-sync enabled' : 'Auto-sync paused'
                 )
               }
             />
@@ -230,7 +269,7 @@ export function GuardTab({
             type="url"
             value={feedUrlInput}
             onChange={(e) => setFeedUrlInput(e.target.value)}
-            placeholder="Optional signed HTTPS feed URL"
+            placeholder="Custom threat list HTTPS URL (optional)"
             className="flex-1 min-w-0 px-3 py-2 surface-subtle control-atelier text-[11px] mono-tabular outline-none"
           />
           <button
@@ -244,45 +283,69 @@ export function GuardTab({
         </div>
       </div>
 
-      {/* PROTECTION TOGGLES LIST */}
+      {/* PROTECTION TOGGLES LIST (ZERO ELLIPSIS CLIPPING, CLEAN STATUS TAGS) */}
       <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
         <div className="p-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle" style={{ color: 'var(--accent)' }}>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle mt-0.5" style={{ color: 'var(--accent)' }}>
               <Wifi className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-xs font-semibold">On-Device DNS Shield</div>
-              <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>Blocks scam domains across all apps</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold">DNS Scam Blocker</span>
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: nativeStatus.dnsShieldActive ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                    color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-muted)',
+                  }}
+                >
+                  {nativeStatus.dnsShieldActive ? 'On' : 'Off'}
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Blocks scam &amp; phishing sites
+              </p>
             </div>
           </div>
           <NativeSwitch
             checked={nativeStatus.dnsShieldActive}
-            ariaLabel="Toggle Local DNS Shield VPN"
+            ariaLabel="Toggle DNS Scam Blocker"
             onChange={() => void handleToggleDns()}
           />
         </div>
 
         <div className="p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle" style={{ color: 'var(--accent)' }}>
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle mt-0.5" style={{ color: 'var(--accent)' }}>
                 <Smartphone className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-semibold">Silent Safe-Link Relay</div>
-                <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>Opens clean links; halts traps</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold">Safe-Link Relay</span>
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: nativeStatus.silentPassEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                      color: nativeStatus.silentPassEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {nativeStatus.silentPassEnabled ? 'On' : 'Off'}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Opens safe links; blocks traps
+                </p>
               </div>
             </div>
             <NativeSwitch
               checked={nativeStatus.silentPassEnabled}
-              ariaLabel="Toggle Silent Safe Relay"
+              ariaLabel="Toggle Safe-Link Relay"
               onChange={() =>
                 void updateNativeFlag(
                   { silentPassEnabled: !nativeStatus.silentPassEnabled },
-                  !nativeStatus.silentPassEnabled
-                    ? 'Silent Chrome pass-through enabled for safe links.'
-                    : 'Always show CheckFirst inspection card on link taps.'
+                  !nativeStatus.silentPassEnabled ? 'Safe-Link Relay On' : 'Manual link review On'
                 )
               }
             />
@@ -293,36 +356,47 @@ export function GuardTab({
               if (nativeStatus.isNativeAndroid) {
                 void openAndroidLinkHandlerSettings();
               } else {
-                onToast('Install the Android APK build (android/) to set CheckFirst as Link Relay.');
+                onToast('Set default app inside the Android APK');
               }
             }}
             className="w-full py-2 px-3 surface-subtle control-atelier text-[11px] font-semibold flex items-center justify-between"
           >
-            <span>{nativeStatus.isDefaultBrowserRole ? 'Default Link Handler Active' : 'Set Default Link Handler in Android'}</span>
+            <span>{nativeStatus.isDefaultBrowserRole ? 'Default Link App · Active' : 'Set Default Link App'}</span>
             <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
           </button>
         </div>
 
         <div className="p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle" style={{ color: 'var(--accent)' }}>
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle mt-0.5" style={{ color: 'var(--accent)' }}>
                 <BellRing className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-semibold">Notification Pre-Scanner</div>
-                <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>Scans incoming alerts locally in RAM</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold">Notification Guard</span>
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: nativeStatus.notifScannerEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                      color: nativeStatus.notifScannerEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {nativeStatus.notifScannerEnabled ? 'On' : 'Off'}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Checks alerts privately on device
+                </p>
               </div>
             </div>
             <NativeSwitch
               checked={nativeStatus.notifScannerEnabled}
-              ariaLabel="Toggle Notification Pre-Scanner"
+              ariaLabel="Toggle Notification Guard"
               onChange={() =>
                 void updateNativeFlag(
                   { notifScannerEnabled: !nativeStatus.notifScannerEnabled },
-                  !nativeStatus.notifScannerEnabled
-                    ? 'Notification pre-scanner armed.'
-                    : 'Notification pre-scanner paused.'
+                  !nativeStatus.notifScannerEnabled ? 'Notification Guard On' : 'Notification Guard Off'
                 )
               }
             />
@@ -334,12 +408,12 @@ export function GuardTab({
                 if (nativeStatus.isNativeAndroid) {
                   void openAndroidNotificationListenerSettings();
                 } else {
-                  onToast('Available on Android APK under Notification Access.');
+                  onToast('Allow Notification Access inside Android APK');
                 }
               }}
               className="w-full py-2 px-3 surface-subtle control-atelier text-[11px] font-semibold flex items-center justify-between"
             >
-              <span>Grant OS Notification Access</span>
+              <span>Allow Notification Access</span>
               <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
             </button>
           )}
@@ -347,24 +421,35 @@ export function GuardTab({
 
         <div className="p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle" style={{ color: 'var(--accent)' }}>
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle mt-0.5" style={{ color: 'var(--accent)' }}>
                 <Camera className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-semibold">Screenshot Watcher</div>
-                <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>Auto-captures bills &amp; tickets</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold">Screenshot Auto-Scan</span>
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: nativeStatus.screenshotWatcherEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                      color: nativeStatus.screenshotWatcherEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {nativeStatus.screenshotWatcherEnabled ? 'On' : 'Off'}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Saves bills &amp; tickets from photos
+                </p>
               </div>
             </div>
             <NativeSwitch
               checked={nativeStatus.screenshotWatcherEnabled}
-              ariaLabel="Toggle Screenshot Watcher"
+              ariaLabel="Toggle Screenshot Auto-Scan"
               onChange={() =>
                 void updateNativeFlag(
                   { screenshotWatcherEnabled: !nativeStatus.screenshotWatcherEnabled },
-                  !nativeStatus.screenshotWatcherEnabled
-                    ? 'Background screenshot auto-watcher scheduled.'
-                    : 'Background screenshot auto-watcher paused.'
+                  !nativeStatus.screenshotWatcherEnabled ? 'Screenshot Auto-Scan On' : 'Screenshot Auto-Scan Off'
                 )
               }
             />
@@ -375,46 +460,70 @@ export function GuardTab({
             className="w-full py-2 px-3 control-atelier text-[11px] font-semibold flex items-center justify-center gap-1.5"
             style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
           >
-            <Camera className="w-3.5 h-3.5" /> Scan Phone Screenshots Now
+            <Camera className="w-3.5 h-3.5" /> Scan Screenshots Now
           </button>
         </div>
 
         <div className="p-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle" style={{ color: 'var(--accent)' }}>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle mt-0.5" style={{ color: 'var(--accent)' }}>
               <Zap className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-xs font-semibold">Auto-File Bills &amp; Deadlines</div>
-              <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>Saves receipts &amp; trials to Library</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold">Auto-Save Bills &amp; Dates</span>
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: autoFileEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                    color: autoFileEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
+                  }}
+                >
+                  {autoFileEnabled ? 'On' : 'Off'}
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Files receipts &amp; trials to Vault
+              </p>
             </div>
           </div>
           <NativeSwitch
             checked={autoFileEnabled}
-            ariaLabel="Toggle Auto-File Bills and Deadlines"
+            ariaLabel="Toggle Auto-Save Bills and Dates"
             onChange={(next) => onToggleAutoFile(next)}
           />
         </div>
 
         <div className="p-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle" style={{ color: 'var(--accent)' }}>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 surface-subtle mt-0.5" style={{ color: 'var(--accent)' }}>
               <EyeOff className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-xs font-semibold">Screen Privacy Lock</div>
-              <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>Blocks screenshots &amp; app thumbnails</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold">Screen Privacy Lock</span>
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: nativeStatus.flagSecureEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                    color: nativeStatus.flagSecureEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
+                  }}
+                >
+                  {nativeStatus.flagSecureEnabled ? 'On' : 'Off'}
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Hides screen in recent apps
+              </p>
             </div>
           </div>
           <NativeSwitch
             checked={nativeStatus.flagSecureEnabled}
-            ariaLabel="Toggle Screen Capture Privacy"
+            ariaLabel="Toggle Screen Privacy Lock"
             onChange={() =>
               void updateNativeFlag(
                 { flagSecureEnabled: !nativeStatus.flagSecureEnabled },
-                !nativeStatus.flagSecureEnabled
-                  ? 'Screen Privacy (FLAG_SECURE) Enabled'
-                  : 'Screen Privacy paused (screenshots allowed)'
+                !nativeStatus.flagSecureEnabled ? 'Screen Privacy On' : 'Screen Privacy Off'
               )
             }
           />
@@ -426,7 +535,7 @@ export function GuardTab({
         className="tactile card-atelier p-4 rounded-2xl flex items-center justify-between gap-3 cursor-pointer"
         style={{ borderColor: 'var(--danger-border)' }}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-start gap-2.5 min-w-0">
           <span
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
             style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)' }}
@@ -434,9 +543,9 @@ export function GuardTab({
             <FileWarning className="w-4 h-4" />
           </span>
           <div className="min-w-0">
-            <div className="text-xs font-semibold">Inspect Sideloaded .APK File</div>
-            <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-              Checks READ_SMS, Accessibility, hidden droppers &amp; certs
+            <div className="text-xs font-semibold">APK Safety Inspector</div>
+            <p className="text-[11px] leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              Checks .APK installers for risky access
             </p>
           </div>
         </div>
@@ -444,7 +553,7 @@ export function GuardTab({
           className="control-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
         >
-          Inspect
+          Scan
         </span>
         <input type="file" accept=".apk,application/vnd.android.package-archive" onChange={handleApkPick} className="hidden" />
       </label>
@@ -453,9 +562,9 @@ export function GuardTab({
         <div className="flex items-center gap-2.5 min-w-0">
           <Chrome className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <div className="min-w-0">
-            <div className="text-xs font-semibold">Desktop Browser Extension (WhatsApp Web &amp; Gmail)</div>
-            <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-              Load <code className="mono-tabular">extensions/chrome-shield</code> in Chrome/Edge to guard web links &amp; bills.
+            <div className="text-xs font-semibold">Browser Shield Extension</div>
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              Protects links &amp; bills in Chrome and Edge
             </p>
           </div>
         </div>

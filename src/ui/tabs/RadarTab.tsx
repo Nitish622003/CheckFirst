@@ -45,6 +45,7 @@ interface RadarTabProps {
 }
 
 export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onToast }: RadarTabProps) {
+  const [filter, setFilter] = useState<'all' | 'urgent' | 'subs' | 'returns' | 'refill'>('all');
   const [showAdd, setShowAdd] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -71,6 +72,14 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
   const protectedValueMinor = activeItems
     .filter((d) => d.deadlineType === 'return' || d.deadlineType === 'warranty')
     .reduce((sum, d) => sum + (d.amountMinor ?? 0), 0);
+
+  const visibleDeadlines = deadlines.filter((item) => {
+    if (filter === 'urgent') return item.status === 'active' && formatCountdownLabel(item.dueAtUtc).urgent;
+    if (filter === 'subs') return item.deadlineType === 'trial' || item.deadlineType === 'subscription';
+    if (filter === 'returns') return item.deadlineType === 'return' || item.deadlineType === 'warranty';
+    if (filter === 'refill') return item.deadlineType === 'refill';
+    return true;
+  });
 
   async function handleQuickAdd() {
     if (!title.trim()) {
@@ -148,7 +157,7 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
         <div>
           <h1 className="text-xl lg:text-2xl font-bold tracking-tight">Deadlines &amp; Renewals</h1>
           <p className="text-xs lg:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            Track free trials, return windows, warranties &amp; prescriptions before cutoff dates.
+            Trials, returns, warranties &amp; refills before they auto-charge
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -173,46 +182,103 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
         </div>
       </div>
 
-      {/* UNIFIED PORTFOLIO SUMMARY STRIP (Groww / GPay style) */}
+      {/* INTERACTIVE PORTFOLIO SUMMARY STRIP (Tap tile to filter) */}
       <div className="card-atelier grid grid-cols-3 divide-x overflow-hidden tabular" style={{ borderColor: 'var(--border-line)' }}>
-        <div className="p-3.5 sm:p-4 min-w-0">
-          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            setFilter((prev) => (prev === 'urgent' ? 'all' : 'urgent'));
+          }}
+          className="tactile p-3.5 sm:p-4 min-w-0 text-left"
+          style={filter === 'urgent' ? { backgroundColor: 'var(--danger-bg)' } : undefined}
+        >
+          <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
             Due Within 4 Days
           </div>
           <div
-            className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap truncate"
+            className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap"
             style={{ color: urgentCount > 0 ? 'var(--danger-fg)' : 'var(--safe-fg)' }}
           >
             {urgentCount} {urgentCount === 1 ? 'Item' : 'Items'}
           </div>
-          <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            {activeItems.length} active total
+          <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            {filter === 'urgent' ? 'Filter active · Tap to reset' : `${activeItems.length} active total`}
           </div>
-        </div>
+        </button>
 
-        <div className="p-3.5 sm:p-4 min-w-0">
-          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            setFilter((prev) => (prev === 'subs' ? 'all' : 'subs'));
+          }}
+          className="tactile p-3.5 sm:p-4 min-w-0 text-left"
+          style={filter === 'subs' ? { backgroundColor: 'var(--accent-soft)' } : undefined}
+        >
+          <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
             Trial Auto-Charge
           </div>
-          <div className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap truncate">
+          <div className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap">
             {formatMinorCurrency(trialPotentialMinor, 'INR')}
           </div>
-          <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            +{formatMinorCurrency(monthlySubMinor, 'INR')}/mo plans
+          <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            {filter === 'subs' ? 'Showing trials & plans' : `+${formatMinorCurrency(monthlySubMinor, 'INR')}/mo plans`}
           </div>
-        </div>
+        </button>
 
-        <div className="p-3.5 sm:p-4 min-w-0">
-          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
-            Protected Purchases
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            setFilter((prev) => (prev === 'returns' ? 'all' : 'returns'));
+          }}
+          className="tactile p-3.5 sm:p-4 min-w-0 text-left"
+          style={filter === 'returns' ? { backgroundColor: 'var(--accent-soft)' } : undefined}
+        >
+          <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+            Protected Value
           </div>
-          <div className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap truncate" style={{ color: 'var(--accent)' }}>
+          <div className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap" style={{ color: 'var(--accent)' }}>
             {formatMinorCurrency(protectedValueMinor, 'INR')}
           </div>
-          <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            Returns &amp; warranty
+          <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            {filter === 'returns' ? 'Showing returns & warranty' : 'Returns & warranty'}
           </div>
-        </div>
+        </button>
+      </div>
+
+      {/* FILTER PILLS */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {(
+          [
+            { id: 'all', label: `All (${deadlines.length})` },
+            { id: 'urgent', label: `Due Soon (${urgentCount})` },
+            { id: 'subs', label: 'Trials & Subs' },
+            { id: 'returns', label: 'Returns' },
+            { id: 'refill', label: 'Refills' },
+          ] as const
+        ).map((f) => {
+          const active = filter === f.id;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => {
+                triggerHaptic(5);
+                setFilter(f.id);
+              }}
+              className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+              style={{
+                backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
+                color: active ? 'var(--accent-ink)' : 'var(--text-main)',
+                border: `1px solid ${active ? 'var(--accent)' : 'var(--border-line)'}`,
+              }}
+            >
+              {f.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* QUICK ADD DRAWER */}
@@ -295,12 +361,12 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
 
       {/* DEADLINE LIST (CLEAN HAIRLINE-DIVIDED CONSUMER CARDS) */}
       <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
-        {deadlines.length === 0 && (
+        {visibleDeadlines.length === 0 && (
           <div className="p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-            No reminders yet. Add a free trial, return window, or upload a receipt.
+            No matching reminders in this filter.
           </div>
         )}
-        {deadlines.map((item) => {
+        {visibleDeadlines.map((item) => {
           const cd = formatCountdownLabel(item.dueAtUtc);
           const isDone = item.status !== 'active';
           const expanded = expandedId === item.id;

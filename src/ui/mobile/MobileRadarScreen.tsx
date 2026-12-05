@@ -209,18 +209,36 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
         </div>
 
         <div className="flex flex-wrap gap-2 text-xs">
-          <span
-            className="pill-atelier px-2.5 py-1 font-semibold tabular"
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(5);
+              setFilter((prev) => (prev === 'urgent' ? 'all' : 'urgent'));
+            }}
+            className="tactile pill-atelier px-2.5 py-1 font-semibold tabular"
             style={{
-              backgroundColor: urgentCount > 0 ? 'var(--danger-bg)' : 'var(--bg-subtle)',
-              color: urgentCount > 0 ? 'var(--danger-fg)' : 'var(--text-muted)',
+              backgroundColor: filter === 'urgent' || urgentCount > 0 ? 'var(--danger-bg)' : 'var(--bg-subtle)',
+              color: filter === 'urgent' || urgentCount > 0 ? 'var(--danger-fg)' : 'var(--text-muted)',
+              border: filter === 'urgent' ? '1px solid var(--danger-fg)' : '1px solid transparent',
             }}
           >
             {urgentCount} Due Soon
-          </span>
-          <span className="pill-atelier px-2.5 py-1 surface-subtle font-semibold tabular">
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(5);
+              setFilter((prev) => (prev === 'returns' ? 'all' : 'returns'));
+            }}
+            className="tactile pill-atelier px-2.5 py-1 font-semibold tabular"
+            style={{
+              backgroundColor: filter === 'returns' ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+              color: filter === 'returns' ? 'var(--accent)' : 'var(--text-main)',
+              border: `1px solid ${filter === 'returns' ? 'var(--accent)' : 'var(--border-line)'}`,
+            }}
+          >
             {formatMinorCurrency(protectedValueMinor)} Protected
-          </span>
+          </button>
         </div>
       </div>
 

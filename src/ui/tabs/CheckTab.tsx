@@ -49,6 +49,7 @@ import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeSh
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { EnsembleGauge } from '../components/EnsembleGauge';
 import { QrScannerModal } from '../components/QrScannerModal';
+import { StructuredText } from '../components/StructuredText';
 
 const DEMO_SAMPLES: Array<{ id: string; label: string; kind?: CheckKind; text: string }> = [
   {
@@ -784,16 +785,16 @@ export function CheckTab({
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <div className="max-w-md mx-auto space-y-1.5">
-                <h2 className="text-lg font-bold tracking-tight">Ready to verify anything</h2>
-                <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  Paste a suspicious link, upload a restaurant bill or lease PDF, scan a UPI QR code, or pick an example on the left.
+                <h2 className="text-lg font-bold tracking-tight">Verify any link, bill, or contract</h2>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  Instant offline check before you tap, pay, or sign
                 </p>
               </div>
               <div className="grid grid-cols-3 gap-3 max-w-lg mx-auto pt-2 text-left">
                 {[
-                  { title: 'Scam & Link Check', sub: 'Spots spoofs & tracking links' },
-                  { title: 'Bill Overcharge Audit', sub: 'Verifies totals, tax & split' },
-                  { title: '100% On-Device AI', sub: 'Works offline privately' },
+                  { title: 'Scam Links', sub: 'Spots spoofs & traps' },
+                  { title: 'Bill Math', sub: 'Catches overcharges' },
+                  { title: 'Offline AI', sub: '100% on your device' },
                 ].map((item) => (
                   <div key={item.title} className="surface-subtle p-3 space-y-1">
                     <CheckCircle2 className="w-4 h-4" style={{ color: 'var(--accent)' }} />
@@ -851,11 +852,34 @@ export function CheckTab({
                 </div>
               </div>
 
-              <div>
+              <div className="space-y-2">
                 <h2 className="text-xl font-bold tracking-tight leading-snug">{report.headline}</h2>
-                <p className="text-sm mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  {report.summary}
-                </p>
+                <div className="surface-subtle p-3 rounded-xl">
+                  <StructuredText
+                    text={report.summary}
+                    className="text-xs leading-relaxed"
+                    dotColor={badgeColors.fg}
+                  />
+                </div>
+              </div>
+
+              <div className="surface-subtle rounded-xl grid grid-cols-3 divide-x overflow-hidden text-left" style={{ borderColor: 'var(--border-line)' }}>
+                <div className="px-3 py-2">
+                  <div className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>Check Type</div>
+                  <div className="text-xs font-bold capitalize mt-0.5">{report.kind.replace('_', ' ')}</div>
+                </div>
+                <div className="px-3 py-2">
+                  <div className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>Signals Found</div>
+                  <div className="text-xs font-bold tabular mt-0.5">
+                    {report.findings.length} {report.findings.length === 1 ? 'point' : 'points'}
+                  </div>
+                </div>
+                <div className="px-3 py-2">
+                  <div className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>Links / Dates</div>
+                  <div className="text-xs font-bold tabular mt-0.5">
+                    {report.urlXRay.length} URL · {report.deadlineHints.length} Date
+                  </div>
+                </div>
               </div>
 
               <EnsembleGauge ensemble={report.ensemble} riskLevel={report.riskLevel} />
@@ -1127,11 +1151,16 @@ export function CheckTab({
                         {f.tag}
                       </span>
                     </div>
-                    <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      {f.detail}
-                    </p>
+                    <div className="pt-0.5">
+                      <StructuredText
+                        text={f.detail}
+                        compact
+                        className="text-xs leading-relaxed"
+                        dotColor={f.severity === 'high' ? 'var(--danger-fg)' : f.severity === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)'}
+                      />
+                    </div>
                     {f.excerpt && (
-                      <p className="mono-tabular text-[11px] px-2.5 py-1 rounded-lg truncate mt-1" style={{ backgroundColor: 'var(--bg-card)' }} title={f.excerpt}>
+                      <p className="mono-tabular text-[11px] px-2.5 py-1 rounded-lg break-words mt-1" style={{ backgroundColor: 'var(--bg-card)' }} title={f.excerpt}>
                         {f.excerpt}
                       </p>
                     )}
@@ -1140,12 +1169,18 @@ export function CheckTab({
               </div>
 
               {report.suggestedReply && (
-                <div className="p-3 control-atelier flex items-start justify-between gap-3" style={{ backgroundColor: 'var(--accent-soft)' }}>
-                  <div className="min-w-0">
+                <div className="p-3.5 control-atelier flex items-start justify-between gap-3" style={{ backgroundColor: 'var(--accent-soft)' }}>
+                  <div className="min-w-0 space-y-1">
                     <div className="text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>
-                      Suggested Reply / Action
+                      Recommended Action
                     </div>
-                    <p className="text-xs whitespace-pre-line mt-0.5">{report.suggestedReply}</p>
+                    <StructuredText
+                      text={report.suggestedReply}
+                      muted={false}
+                      compact
+                      className="text-xs leading-relaxed"
+                      dotColor="var(--accent)"
+                    />
                   </div>
                   <button
                     onClick={() => {

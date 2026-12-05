@@ -601,26 +601,26 @@ export function App() {
       setPinHash('');
       setIsLocked(false);
       await services.vault.setPreference('privacy_pin_hash', '');
-      showToast('App Privacy PIN disabled.');
+      showToast('Privacy PIN disabled');
       return;
     }
     const nextHash = await hashSecretPbkdf2(pin);
     pinHashRef.current = nextHash;
     setPinHash(nextHash);
     await services.vault.setPreference('privacy_pin_hash', nextHash);
-    showToast('App Privacy PIN enabled (PBKDF2-SHA256 210k).');
+    showToast('Privacy PIN enabled');
   }
 
   async function handleSetSyncPassphrase(pass: string) {
     if (!pass) {
       clearCloudSyncPassphrase();
       setHasSyncPass(false);
-      showToast('Cleared in-memory Cloud E2EE Sync Key.');
+      showToast('Cloud sync key cleared');
       return;
     }
     setCloudSyncPassphrase(pass);
     setHasSyncPass(true);
-    showToast('Cloud E2EE Sync Key active for this session.');
+    showToast('Cloud sync key active');
     if (user?.provider === 'supabase') {
       await runSync(user);
     }
@@ -631,12 +631,12 @@ export function App() {
     if (!res.queued) {
       showToast(
         res.granted === false
-          ? 'Grant Photos/Images access in Android to auto-scan receipt screenshots.'
-          : 'Screenshot ML Kit Auto-Watcher runs on the Android APK build.'
+          ? 'Allow Photos access to scan screenshots'
+          : 'Screenshot scan requires the Android APK'
       );
       return;
     }
-    showToast('Scanning recent phone screenshots with on-device ML Kit...');
+    showToast('Scanning screenshots on device...');
     window.setTimeout(async () => {
       const captured = await consumeNativeAutoCapturedItems();
       if (captured.length > 0) {
