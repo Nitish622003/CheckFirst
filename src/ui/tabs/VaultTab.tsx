@@ -212,10 +212,10 @@ export function VaultTab({
       {!embeddedSubView && (
         <div className="flex flex-wrap items-center lg:items-end justify-between gap-2.5 lg:pb-3 lg:border-b" style={{ borderColor: 'var(--border-line)' }}>
           <div className="hidden lg:block">
-            <div className="mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
-              03 / Memory Vault &amp; Log
-            </div>
-            <h1 className="display-serif text-4xl leading-tight mt-0.5">Find any document in 1 second.</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Memory Vault</h1>
+            <p className="text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              Search saved receipts, bills, tickets, leases &amp; inspection logs on your device.
+            </p>
           </div>
 
           <div className="flex items-center justify-between w-full lg:w-auto gap-2">

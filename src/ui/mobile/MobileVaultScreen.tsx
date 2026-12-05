@@ -323,11 +323,11 @@ export function MobileVaultScreen({
               <TrendingUp className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="mono-tabular text-xs font-bold truncate">
+              <div className="mono-tabular text-xs font-bold">
                 {formatMinorCurrency(spendPulse.monthSpendMinor, spendPulse.primaryCurrency)}
               </div>
-              <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-                Spend Pulse (30d)
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                30d Spend
               </div>
             </div>
           </button>
@@ -347,8 +347,8 @@ export function MobileVaultScreen({
               <Mail className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-xs font-bold truncate">Auto Inbox</div>
-              <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+              <div className="text-xs font-bold">Auto Inbox</div>
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                 Gmail &amp; Photos
               </div>
             </div>
@@ -487,11 +487,11 @@ export function MobileVaultScreen({
                         </span>
                       )}
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold truncate flex items-center gap-1.5">
-                          <span className="truncate">{doc.title}</span>
-                          {doc.pinned && <Pin className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />}
+                        <div className="text-sm font-semibold leading-snug line-clamp-2 flex items-start gap-1.5">
+                          <span>{doc.title}</span>
+                          {doc.pinned && <Pin className="w-3 h-3 shrink-0 mt-1" style={{ color: 'var(--accent)' }} />}
                         </div>
-                        <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                        <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
                           {doc.docType} · {doc.merchant ? `${doc.merchant} · ` : ''}
                           {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
                         </div>
@@ -534,8 +534,8 @@ export function MobileVaultScreen({
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate">{h.headline}</div>
-                    <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    <div className="text-xs font-semibold leading-snug line-clamp-2">{h.headline}</div>
+                    <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {h.snippet}
                     </div>
                   </div>

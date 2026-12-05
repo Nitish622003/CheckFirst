@@ -295,8 +295,8 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
                   <div className="min-w-0">
-                    <div className="font-semibold text-sm truncate">{item.title}</div>
-                    <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <div className="font-semibold text-sm leading-snug line-clamp-2">{item.title}</div>
+                    <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {isDone ? 'Completed' : cd.label} · {item.merchant ?? item.deadlineType} · {new Date(item.dueAtUtc).toLocaleDateString()}
                     </div>
                   </div>

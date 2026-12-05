@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  ArrowLeft,
   BellRing,
   Camera,
   Check,
@@ -9,26 +10,31 @@ import {
   Download,
   EyeOff,
   FileText,
+  FileUp,
   History,
   KeyRound,
   Lock,
   LogOut,
   Mail,
   Palette,
+  Pin,
   RefreshCw,
+  Search,
   Settings,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Trash2,
   Unlink,
   Upload,
   User,
   Wifi,
+  X,
   Zap,
 } from 'lucide-react';
 import type {
   CheckHistoryRecord,
-  DeadlineRecord,
   DocType,
   DocumentRecord,
   NeuralStatus,
@@ -39,6 +45,7 @@ import type {
 } from '../../core/domain/types';
 import { SEED_THREAT_DOMAINS_LIST } from '../../core/engines/threatSeedList';
 import type { AppServices } from '../../core/ports/interfaces';
+import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
 import { createEncryptedBackup, decryptBackupPackage } from '../../core/utils/vaultBackupCrypto';
 import {
   configureNativeAutomation,
@@ -52,16 +59,16 @@ import {
   type ShieldStatusNative,
 } from '../../platform/nativeShieldBridge';
 import { THEME_CATALOG } from '../../themes/themes';
+import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { NativeSwitch } from '../components/NativeSwitch';
-import { MobileVaultScreen } from '../mobile/MobileVaultScreen';
-import { VaultTab } from './VaultTab';
+import { Portal } from '../components/Portal';
 
-export type ProfileSection = 'library' | 'history' | 'permissions' | 'settings';
+export type ProfileSection = 'overview' | 'library' | 'history' | 'permissions' | 'settings';
 
 interface ProfileTabProps {
   section: ProfileSection;
   onSectionChange: (next: ProfileSection) => void;
-  isMobile: boolean;
+  onBackFromProfile: () => void;
   services: AppServices;
   user: UserSession | null;
   syncStatus: SyncStatus;
@@ -71,23 +78,18 @@ interface ProfileTabProps {
   hasSyncPassphrase: boolean;
   autoFileEnabled: boolean;
   documents: Array<DocumentRecord & { semanticScore?: number }>;
-  deadlines: DeadlineRecord[];
   checkHistory: CheckHistoryRecord[];
   query: string;
-  filterType: DocType | 'all';
-  pinnedOnly: boolean;
   onToggleAutoFile: (next: boolean) => void;
   onGmailAutoSync: (useSample?: boolean) => Promise<void>;
   onDisconnectGmail: () => void;
   onScanScreenshotsNow: () => Promise<void>;
   onQueryChange: (q: string) => void;
-  onFilterChange: (f: DocType | 'all') => void;
-  onPinnedOnlyChange: (p: boolean) => void;
   onRefresh: () => Promise<void>;
-  onClearDocuments: (ids?: string[]) => Promise<void>;
   onClearHistory: (ids?: string[]) => Promise<void>;
   onSendToCheck: (text: string) => void;
   onOpenGuard: () => void;
+  onOpenVault: () => void;
   onSelectTheme: (theme: ThemeId) => Promise<void> | void;
   onRestored: () => Promise<void>;
   onSyncNow: () => Promise<void>;
@@ -96,17 +98,10 @@ interface ProfileTabProps {
   onToast: (msg: string) => void;
 }
 
-const SECTION_ITEMS: Array<{ id: ProfileSection; label: string; Icon: typeof FileText }> = [
-  { id: 'library', label: 'Library', Icon: FileText },
-  { id: 'history', label: 'History', Icon: History },
-  { id: 'permissions', label: 'Permissions', Icon: ShieldCheck },
-  { id: 'settings', label: 'Settings', Icon: Settings },
-];
-
 export function ProfileTab({
   section,
   onSectionChange,
-  isMobile,
+  onBackFromProfile,
   services,
   user,
   syncStatus,
@@ -116,23 +111,18 @@ export function ProfileTab({
   hasSyncPassphrase,
   autoFileEnabled,
   documents,
-  deadlines,
   checkHistory,
   query,
-  filterType,
-  pinnedOnly,
   onToggleAutoFile,
   onGmailAutoSync,
   onDisconnectGmail,
   onScanScreenshotsNow,
   onQueryChange,
-  onFilterChange,
-  onPinnedOnlyChange,
   onRefresh,
-  onClearDocuments,
   onClearHistory,
   onSendToCheck,
   onOpenGuard,
+  onOpenVault,
   onSelectTheme,
   onRestored,
   onSyncNow,
@@ -154,6 +144,7 @@ export function ProfileTab({
     feedUrl: '',
   });
   const [gmailBusy, setGmailBusy] = useState(false);
+  const [detailDoc, setDetailDoc] = useState<DocumentRecord | null>(null);
 
   // Settings / Account state
   const [authMode, setAuthMode] = useState<'signup' | 'signin' | 'reset'>('signup');
@@ -172,6 +163,43 @@ export function ProfileTab({
       void fetchNativeShieldStatus().then(setNativeStatus);
     }
   }, [section]);
+
+  async function handleLibraryUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      onToast(`Adding ${file.name} to library...`);
+      const extracted = await services.ocr.extractFromFile(file, { enhanceContrast: true });
+      const lower = extracted.text.toLowerCase();
+      const inferredType: DocType = /pnr|boarding|flight|train|seat/.test(lower)
+        ? 'ticket'
+        : /lease|agreement|terms|non-refundable/.test(lower)
+          ? 'contract'
+          : /electricity|gst|invoice|bill/.test(lower)
+            ? 'bill'
+            : 'receipt';
+      const vec = await services.neural.embed(extracted.text);
+      await services.vault.saveDocument({
+        id: newId(),
+        schemaVersion: 2,
+        docType: inferredType,
+        title: file.name.replace(/\.[^.]+$/, ''),
+        rawText: extracted.text,
+        imagePreviewDataUrl: extracted.previewDataUrl,
+        embedding: vec ?? undefined,
+        mimeType: file.type,
+        currency: detectCurrencySymbol(extracted.text),
+        docDateUtc: nowUtc(),
+        createdAtUtc: nowUtc(),
+        updatedAtUtc: nowUtc(),
+      });
+      await onRefresh();
+      onToast(`Added "${file.name}" to your Library.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not add file.');
+    }
+  }
 
   async function handleAuthSubmit(e: FormEvent) {
     e.preventDefault();
@@ -211,7 +239,7 @@ export function ProfileTab({
         mimeType: 'application/json',
         shareTitle: 'Save or Share CheckFirst .vaultbak',
       });
-      onToast(outcome === 'shared' ? 'Share sheet opened for .vaultbak!' : 'Encrypted .vaultbak exported!');
+      onToast(outcome === 'shared' ? 'Share sheet opened for backup file.' : 'Encrypted backup exported!');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Backup export failed.');
     } finally {
@@ -283,788 +311,1046 @@ export function ProfileTab({
     { label: 'Signature & Accessible', tiers: ['Signature', 'Accessible'] },
   ];
 
-  return (
-    <div className="space-y-4">
-      {/* PROFILE IDENTITY HEADER */}
-      <div className="card-atelier rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div
-            className="w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm shrink-0"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+  // SUB-VIEW TOP HEADER (<- Profile)
+  function SubViewHeader({ title, rightSlot }: { title: string; rightSlot?: React.ReactNode }) {
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            onSectionChange('overview');
+          }}
+          className="tactile flex items-center gap-2 text-sm font-bold"
+        >
+          <span className="w-8 h-8 rounded-full surface-subtle flex items-center justify-center">
+            <ArrowLeft className="w-4 h-4" />
+          </span>
+          <span>{title}</span>
+        </button>
+        {rightSlot}
+      </div>
+    );
+  }
+
+  /* ============================================================================
+     1. OVERVIEW (GOOGLE PAY / AMAZON MENU LIST PATTERN — ZERO CRAMPED TABS)
+     ============================================================================ */
+  if (section === 'overview') {
+    return (
+      <div className="max-w-2xl mx-auto space-y-5 page-enter">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onBackFromProfile}
+            className="tactile pill-atelier surface-subtle px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
           >
-            {user ? user.fullName.slice(0, 2).toUpperCase() : 'CF'}
-          </div>
-          <div className="min-w-0">
-            <div className="font-semibold text-sm sm:text-base truncate">{user ? user.fullName : 'Local Profile'}</div>
-            <div className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
-              {user ? user.email : `${documents.length} library docs · ${checkHistory.length} checks`}
-            </div>
-          </div>
+            <ArrowLeft className="w-3.5 h-3.5" /> Back
+          </button>
         </div>
 
-        <span
-          className="pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1.5 shrink-0"
-          style={
-            neuralStatus.state === 'ready'
-              ? { backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)' }
-              : neuralStatus.state === 'error'
-                ? { backgroundColor: 'var(--warn-bg)', color: 'var(--warn-fg)' }
-                : { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
-          }
-        >
-          <Cpu className="w-3 h-3" />
-          {neuralStatus.state === 'ready'
-            ? 'Smart AI On'
-            : neuralStatus.state === 'error'
-              ? 'Fast Rules'
-              : `Warming AI (${neuralStatus.progressPct || 15}%)`}
-        </span>
-      </div>
-
-      {/* SECTION NAVIGATION PILLS: LIBRARY | HISTORY | PERMISSIONS | SETTINGS */}
-      <div className="grid grid-cols-4 gap-1 p-1 surface-subtle rounded-2xl">
-        {SECTION_ITEMS.map(({ id, label, Icon }) => {
-          const active = section === id;
-          const badge = id === 'library' ? documents.length : id === 'history' ? checkHistory.length : null;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                triggerHaptic(6);
-                onSectionChange(id);
-              }}
-              className="tactile py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
-              style={{
-                backgroundColor: active ? 'var(--bg-card)' : 'transparent',
-                color: active ? 'var(--accent)' : 'var(--text-muted)',
-                boxShadow: active ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-              }}
+        {/* CLEAN PROFILE CARD */}
+        <div className="card-atelier p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              className="w-12 h-12 rounded-full flex items-center justify-center font-bold text-base shrink-0"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{label}</span>
-              {badge !== null && badge > 0 && (
-                <span className="hidden sm:inline mono-tabular text-[10px] opacity-75">({badge})</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* LIBRARY SECTION */}
-      {section === 'library' &&
-        (isMobile ? (
-          <MobileVaultScreen
-            embeddedSubView="docs"
-            services={services}
-            neuralStatus={neuralStatus}
-            documents={documents}
-            deadlines={deadlines}
-            checkHistory={checkHistory}
-            query={query}
-            filterType={filterType}
-            pinnedOnly={pinnedOnly}
-            autoFileEnabled={autoFileEnabled}
-            onToggleAutoFile={onToggleAutoFile}
-            onGmailAutoSync={onGmailAutoSync}
-            onDisconnectGmail={onDisconnectGmail}
-            onScanScreenshotsNow={onScanScreenshotsNow}
-            onQueryChange={onQueryChange}
-            onFilterChange={onFilterChange}
-            onPinnedOnlyChange={onPinnedOnlyChange}
-            onRefresh={onRefresh}
-            onClearDocuments={onClearDocuments}
-            onClearHistory={onClearHistory}
-            onSendToCheck={onSendToCheck}
-            onToast={onToast}
-          />
-        ) : (
-          <VaultTab
-            embeddedSubView="docs"
-            services={services}
-            neuralStatus={neuralStatus}
-            documents={documents}
-            deadlines={deadlines}
-            checkHistory={checkHistory}
-            query={query}
-            filterType={filterType}
-            pinnedOnly={pinnedOnly}
-            autoFileEnabled={autoFileEnabled}
-            onToggleAutoFile={onToggleAutoFile}
-            onGmailAutoSync={onGmailAutoSync}
-            onDisconnectGmail={onDisconnectGmail}
-            onScanScreenshotsNow={onScanScreenshotsNow}
-            onQueryChange={onQueryChange}
-            onFilterChange={onFilterChange}
-            onPinnedOnlyChange={onPinnedOnlyChange}
-            onRefresh={onRefresh}
-            onClearDocuments={onClearDocuments}
-            onClearHistory={onClearHistory}
-            onSendToCheck={onSendToCheck}
-            onToast={onToast}
-          />
-        ))}
-
-      {/* HISTORY SECTION */}
-      {section === 'history' &&
-        (isMobile ? (
-          <MobileVaultScreen
-            embeddedSubView="history"
-            services={services}
-            neuralStatus={neuralStatus}
-            documents={documents}
-            deadlines={deadlines}
-            checkHistory={checkHistory}
-            query={query}
-            filterType={filterType}
-            pinnedOnly={pinnedOnly}
-            autoFileEnabled={autoFileEnabled}
-            onToggleAutoFile={onToggleAutoFile}
-            onGmailAutoSync={onGmailAutoSync}
-            onDisconnectGmail={onDisconnectGmail}
-            onScanScreenshotsNow={onScanScreenshotsNow}
-            onQueryChange={onQueryChange}
-            onFilterChange={onFilterChange}
-            onPinnedOnlyChange={onPinnedOnlyChange}
-            onRefresh={onRefresh}
-            onClearDocuments={onClearDocuments}
-            onClearHistory={onClearHistory}
-            onSendToCheck={onSendToCheck}
-            onToast={onToast}
-          />
-        ) : (
-          <VaultTab
-            embeddedSubView="history"
-            services={services}
-            neuralStatus={neuralStatus}
-            documents={documents}
-            deadlines={deadlines}
-            checkHistory={checkHistory}
-            query={query}
-            filterType={filterType}
-            pinnedOnly={pinnedOnly}
-            autoFileEnabled={autoFileEnabled}
-            onToggleAutoFile={onToggleAutoFile}
-            onGmailAutoSync={onGmailAutoSync}
-            onDisconnectGmail={onDisconnectGmail}
-            onScanScreenshotsNow={onScanScreenshotsNow}
-            onQueryChange={onQueryChange}
-            onFilterChange={onFilterChange}
-            onPinnedOnlyChange={onPinnedOnlyChange}
-            onRefresh={onRefresh}
-            onClearDocuments={onClearDocuments}
-            onClearHistory={onClearHistory}
-            onSendToCheck={onSendToCheck}
-            onToast={onToast}
-          />
-        ))}
-
-      {/* PERMISSIONS SECTION */}
-      {section === 'permissions' && (
-        <div className="space-y-3.5">
-          {/* 100% OFFLINE AI STATUS */}
-          <div className="card-atelier rounded-2xl p-4 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold">
-                <Cpu className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                <span>Offline Neural Engine (Always-On)</span>
-              </div>
-              <span
-                className="mono-tabular text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
-                style={{
-                  backgroundColor: neuralStatus.state === 'error' ? 'var(--warn-bg)' : 'var(--safe-bg)',
-                  color: neuralStatus.state === 'error' ? 'var(--warn-fg)' : 'var(--safe-fg)',
-                }}
-              >
-                {neuralStatus.state}
-              </span>
+              {user ? user.fullName.slice(0, 2).toUpperCase() : 'CF'}
             </div>
-            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {neuralStatus.detail} · Bundled locally with silent rule+ML emergency fallback.
-            </p>
-            {neuralStatus.state === 'downloading' && (
-              <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border-line)' }}>
-                <div className="h-full transition-all" style={{ width: `${neuralStatus.progressPct}%`, backgroundColor: 'var(--accent)' }} />
+            <div className="min-w-0">
+              <div className="text-base font-bold leading-snug line-clamp-1">
+                {user ? user.fullName : 'Local Profile'}
               </div>
-            )}
-          </div>
-
-          {/* DEVICE & ANDROID PERMISSIONS CHECKLIST */}
-          <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
-            <div className="p-3.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Smartphone className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">Default Link Handler</div>
-                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {nativeStatus.isDefaultBrowserRole ? 'Granted' : nativeStatus.isNativeAndroid ? 'Needs Android setting' : 'Android APK only'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (nativeStatus.isNativeAndroid) void openAndroidLinkHandlerSettings();
-                  else onToast('Available on the Android APK build.');
-                }}
-                className="tactile surface-subtle px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 shrink-0"
-              >
-                Configure <ChevronRight className="w-3 h-3" />
-              </button>
-            </div>
-
-            <div className="p-3.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <BellRing className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">Notification Access</div>
-                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {nativeStatus.notificationAccessGranted ? 'Granted' : 'Blocked by OS'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (nativeStatus.isNativeAndroid) void openAndroidNotificationListenerSettings();
-                  else onToast('Available on the Android APK build.');
-                }}
-                className="tactile surface-subtle px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 shrink-0"
-              >
-                {nativeStatus.notificationAccessGranted ? 'Manage' : 'Grant'} <ChevronRight className="w-3 h-3" />
-              </button>
-            </div>
-
-            <div className="p-3.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Camera className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">Photos &amp; Screenshot Access</div>
-                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {nativeStatus.mediaPermissionGranted ? 'Granted' : 'Requested on scan'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void onScanScreenshotsNow()}
-                className="tactile px-2.5 py-1.5 rounded-lg text-[11px] font-semibold shrink-0"
-                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-              >
-                Scan Now
-              </button>
-            </div>
-
-            <div className="p-3.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Wifi className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">On-Device DNS Shield VPN</div>
-                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {nativeStatus.dnsShieldActive ? 'VPN Active' : 'Paused'}
-                  </div>
-                </div>
-              </div>
-              <NativeSwitch
-                checked={nativeStatus.dnsShieldActive}
-                ariaLabel="Toggle Local DNS Shield VPN"
-                onChange={async () => {
-                  const res = await toggleAndroidDnsShield(!nativeStatus.dnsShieldActive, SEED_THREAT_DOMAINS_LIST);
-                  setNativeStatus((prev) => ({ ...prev, dnsShieldActive: res.active }));
-                  onToast(res.reason ?? (res.active ? 'DNS Shield Enabled' : 'DNS Shield Paused'));
-                }}
-              />
-            </div>
-
-            <div className="p-3.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Zap className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">Auto-File Library &amp; Radar</div>
-                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Save bills &amp; deadlines on check</div>
-                </div>
-              </div>
-              <NativeSwitch checked={autoFileEnabled} ariaLabel="Toggle Auto-File" onChange={onToggleAutoFile} />
-            </div>
-
-            <div className="p-3.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <EyeOff className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">Screen Privacy Lock</div>
-                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Android FLAG_SECURE screenshot block</div>
-                </div>
-              </div>
-              <NativeSwitch
-                checked={nativeStatus.flagSecureEnabled}
-                ariaLabel="Toggle Screen Privacy"
-                onChange={async () => {
-                  if (!nativeStatus.isNativeAndroid) {
-                    onToast('FLAG_SECURE runs on the Android APK build.');
-                    return;
-                  }
-                  const updated = await configureNativeAutomation({ flagSecureEnabled: !nativeStatus.flagSecureEnabled });
-                  setNativeStatus(updated);
-                  onToast(updated.flagSecureEnabled ? 'Screen Privacy Enabled' : 'Screen Privacy Paused');
-                }}
-              />
-            </div>
-
-            <div className="p-3.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Mail className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold">Gmail Read-Only Sync</div>
-                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {services.gmailSync.isConnected ? 'Connected' : services.gmailSync.isConfigured ? 'Ready to link' : 'Sample Inbox available'}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  disabled={gmailBusy}
-                  onClick={async () => {
-                    setGmailBusy(true);
-                    try {
-                      await onGmailAutoSync(!services.gmailSync.isConfigured);
-                    } finally {
-                      setGmailBusy(false);
-                    }
-                  }}
-                  className="tactile px-2.5 py-1.5 rounded-lg text-[11px] font-semibold"
-                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                >
-                  {gmailBusy ? '...' : services.gmailSync.isConfigured ? (services.gmailSync.isConnected ? 'Sync' : 'Connect') : 'Sample'}
-                </button>
-                {services.gmailSync.isConnected && (
-                  <button
-                    type="button"
-                    onClick={onDisconnectGmail}
-                    aria-label="Disconnect Gmail"
-                    className="tactile surface-subtle p-1.5 rounded-lg"
-                  >
-                    <Unlink className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              <div className="text-xs leading-snug mt-0.5 line-clamp-1" style={{ color: 'var(--text-muted)' }}>
+                {user ? user.email : 'Offline Device Account'}
               </div>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={onOpenGuard}
-            className="tactile w-full py-2.5 px-4 surface-subtle rounded-2xl text-xs font-semibold flex items-center justify-between"
+            onClick={() => {
+              triggerHaptic(6);
+              onSectionChange('settings');
+            }}
+            className="tactile px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0"
+            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
           >
-            <span className="flex items-center gap-2">
-              <Shield className="w-4 h-4" style={{ color: 'var(--accent)' }} /> Open Full Guard Controls
-            </span>
-            <ChevronRight className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
+            {user ? 'Manage' : 'Sign In'}
           </button>
         </div>
-      )}
 
-      {/* SETTINGS SECTION: ACCOUNT, PIN/E2EE, THEMES & BACKUP */}
-      {section === 'settings' && (
-        <div className="space-y-4">
-          {/* ACCOUNT & CLOUD SYNC */}
-          <div className="card-atelier rounded-2xl p-4 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold flex items-center gap-1.5">
-                <Cloud className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                Account &amp; Cross-Device Sync
-              </span>
-              <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--accent)' }}>
-                {syncStatus.state}
-              </span>
-            </div>
-
-            {user ? (
-              <div className="space-y-3">
-                <div className="surface-subtle p-3 rounded-xl flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate">{user.fullName}</div>
-                    <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>{user.email}</div>
-                  </div>
-                  <span className="mono-tabular text-[10px] uppercase shrink-0" style={{ color: 'var(--accent)' }}>
-                    {user.provider}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void onSyncNow()}
-                    className="tactile control-atelier py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
-                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" /> Sync Now
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await services.auth.signOut();
-                      onToast('Signed out cleanly.');
-                    }}
-                    className="tactile surface-subtle py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
-                  >
-                    <LogOut className="w-3.5 h-3.5" /> Sign Out
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-1.5 p-1 surface-subtle rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('signup')}
-                    className="py-1.5 rounded-lg text-xs font-semibold"
-                    style={{
-                      backgroundColor: authMode === 'signup' ? 'var(--bg-card)' : 'transparent',
-                      color: authMode === 'signup' ? 'var(--text-main)' : 'var(--text-muted)',
-                    }}
-                  >
-                    Create Account
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('signin')}
-                    className="py-1.5 rounded-lg text-xs font-semibold"
-                    style={{
-                      backgroundColor: authMode === 'signin' ? 'var(--bg-card)' : 'transparent',
-                      color: authMode === 'signin' ? 'var(--text-main)' : 'var(--text-muted)',
-                    }}
-                  >
-                    Sign In
-                  </button>
-                </div>
-
-                <form onSubmit={handleAuthSubmit} className="space-y-2.5">
-                  {authMode === 'signup' && (
-                    <div className="relative">
-                      <User className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
-                      <input
-                        required
-                        type="text"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Full Name"
-                        className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
-                      />
-                    </div>
-                  )}
-                  <div className="relative">
-                    <Mail className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
-                    <input
-                      required
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Email address"
-                      className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
-                    />
-                  </div>
-                  {authMode !== 'reset' && (
-                    <div className="relative">
-                      <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
-                      <input
-                        required
-                        type="password"
-                        minLength={6}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Password (min 6 chars)"
-                        className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
-                      />
-                    </div>
-                  )}
-                  <button
-                    disabled={busy}
-                    type="submit"
-                    className="tactile w-full py-2.5 rounded-xl text-xs font-semibold"
-                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-                  >
-                    {busy
-                      ? 'Working...'
-                      : authMode === 'signup'
-                        ? 'Create Account & Protect Vault'
-                        : authMode === 'signin'
-                          ? 'Sign In & Restore'
-                          : 'Send Reset Link'}
-                  </button>
-                </form>
-
-                <div className="flex items-center justify-between text-[11px]">
-                  <button type="button" onClick={() => setAuthMode(authMode === 'reset' ? 'signin' : 'reset')} style={{ color: 'var(--text-muted)' }}>
-                    {authMode === 'reset' ? 'Back to Sign In' : 'Forgot password?'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await services.auth.signInWithGoogle();
-                      onToast(res.message);
-                    }}
-                    className="font-semibold underline"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    Continue with Google
-                  </button>
-                </div>
-              </div>
-            )}
+        {/* SECTION 1: LIBRARY & HISTORY */}
+        <div className="space-y-1.5">
+          <div className="px-1 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+            Your Activity &amp; Library
           </div>
-
-          {/* PRIVACY PIN & E2EE KEY */}
-          <div className="card-atelier rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="flex items-center gap-1.5">
-                <Shield className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                App Privacy PIN &amp; E2EE Passphrase
-              </span>
-              <span className="mono-tabular text-[10px] uppercase" style={{ color: pinEnabled ? 'var(--safe-fg)' : 'var(--text-muted)' }}>
-                {pinEnabled ? 'PIN Active' : 'No PIN'}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <KeyRound className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  minLength={4}
-                  maxLength={12}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  placeholder={pinEnabled ? 'New 4+ digit PIN' : 'Set 4+ digit App PIN'}
-                  className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={busy || pinInput.trim().length < 4}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await onSetPin(pinInput.trim());
-                    setPinInput('');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="tactile px-3 py-2 rounded-xl text-xs font-semibold disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-              >
-                {pinEnabled ? 'Update' : 'Enable'}
-              </button>
-              {pinEnabled && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void onSetPin(null)}
-                  className="tactile surface-subtle px-2.5 py-2 rounded-xl text-xs font-semibold"
+          <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                onSectionChange('library');
+              }}
+              className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                 >
-                  Off
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
-                <input
-                  type="password"
-                  value={syncPassInput}
-                  onChange={(e) => setSyncPassInput(e.target.value)}
-                  placeholder={hasSyncPassphrase ? 'E2EE Key Active (enter to change)' : 'Optional Cloud E2EE Passphrase'}
-                  className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await onSetSyncPassphrase(syncPassInput.trim());
-                    setSyncPassInput('');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="tactile surface-subtle px-3 py-2 rounded-xl text-xs font-semibold shrink-0"
-              >
-                {syncPassInput.trim() ? 'Apply' : hasSyncPassphrase ? 'Clear Key' : 'Set Key'}
-              </button>
-            </div>
-          </div>
-
-          {/* APPEARANCE: CLEAN LIGHT / DARK / HIGH-CONTRAST + OPTIONAL MORE THEMES */}
-          <div className="card-atelier rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-semibold">
-                <Palette className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                Appearance
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowAllThemes((v) => !v)}
-                className="text-[11px] font-semibold"
-                style={{ color: 'var(--accent)' }}
-              >
-                {showAllThemes ? 'Hide extra styles' : 'More styles (11)'}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'atelier-ivory', label: 'Daylight', sub: 'Clean Light' },
-                  { id: 'aurora-velvet', label: 'Graphite', sub: 'Clean Dark' },
-                  { id: 'clarity-max', label: 'High Contrast', sub: 'Senior 50+' },
-                ] as const
-              ).map((preset) => {
-                const selected = activeTheme === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => void onSelectTheme(preset.id)}
-                    className="tactile p-2.5 rounded-xl text-left"
-                    style={{
-                      backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                      border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
-                    }}
-                  >
-                    <div className="text-xs font-semibold flex items-center justify-between">
-                      <span>{preset.label}</span>
-                      {selected && <Check className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />}
-                    </div>
-                    <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{preset.sub}</div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {showAllThemes &&
-              themeGroups.map((grp) => {
-                const items = THEME_CATALOG.filter((t) => grp.tiers.includes(t.tierLabel));
-                return (
-                  <div key={grp.label} className="space-y-1.5 pt-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                      {grp.label}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {items.map((t) => {
-                        const selected = activeTheme === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => void onSelectTheme(t.id)}
-                            className="tactile p-2.5 rounded-xl flex items-center justify-between gap-2 text-left"
-                            style={{
-                              backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                              border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
-                            }}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div className="grid grid-cols-2 gap-0.5 shrink-0 p-0.5 rounded bg-black/10">
-                                {t.swatches.map((hex, i) => (
-                                  <span key={i} className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: hex }} />
-                                ))}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="font-semibold text-xs truncate">{t.name}</div>
-                                <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{t.era}</div>
-                              </div>
-                            </div>
-                            {selected && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <FileText className="w-4.5 h-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold">Uploaded Library</div>
+                  <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Search uploaded files, bills &amp; docs ({documents.length})
                   </div>
-                );
-              })}
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                onSectionChange('history');
+              }}
+              className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className="w-10 h-10 rounded-xl surface-subtle flex items-center justify-center shrink-0"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <History className="w-4.5 h-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold">Scan History</div>
+                  <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Past link, SMS, bill &amp; APK inspections ({checkHistory.length})
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            </button>
           </div>
+        </div>
 
-          {/* ZERO-BREACH BACKUP */}
-          <div className="card-atelier rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                Encrypted Backup (.vaultbak &amp; Drive)
-              </span>
-              <span className="mono-tabular text-[10px]" style={{ color: 'var(--accent)' }}>AES-256-GCM</span>
-            </div>
+        {/* SECTION 2: PERMISSIONS & PREFERENCES */}
+        <div className="space-y-1.5">
+          <div className="px-1 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+            Permissions &amp; Preferences
+          </div>
+          <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                onSectionChange('permissions');
+              }}
+              className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className="w-10 h-10 rounded-xl surface-subtle flex items-center justify-center shrink-0"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <ShieldCheck className="w-4.5 h-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold">Permissions &amp; Offline AI</div>
+                  <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Links, notifications, photos &amp; Smart AI status
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            </button>
 
-            <div className="relative">
-              <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
-              <input
-                type="password"
-                value={backupPass}
-                onChange={(e) => setBackupPass(e.target.value)}
-                placeholder="Backup passphrase (min 6 chars)"
-                className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                onSectionChange('settings');
+              }}
+              className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className="w-10 h-10 rounded-xl surface-subtle flex items-center justify-center shrink-0"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <Settings className="w-4.5 h-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold">Settings, PIN &amp; Backups</div>
+                  <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    Theme appearance, App PIN, Cloud Sync &amp; Drive
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            </button>
 
-            <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                onOpenGuard();
+              }}
+              className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className="w-10 h-10 rounded-xl surface-subtle flex items-center justify-center shrink-0"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <Shield className="w-4.5 h-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold">Device Protection</div>
+                  <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    DNS scam blocker &amp; .APK scanner
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ============================================================================
+     2. UPLOADED LIBRARY (CLEAN SEARCH-FIRST DOCUMENT LOOKUP ONLY — NOT FULL VAULT)
+     ============================================================================ */
+  if (section === 'library') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-4 page-enter">
+        <SubViewHeader
+          title="Uploaded Library"
+          rightSlot={
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => void handleExportBackup()}
-                className="tactile py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+                onClick={onOpenVault}
+                className="tactile surface-subtle px-3 py-1.5 rounded-full text-xs font-semibold"
+              >
+                Open Vault
+              </button>
+              <label
+                className="tactile px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
               >
-                <Download className="w-3.5 h-3.5" /> Export .vaultbak
-              </button>
-              <label className="tactile surface-subtle py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
-                <Upload className="w-3.5 h-3.5" /> Restore File
-                <input type="file" accept=".vaultbak,.json" onChange={handleImportBackup} className="hidden" />
+                <FileUp className="w-3.5 h-3.5" /> Upload
+                <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleLibraryUpload} className="hidden" />
               </label>
             </div>
+          }
+        />
 
-            <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border-line)' }}>
-              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                Drive (`drive.file`): {services.driveBackup.isConfigured ? (driveConnected ? 'Connected' : 'Ready') : 'Optional'}
-              </span>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleDriveSave()}
-                  className="tactile surface-subtle px-2.5 py-1.5 rounded-lg text-[11px] font-semibold"
-                >
-                  Save to Drive
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleDriveRestore()}
-                  className="tactile surface-subtle px-2.5 py-1.5 rounded-lg text-[11px] font-semibold"
-                >
-                  Restore
-                </button>
-                {driveConnected && (
+        <div className="relative">
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            placeholder="Search uploaded PDFs, bills, tickets, leases..."
+            className="w-full pl-10 pr-4 py-3 card-atelier text-sm outline-none"
+          />
+        </div>
+
+        {documents.length === 0 ? (
+          <div className="card-atelier p-8 text-center space-y-2">
+            <div className="text-sm font-semibold">No matching documents</div>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Upload a PDF or photo here, or manage all filters inside the Vault tab.
+            </p>
+          </div>
+        ) : (
+          <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+            {documents.map((doc) => (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => setDetailDoc(doc)}
+                className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                  >
+                    <FileText className="w-4.5 h-4.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold leading-snug line-clamp-2 flex items-center gap-1.5">
+                      <span>{doc.title}</span>
+                      {doc.pinned && <Pin className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />}
+                    </div>
+                    <div className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--text-muted)' }}>
+                      {doc.docType} · {doc.merchant ? `${doc.merchant} · ` : ''}
+                      {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
+                    </div>
+                  </div>
+                </div>
+                {doc.amountMinor ? (
+                  <span className="tabular text-xs font-bold shrink-0">
+                    {formatMinorCurrency(doc.amountMinor, doc.currency)}
+                  </span>
+                ) : (
+                  <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {detailDoc && (
+          <Portal onClose={() => setDetailDoc(null)}>
+            <div
+              className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4"
+              style={{ backgroundColor: 'rgba(0, 0, 0, 0.56)' }}
+            >
+              <div className="absolute inset-0" onClick={() => setDetailDoc(null)} />
+              <div
+                className="relative z-10 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-3.5 max-h-[84dvh] overflow-y-auto overscroll-contain shadow-2xl"
+                style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[11px] uppercase font-bold" style={{ color: 'var(--accent)' }}>
+                      {detailDoc.docType}
+                    </span>
+                    <h2 className="text-lg font-bold mt-0.5 leading-snug">{detailDoc.title}</h2>
+                    <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                      {detailDoc.merchant ? `${detailDoc.merchant} · ` : ''}
+                      {new Date(detailDoc.docDateUtc ?? detailDoc.createdAtUtc).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => setDetailDoc(null)} className="p-2 rounded-full surface-subtle">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {detailDoc.imagePreviewDataUrl && (
+                  <img
+                    src={detailDoc.imagePreviewDataUrl}
+                    alt={detailDoc.title}
+                    className="w-full max-h-48 object-contain rounded-xl bg-black/5"
+                  />
+                )}
+
+                <pre className="surface-subtle p-3.5 rounded-xl text-xs whitespace-pre-wrap font-sans leading-relaxed max-h-56 overflow-y-auto">
+                  {detailDoc.rawText}
+                </pre>
+
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      services.driveBackup.disconnect();
-                      setDriveConnected(false);
-                      onToast('Revoked Drive access token.');
+                      const raw = detailDoc.rawText;
+                      setDetailDoc(null);
+                      onSendToCheck(raw);
                     }}
-                    className="tactile surface-subtle p-1.5 rounded-lg"
+                    className="tactile py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" /> Inspect
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await services.vault.togglePinDocument(detailDoc.id);
+                      await onRefresh();
+                      setDetailDoc(null);
+                    }}
+                    className="tactile surface-subtle py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
+                  >
+                    <Pin className="w-3.5 h-3.5" /> {detailDoc.pinned ? 'Unpin' : 'Pin'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await services.vault.deleteDocument(detailDoc.id);
+                      await onRefresh();
+                      setDetailDoc(null);
+                      onToast('Removed from Library.');
+                    }}
+                    className="tactile surface-subtle py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
                     style={{ color: 'var(--danger-fg)' }}
                   >
-                    <Unlink className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
                   </button>
-                )}
+                </div>
               </div>
+            </div>
+          </Portal>
+        )}
+      </div>
+    );
+  }
+
+  /* ============================================================================
+     3. SCAN HISTORY
+     ============================================================================ */
+  if (section === 'history') {
+    return (
+      <div className="max-w-3xl mx-auto space-y-4 page-enter">
+        <SubViewHeader
+          title={`Scan History (${checkHistory.length})`}
+          rightSlot={
+            checkHistory.length > 0 ? (
+              <ConfirmClearButton compact label="Clear All" count={checkHistory.length} onConfirm={() => onClearHistory()} />
+            ) : undefined
+          }
+        />
+
+        {checkHistory.length === 0 ? (
+          <div className="card-atelier p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+            No scan history yet. Check a link, SMS, or bill to see it here.
+          </div>
+        ) : (
+          <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+            {checkHistory.map((h) => {
+              const dotColor =
+                h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)';
+              return (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => onSendToCheck(h.fullText || h.snippet)}
+                  className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold leading-snug line-clamp-2">{h.headline}</div>
+                      <div className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--text-muted)' }}>
+                        {h.snippet}
+                      </div>
+                      <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                        {h.kind.replace('_', ' ')} · {new Date(h.analyzedAtUtc).toLocaleDateString()}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="tabular text-xs font-bold shrink-0" style={{ color: dotColor }}>
+                    {h.score}%
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ============================================================================
+     4. PERMISSIONS & AI
+     ============================================================================ */
+  if (section === 'permissions') {
+    return (
+      <div className="max-w-2xl mx-auto space-y-4 page-enter">
+        <SubViewHeader title="Permissions & AI" />
+
+        <div className="card-atelier p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <Cpu className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              <span>On-Device Smart AI</span>
+            </div>
+            <span
+              className="text-[11px] font-bold px-2.5 py-0.5 rounded-full"
+              style={{
+                backgroundColor: neuralStatus.state === 'error' ? 'var(--warn-bg)' : 'var(--safe-bg)',
+                color: neuralStatus.state === 'error' ? 'var(--warn-fg)' : 'var(--safe-fg)',
+              }}
+            >
+              {neuralStatus.state === 'ready' ? 'Active' : neuralStatus.state === 'error' ? 'Fast Rules' : 'Warming'}
+            </span>
+          </div>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Bundled MiniLM AI runs 100% locally with automatic fast-rule fallback on low-memory devices.
+          </p>
+          {neuralStatus.state === 'downloading' && (
+            <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border-line)' }}>
+              <div className="h-full transition-all" style={{ width: `${neuralStatus.progressPct}%`, backgroundColor: 'var(--accent)' }} />
+            </div>
+          )}
+        </div>
+
+        <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Smartphone className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Default Link Handler</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {nativeStatus.isDefaultBrowserRole ? 'Granted' : nativeStatus.isNativeAndroid ? 'Needs Android setting' : 'Android app only'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (nativeStatus.isNativeAndroid) void openAndroidLinkHandlerSettings();
+                else onToast('Available on the Android APK build.');
+              }}
+              className="tactile surface-subtle px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 shrink-0"
+            >
+              Configure <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <BellRing className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Notification Access</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {nativeStatus.notificationAccessGranted ? 'Granted' : 'Not granted'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (nativeStatus.isNativeAndroid) void openAndroidNotificationListenerSettings();
+                else onToast('Available on the Android APK build.');
+              }}
+              className="tactile surface-subtle px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 shrink-0"
+            >
+              {nativeStatus.notificationAccessGranted ? 'Manage' : 'Grant'} <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Camera className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Photos &amp; Screenshots</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {nativeStatus.mediaPermissionGranted ? 'Granted' : 'Requested when scanning'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void onScanScreenshotsNow()}
+              className="tactile px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              Scan Now
+            </button>
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Wifi className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">DNS Shield VPN</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {nativeStatus.dnsShieldActive ? 'Active' : 'Off'}
+                </div>
+              </div>
+            </div>
+            <NativeSwitch
+              checked={nativeStatus.dnsShieldActive}
+              ariaLabel="Toggle DNS Shield VPN"
+              onChange={async () => {
+                const res = await toggleAndroidDnsShield(!nativeStatus.dnsShieldActive, SEED_THREAT_DOMAINS_LIST);
+                setNativeStatus((prev) => ({ ...prev, dnsShieldActive: res.active }));
+                onToast(res.reason ?? (res.active ? 'DNS Shield Enabled' : 'DNS Shield Paused'));
+              }}
+            />
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Zap className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Auto-Save Bills &amp; Deadlines</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Automatically files receipts on check</div>
+              </div>
+            </div>
+            <NativeSwitch checked={autoFileEnabled} ariaLabel="Toggle Auto-Save" onChange={onToggleAutoFile} />
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <EyeOff className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Screen Privacy Lock</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Blocks screenshots in Android app</div>
+              </div>
+            </div>
+            <NativeSwitch
+              checked={nativeStatus.flagSecureEnabled}
+              ariaLabel="Toggle Screen Privacy"
+              onChange={async () => {
+                if (!nativeStatus.isNativeAndroid) {
+                  onToast('FLAG_SECURE runs on the Android APK build.');
+                  return;
+                }
+                const updated = await configureNativeAutomation({ flagSecureEnabled: !nativeStatus.flagSecureEnabled });
+                setNativeStatus(updated);
+                onToast(updated.flagSecureEnabled ? 'Screen Privacy Enabled' : 'Screen Privacy Paused');
+              }}
+            />
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <Mail className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Gmail Read-Only Sync</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {services.gmailSync.isConnected ? 'Connected' : services.gmailSync.isConfigured ? 'Ready to link' : 'Sample Inbox available'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={gmailBusy}
+                onClick={async () => {
+                  setGmailBusy(true);
+                  try {
+                    await onGmailAutoSync(!services.gmailSync.isConfigured);
+                  } finally {
+                    setGmailBusy(false);
+                  }
+                }}
+                className="tactile px-3 py-1.5 rounded-xl text-xs font-semibold"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                {gmailBusy ? '...' : services.gmailSync.isConfigured ? (services.gmailSync.isConnected ? 'Sync' : 'Connect') : 'Sample'}
+              </button>
+              {services.gmailSync.isConnected && (
+                <button
+                  type="button"
+                  onClick={onDisconnectGmail}
+                  aria-label="Disconnect Gmail"
+                  className="tactile surface-subtle p-1.5 rounded-xl"
+                >
+                  <Unlink className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </div>
-      )}
+      </div>
+    );
+  }
+
+  /* ============================================================================
+     5. SETTINGS (APPEARANCE, ACCOUNT, PIN LOCK, ENCRYPTED BACKUP)
+     ============================================================================ */
+  return (
+    <div className="max-w-2xl mx-auto space-y-4 page-enter">
+      <SubViewHeader title="Settings & Security" />
+
+      {/* APPEARANCE */}
+      <div className="card-atelier p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-xs font-semibold">
+            <Palette className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            Appearance
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowAllThemes((v) => !v)}
+            className="text-xs font-semibold"
+            style={{ color: 'var(--accent)' }}
+          >
+            {showAllThemes ? 'Hide extra styles' : 'More styles'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              { id: 'atelier-ivory', label: 'Daylight', sub: 'Clean Light' },
+              { id: 'aurora-velvet', label: 'Graphite', sub: 'Clean Dark' },
+              { id: 'clarity-max', label: 'High Contrast', sub: 'Senior 50+' },
+            ] as const
+          ).map((preset) => {
+            const selected = activeTheme === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => void onSelectTheme(preset.id)}
+                className="tactile p-2.5 rounded-xl text-left"
+                style={{
+                  backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                  border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
+                }}
+              >
+                <div className="text-xs font-semibold flex items-center justify-between gap-1">
+                  <span>{preset.label}</span>
+                  {selected && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}
+                </div>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{preset.sub}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        {showAllThemes &&
+          themeGroups.map((grp) => {
+            const items = THEME_CATALOG.filter((t) => grp.tiers.includes(t.tierLabel));
+            return (
+              <div key={grp.label} className="space-y-1.5 pt-1">
+                <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  {grp.label}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {items.map((t) => {
+                    const selected = activeTheme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => void onSelectTheme(t.id)}
+                        className="tactile p-2.5 rounded-xl flex items-center justify-between gap-2 text-left"
+                        style={{
+                          backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                          border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
+                        }}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="grid grid-cols-2 gap-0.5 shrink-0 p-0.5 rounded bg-black/10">
+                            {t.swatches.map((hex, i) => (
+                              <span key={i} className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: hex }} />
+                            ))}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs truncate">{t.name}</div>
+                            <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{t.era}</div>
+                          </div>
+                        </div>
+                        {selected && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+      </div>
+
+      {/* ACCOUNT & CLOUD SYNC */}
+      <div className="card-atelier p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold flex items-center gap-2">
+            <Cloud className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            Account &amp; Sync
+          </span>
+          <span className="text-[11px] font-semibold capitalize" style={{ color: 'var(--accent)' }}>
+            {syncStatus.state}
+          </span>
+        </div>
+
+        {user ? (
+          <div className="space-y-3">
+            <div className="surface-subtle p-3 rounded-xl flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">{user.fullName}</div>
+                <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>{user.email}</div>
+              </div>
+              <span className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
+                {user.provider}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => void onSyncNow()}
+                className="tactile py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Sync Now
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await services.auth.signOut();
+                  onToast('Signed out cleanly.');
+                }}
+                className="tactile surface-subtle py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign Out
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-1 p-1 surface-subtle rounded-xl">
+              <button
+                type="button"
+                onClick={() => setAuthMode('signup')}
+                className="py-1.5 rounded-lg text-xs font-semibold"
+                style={{
+                  backgroundColor: authMode === 'signup' ? 'var(--bg-card)' : 'transparent',
+                  color: authMode === 'signup' ? 'var(--text-main)' : 'var(--text-muted)',
+                }}
+              >
+                Create Account
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthMode('signin')}
+                className="py-1.5 rounded-lg text-xs font-semibold"
+                style={{
+                  backgroundColor: authMode === 'signin' ? 'var(--bg-card)' : 'transparent',
+                  color: authMode === 'signin' ? 'var(--text-main)' : 'var(--text-muted)',
+                }}
+              >
+                Sign In
+              </button>
+            </div>
+
+            <form onSubmit={handleAuthSubmit} className="space-y-2.5">
+              {authMode === 'signup' && (
+                <div className="relative">
+                  <User className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+                  <input
+                    required
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Full Name"
+                    className="w-full pl-9 pr-3 py-2.5 surface-subtle rounded-xl text-xs outline-none"
+                  />
+                </div>
+              )}
+              <div className="relative">
+                <Mail className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+                <input
+                  required
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email address"
+                  className="w-full pl-9 pr-3 py-2.5 surface-subtle rounded-xl text-xs outline-none"
+                />
+              </div>
+              {authMode !== 'reset' && (
+                <div className="relative">
+                  <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+                  <input
+                    required
+                    type="password"
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Password (min 6 chars)"
+                    className="w-full pl-9 pr-3 py-2.5 surface-subtle rounded-xl text-xs outline-none"
+                  />
+                </div>
+              )}
+              <button
+                disabled={busy}
+                type="submit"
+                className="tactile w-full py-2.5 rounded-xl text-xs font-semibold"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+              >
+                {busy
+                  ? 'Working...'
+                  : authMode === 'signup'
+                    ? 'Create Account & Sync'
+                    : authMode === 'signin'
+                      ? 'Sign In'
+                      : 'Send Reset Link'}
+              </button>
+            </form>
+
+            <div className="flex items-center justify-between text-xs">
+              <button type="button" onClick={() => setAuthMode(authMode === 'reset' ? 'signin' : 'reset')} style={{ color: 'var(--text-muted)' }}>
+                {authMode === 'reset' ? 'Back to Sign In' : 'Forgot password?'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await services.auth.signInWithGoogle();
+                  onToast(res.message);
+                }}
+                className="font-semibold"
+                style={{ color: 'var(--accent)' }}
+              >
+                Continue with Google
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* PRIVACY PIN & SYNC KEY */}
+      <div className="card-atelier p-4 space-y-3">
+        <div className="flex items-center justify-between text-xs font-semibold">
+          <span className="flex items-center gap-2">
+            <Shield className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            App PIN &amp; Encryption Key
+          </span>
+          <span className="text-[11px] font-semibold" style={{ color: pinEnabled ? 'var(--safe-fg)' : 'var(--text-muted)' }}>
+            {pinEnabled ? 'PIN Active' : 'No PIN'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <KeyRound className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+            <input
+              type="password"
+              inputMode="numeric"
+              minLength={4}
+              maxLength={12}
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder={pinEnabled ? 'New 4+ digit PIN' : 'Set 4+ digit App PIN'}
+              className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={busy || pinInput.trim().length < 4}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onSetPin(pinInput.trim());
+                setPinInput('');
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="tactile px-3 py-2 rounded-xl text-xs font-semibold disabled:opacity-50"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+          >
+            {pinEnabled ? 'Update' : 'Enable'}
+          </button>
+          {pinEnabled && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onSetPin(null)}
+              className="tactile surface-subtle px-2.5 py-2 rounded-xl text-xs font-semibold"
+            >
+              Off
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+            <input
+              type="password"
+              value={syncPassInput}
+              onChange={(e) => setSyncPassInput(e.target.value)}
+              placeholder={hasSyncPassphrase ? 'Sync Encryption Key Active' : 'Optional Cloud Encryption Key'}
+              className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onSetSyncPassphrase(syncPassInput.trim());
+                setSyncPassInput('');
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="tactile surface-subtle px-3 py-2 rounded-xl text-xs font-semibold shrink-0"
+          >
+            {syncPassInput.trim() ? 'Apply' : hasSyncPassphrase ? 'Clear Key' : 'Set Key'}
+          </button>
+        </div>
+      </div>
+
+      {/* ENCRYPTED BACKUP & DRIVE */}
+      <div className="card-atelier p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            Encrypted Backup
+          </span>
+          <span className="text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>AES-256</span>
+        </div>
+
+        <div className="relative">
+          <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+          <input
+            type="password"
+            value={backupPass}
+            onChange={(e) => setBackupPass(e.target.value)}
+            placeholder="Backup passphrase (min 6 chars)"
+            className="w-full pl-9 pr-3 py-2 surface-subtle rounded-xl text-xs outline-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleExportBackup()}
+            className="tactile py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+          >
+            <Download className="w-3.5 h-3.5" /> Export Backup
+          </button>
+          <label className="tactile surface-subtle py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" /> Restore File
+            <input type="file" accept=".vaultbak,.json" onChange={handleImportBackup} className="hidden" />
+          </label>
+        </div>
+
+        <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border-line)' }}>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Google Drive: {services.driveBackup.isConfigured ? (driveConnected ? 'Connected' : 'Ready') : 'Optional'}
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleDriveSave()}
+              className="tactile surface-subtle px-3 py-1.5 rounded-xl text-xs font-semibold"
+            >
+              Save to Drive
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleDriveRestore()}
+              className="tactile surface-subtle px-3 py-1.5 rounded-xl text-xs font-semibold"
+            >
+              Restore
+            </button>
+            {driveConnected && (
+              <button
+                type="button"
+                onClick={() => {
+                  services.driveBackup.disconnect();
+                  setDriveConnected(false);
+                  onToast('Disconnected Google Drive.');
+                }}
+                className="tactile surface-subtle p-1.5 rounded-xl"
+                style={{ color: 'var(--danger-fg)' }}
+              >
+                <Unlink className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

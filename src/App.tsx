@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
-import { Clock, Moon, Search, Shield, ShieldCheck, Sun, UserCircle2 } from 'lucide-react';
+import { Archive, Clock, Moon, Search, Shield, ShieldCheck, Sun, UserCircle2 } from 'lucide-react';
 import { getConfiguredThreatFeedUrl, syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
 import { createAppServices } from './adapters/registry';
 import {
@@ -53,10 +53,12 @@ import { CheckTab } from './ui/tabs/CheckTab';
 import { GuardTab } from './ui/tabs/GuardTab';
 import { ProfileTab, type ProfileSection } from './ui/tabs/ProfileTab';
 import { RadarTab } from './ui/tabs/RadarTab';
+import { VaultTab } from './ui/tabs/VaultTab';
 import { MobileCheckScreen } from './ui/mobile/MobileCheckScreen';
 import { MobileRadarScreen } from './ui/mobile/MobileRadarScreen';
+import { MobileVaultScreen } from './ui/mobile/MobileVaultScreen';
 
-type ActiveTab = 'check' | 'radar' | 'guard' | 'profile';
+type ActiveTab = 'check' | 'radar' | 'guard' | 'vault' | 'profile';
 
 function useIsMobileViewport(): boolean {
   const [isMobile, setIsMobile] = useState(() =>
@@ -78,7 +80,8 @@ export function App() {
   const isMobile = useIsMobileViewport();
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<ActiveTab>('check');
-  const [profileSection, setProfileSection] = useState<ProfileSection>('library');
+  const lastMainTabRef = useRef<'check' | 'radar' | 'guard' | 'vault'>('check');
+  const [profileSection, setProfileSection] = useState<ProfileSection>('overview');
   const [profilePopoverOpen, setProfilePopoverOpen] = useState(false);
   const [mobileCheckPane, setMobileCheckPane] = useState<'input' | 'report'>('input');
   const [theme, setTheme] = useState<ThemeId>('atelier-ivory');
@@ -334,8 +337,7 @@ export function App() {
         if (pendingIntent.shortcutTab === 'shield') {
           setTab('guard');
         } else if (pendingIntent.shortcutTab === 'vault') {
-          setProfileSection('library');
-          setTab('profile');
+          setTab('vault');
         } else {
           const targetTab = pendingIntent.shortcutTab ?? 'check';
           setTab(targetTab);
@@ -416,14 +418,24 @@ export function App() {
     async function boot() {
       void services.neural.warmUp();
       await services.vault.init();
-      const [savedTheme, savedAutoFile, savedPinHash] = await Promise.all([
+      const [savedTheme, savedAutoFile, savedPinHash, uiMigrated] = await Promise.all([
         services.vault.getPreference('theme'),
         services.vault.getPreference('auto_file'),
         services.vault.getPreference('privacy_pin_hash'),
+        services.vault.getPreference('ui_v2_theme_migrated'),
       ]);
-      const valid = THEME_CATALOG.some((t) => t.id === savedTheme) ? (savedTheme as ThemeId) : 'atelier-ivory';
-      setTheme(valid);
-      applyTheme(valid);
+      let resolvedTheme: ThemeId = THEME_CATALOG.some((t) => t.id === savedTheme)
+        ? (savedTheme as ThemeId)
+        : 'atelier-ivory';
+      if (!uiMigrated) {
+        if (savedTheme === 'liquid-glass') {
+          resolvedTheme = 'atelier-ivory';
+          await services.vault.setPreference('theme', 'atelier-ivory');
+        }
+        await services.vault.setPreference('ui_v2_theme_migrated', '1');
+      }
+      setTheme(resolvedTheme);
+      applyTheme(resolvedTheme);
       setAutoFileEnabled(savedAutoFile !== 'false');
       if (savedPinHash && savedPinHash.startsWith('pbkdf2_v2:')) {
         pinHashRef.current = savedPinHash;
@@ -495,6 +507,12 @@ export function App() {
       const s = backStateRef.current;
       if (s.profilePopoverOpen) {
         setProfilePopoverOpen(false);
+      } else if (s.tab === 'profile') {
+        if (profileSection !== 'overview') {
+          setProfileSection('overview');
+        } else {
+          setTab(lastMainTabRef.current);
+        }
       } else if (s.tab === 'check' && s.mobileCheckPane === 'report') {
         setMobileCheckPane('input');
       } else if (s.tab !== 'check') {
@@ -647,11 +665,19 @@ export function App() {
       badge: deadlines.filter((d) => d.status === 'active').length || null,
     },
     { id: 'guard' as const, label: 'Guard', shortLabel: 'Guard', Icon: Shield, badge: null },
-    { id: 'profile' as const, label: 'Profile', shortLabel: 'Profile', Icon: UserCircle2, badge: documents.length || null },
+    { id: 'vault' as const, label: 'Vault', shortLabel: 'Vault', Icon: Archive, badge: documents.length || null },
   ];
 
-  function openProfileSettings() {
-    setProfileSection('settings');
+  function selectMainTab(next: 'check' | 'radar' | 'guard' | 'vault') {
+    lastMainTabRef.current = next;
+    setTab(next);
+  }
+
+  function openProfileHub(nextSection: ProfileSection = 'overview') {
+    if (tab !== 'profile') {
+      lastMainTabRef.current = tab;
+    }
+    setProfileSection(nextSection);
     setTab('profile');
   }
 
@@ -685,7 +711,7 @@ export function App() {
                   <button
                     key={id}
                     type="button"
-                    onClick={() => setTab(id)}
+                    onClick={() => selectMainTab(id)}
                     className="tactile relative px-3.5 py-2 rounded-xl text-[13.5px] font-semibold flex items-center gap-2"
                     style={{
                       backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
@@ -719,12 +745,11 @@ export function App() {
                 value={vaultQuery}
                 onChange={(e) => {
                   setVaultQuery(e.target.value);
-                  if (tab !== 'profile' || profileSection !== 'library') {
-                    setProfileSection('library');
-                    setTab('profile');
+                  if (tab !== 'vault') {
+                    selectMainTab('vault');
                   }
                 }}
-                placeholder="Search saved bills, tickets..."
+                placeholder="Search Vault bills, tickets..."
                 className="w-full pl-8.5 pr-3 py-1.5 surface-subtle rounded-full text-xs outline-none transition-colors"
               />
             </div>
@@ -794,7 +819,15 @@ export function App() {
               CF
             </span>
             <span className="font-bold text-lg tracking-tight leading-none truncate">
-              {tab === 'check' ? 'CheckFirst' : tab === 'radar' ? 'Radar' : tab === 'guard' ? 'Guard' : 'Profile'}
+              {tab === 'check'
+                ? 'CheckFirst'
+                : tab === 'radar'
+                  ? 'Radar'
+                  : tab === 'guard'
+                    ? 'Guard'
+                    : tab === 'vault'
+                      ? 'Vault'
+                      : 'Profile'}
             </span>
           </div>
 
@@ -932,17 +965,76 @@ export function App() {
               onScanScreenshotsNow={handleScanScreenshotsNow}
               onApkSelected={handleInspectApkFromSheet}
               onRefreshThreatFeed={refreshThreatFeed}
-              onOpenPermissions={() => {
-                setProfileSection('permissions');
-                setTab('profile');
-              }}
+              onOpenPermissions={() => openProfileHub('permissions')}
               onToast={showToast}
             />
+          ) : tab === 'vault' ? (
+            isMobile ? (
+              <MobileVaultScreen
+                services={services}
+                neuralStatus={neuralStatus}
+                documents={documents}
+                deadlines={deadlines}
+                checkHistory={checkHistory}
+                query={vaultQuery}
+                filterType={vaultFilter}
+                pinnedOnly={pinnedOnly}
+                autoFileEnabled={autoFileEnabled}
+                onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+                onGmailAutoSync={handleGmailAutoSync}
+                onDisconnectGmail={handleDisconnectGmail}
+                onScanScreenshotsNow={handleScanScreenshotsNow}
+                onQueryChange={setVaultQuery}
+                onFilterChange={setVaultFilter}
+                onPinnedOnlyChange={setPinnedOnly}
+                onRefresh={() => refreshVault()}
+                onClearDocuments={handleClearDocuments}
+                onClearHistory={handleClearCheckHistory}
+                onSendToCheck={(txt) => {
+                  setGatekeeperUrl(null);
+                  setNativeApkReport(null);
+                  setCheckSeedText(txt);
+                  setMobileCheckPane('report');
+                  selectMainTab('check');
+                }}
+                onToast={showToast}
+              />
+            ) : (
+              <VaultTab
+                services={services}
+                neuralStatus={neuralStatus}
+                documents={documents}
+                deadlines={deadlines}
+                checkHistory={checkHistory}
+                query={vaultQuery}
+                filterType={vaultFilter}
+                pinnedOnly={pinnedOnly}
+                autoFileEnabled={autoFileEnabled}
+                onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+                onGmailAutoSync={handleGmailAutoSync}
+                onDisconnectGmail={handleDisconnectGmail}
+                onScanScreenshotsNow={handleScanScreenshotsNow}
+                onQueryChange={setVaultQuery}
+                onFilterChange={setVaultFilter}
+                onPinnedOnlyChange={setPinnedOnly}
+                onRefresh={() => refreshVault()}
+                onClearDocuments={handleClearDocuments}
+                onClearHistory={handleClearCheckHistory}
+                onSendToCheck={(txt) => {
+                  setGatekeeperUrl(null);
+                  setNativeApkReport(null);
+                  setCheckSeedText(txt);
+                  setMobileCheckPane('report');
+                  selectMainTab('check');
+                }}
+                onToast={showToast}
+              />
+            )
           ) : (
             <ProfileTab
               section={profileSection}
               onSectionChange={setProfileSection}
-              isMobile={isMobile}
+              onBackFromProfile={() => setTab(lastMainTabRef.current)}
               services={services}
               user={user}
               syncStatus={syncStatus}
@@ -952,29 +1044,24 @@ export function App() {
               hasSyncPassphrase={hasSyncPass}
               autoFileEnabled={autoFileEnabled}
               documents={documents}
-              deadlines={deadlines}
               checkHistory={checkHistory}
               query={vaultQuery}
-              filterType={vaultFilter}
-              pinnedOnly={pinnedOnly}
               onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
               onGmailAutoSync={handleGmailAutoSync}
               onDisconnectGmail={handleDisconnectGmail}
               onScanScreenshotsNow={handleScanScreenshotsNow}
               onQueryChange={setVaultQuery}
-              onFilterChange={setVaultFilter}
-              onPinnedOnlyChange={setPinnedOnly}
               onRefresh={() => refreshVault()}
-              onClearDocuments={handleClearDocuments}
               onClearHistory={handleClearCheckHistory}
               onSendToCheck={(txt) => {
                 setGatekeeperUrl(null);
                 setNativeApkReport(null);
                 setCheckSeedText(txt);
                 setMobileCheckPane('report');
-                setTab('check');
+                selectMainTab('check');
               }}
-              onOpenGuard={() => setTab('guard')}
+              onOpenGuard={() => selectMainTab('guard')}
+              onOpenVault={() => selectMainTab('vault')}
               onSelectTheme={handleThemeChange}
               onRestored={async () => {
                 await Promise.all([refreshVault(), refreshRadar()]);
@@ -1002,7 +1089,7 @@ export function App() {
                 key={id}
                 onClick={() => {
                   triggerHaptic(8);
-                  setTab(id);
+                  selectMainTab(id);
                 }}
                 className="tactile py-1 flex flex-col items-center justify-center gap-1 font-semibold"
                 style={{ color: active ? 'var(--text-main)' : 'var(--text-muted)' }}
@@ -1041,7 +1128,7 @@ export function App() {
         open={profilePopoverOpen}
         user={user}
         onClose={() => setProfilePopoverOpen(false)}
-        onOpenSettings={openProfileSettings}
+        onOpenSettings={() => openProfileHub('overview')}
       />
 
       <PrivacyLockOverlay
