@@ -9,7 +9,6 @@ const SOFT_MODE = process.argv.includes('--soft');
 const ORT_SRC_DIR = path.join(ROOT, 'node_modules', '@huggingface', 'transformers', 'dist');
 const ORT_DEST_DIR = path.join(ROOT, 'public', 'ort-wasm');
 const ORT_FILES = [
-  'ort-wasm-simd-threaded.jsep.mjs',
   'ort-wasm-simd-threaded.jsep.wasm',
 ];
 

@@ -13,7 +13,12 @@ env.allowRemoteModels = false;
 env.localModelPath = '/models/';
 env.useBrowserCache = false;
 if (env.backends?.onnx?.wasm) {
-  env.backends.onnx.wasm.wasmPaths = '/ort-wasm/';
+  const wasmUrl =
+    typeof self !== 'undefined' && self.location?.origin
+      ? new URL('/ort-wasm/ort-wasm-simd-threaded.jsep.wasm', self.location.origin).href
+      : '/ort-wasm/ort-wasm-simd-threaded.jsep.wasm';
+  // Use inlined JS glue from ort.bundle while loading local .wasm binary cleanly in both vite dev & Capacitor APK.
+  env.backends.onnx.wasm.wasmPaths = { wasm: wasmUrl };
   // Capacitor WebView lacks COOP/COEP SharedArrayBuffer, so keep single-threaded SIMD WASM.
   if (typeof self !== 'undefined' && !self.crossOriginIsolated) {
     env.backends.onnx.wasm.numThreads = 1;
