@@ -1,5 +1,12 @@
-const CACHE_NAME = 'checkfirst-offline-v1';
-const CORE_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/threat-feed.json'];
+const CACHE_NAME = 'checkfirst-offline-v2';
+const CORE_SHELL = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/threat-feed.json',
+  '/icons/icon.svg',
+  '/icons/icon-192.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

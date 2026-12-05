@@ -232,7 +232,7 @@ public final class NativeUrlFastGuard {
         }
     }
 
-    private static boolean checkBloomBits(String domain, byte[] bloomBytes, int bitCount, int hashCount) {
+    static boolean checkBloomBits(String domain, byte[] bloomBytes, int bitCount, int hashCount) {
         long h1 = fnv1a32Unsigned(domain, 0x811c9dc5L);
         long h2 = (fnv1a32Unsigned(domain, 0x9e3779b1L) | 1L) & 0xFFFFFFFFL;
         for (int k = 0; k < hashCount; k++) {
@@ -315,6 +315,24 @@ public final class NativeUrlFastGuard {
         }
     }
 
+    static String detectNotificationScamPattern(String rawText) {
+        if (rawText == null || rawText.trim().isEmpty()) return null;
+        String lower = rawText.toLowerCase(Locale.ROOT);
+        if (lower.contains(".apk") && (lower.contains("kyc") || lower.contains("update") || lower.contains("invite") || lower.contains("bank") || lower.contains("install"))) {
+            return "Suspicious .apk attachment lure in message";
+        }
+        if (REMOTE_ACCESS_PATTERN.matcher(rawText).find()) {
+            return "Screen-sharing / AnyDesk / TeamViewer remote-access scam lure";
+        }
+        if (FAKE_HELPLINE_PATTERN.matcher(rawText).find()) {
+            return "Fake helpline / Digital Arrest / TRAI impersonation trigger";
+        }
+        if (URGENCY_PATTERN.matcher(rawText).find() && (lower.contains("http") || (lower.contains("otp") && lower.contains("share")))) {
+            return "High-urgency OTP/KYC social-engineering trigger";
+        }
+        return null;
+    }
+
     public static Verdict evaluateNotificationText(Context ctx, String title, String text) {
         String combined = ((title != null ? title : "") + "\n" + (text != null ? text : "")).trim();
         if (combined.isEmpty()) return new Verdict(false, "", "");
@@ -333,16 +351,9 @@ public final class NativeUrlFastGuard {
             }
         }
 
-        if (REMOTE_ACCESS_PATTERN.matcher(combined).find()) {
-            return new Verdict(true, "Screen-sharing / AnyDesk / TeamViewer remote-access scam lure", combined);
-        }
-
-        if (FAKE_HELPLINE_PATTERN.matcher(combined).find()) {
-            return new Verdict(true, "Fake helpline / Digital Arrest / TRAI impersonation trigger", combined);
-        }
-
-        if (URGENCY_PATTERN.matcher(combined).find() && (lower.contains("http") || (lower.contains("otp") && lower.contains("share")))) {
-            return new Verdict(true, "High-urgency OTP/KYC social-engineering trigger", combined);
+        String patternReason = detectNotificationScamPattern(combined);
+        if (patternReason != null) {
+            return new Verdict(true, patternReason, combined);
         }
 
         return new Verdict(false, "", "");
@@ -421,7 +432,7 @@ public final class NativeUrlFastGuard {
         return parts.length >= 2 ? parts[parts.length - 2] + "." + parts[parts.length - 1] : host;
     }
 
-    private static boolean matchesBrandMismatch(String host) {
+    static boolean matchesBrandMismatch(String host) {
         for (String[] row : PROTECTED_BRANDS) {
             String keyword = row[1];
             if (!host.contains(keyword)) continue;
@@ -430,7 +441,7 @@ public final class NativeUrlFastGuard {
         return false;
     }
 
-    private static boolean matchesFuzzyBrandTyposquat(String host) {
+    static boolean matchesFuzzyBrandTyposquat(String host) {
         String[] labels = host.split("\\.");
         if (labels.length < 2) return false;
         String sld = normalizeHomoglyphs(labels[labels.length - 2]);
