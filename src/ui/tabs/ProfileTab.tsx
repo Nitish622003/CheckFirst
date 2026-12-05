@@ -976,8 +976,8 @@ export function ProfileTab({
           {(
             [
               { id: 'atelier-ivory', label: 'Daylight', sub: 'Clean Light' },
-              { id: 'aurora-velvet', label: 'Graphite', sub: 'Clean Dark' },
-              { id: 'clarity-max', label: 'High Contrast', sub: 'Senior 50+' },
+              { id: 'dark-graphite', label: 'Graphite', sub: 'Clean Dark' },
+              { id: 'aurora-velvet', label: 'Aurora Glass', sub: 'Dark Glass' },
             ] as const
           ).map((preset) => {
             const selected = activeTheme === preset.id;

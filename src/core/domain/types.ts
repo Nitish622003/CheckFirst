@@ -1,6 +1,7 @@
 export type ThemeId =
   | 'liquid-glass'
   | 'aurora-velvet'
+  | 'dark-graphite'
   | 'neo-brutal'
   | 'bento-pastel'
   | 'cyber-kinetic'

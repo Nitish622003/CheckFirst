@@ -785,7 +785,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => void handleThemeChange(activeThemeMeta.isDark ? 'atelier-ivory' : 'aurora-velvet')}
+              onClick={() => void handleThemeChange(activeThemeMeta.isDark ? 'atelier-ivory' : 'dark-graphite')}
               aria-label={activeThemeMeta.isDark ? 'Switch to light mode' : 'Switch to dark mode'}
               className="tactile w-9 h-9 rounded-full surface-subtle flex items-center justify-center"
               style={{ color: 'var(--text-muted)' }}
