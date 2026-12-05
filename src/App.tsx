@@ -51,6 +51,7 @@ import { ThemePopover } from './ui/components/ThemePopover';
 import { ToastBanner } from './ui/components/ToastBanner';
 import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
+import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import { CheckTab } from './ui/tabs/CheckTab';
 import type { ProfileSection } from './ui/tabs/ProfileTab';
 import { MobileCheckScreen } from './ui/mobile/MobileCheckScreen';
@@ -488,7 +489,7 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibilityOrHash);
       window.removeEventListener('hashchange', onVisibilityOrHash);
     };
-  }, [services, refreshVault, refreshRadar, applyPendingIntent, ingestZeroManualItems]);
+  }, [services, refreshVault, refreshRadar, applyPendingIntent, ingestZeroManualItems, showToast]);
 
   useEffect(() => {
     if (ready) {
@@ -500,6 +501,7 @@ export function App() {
     profilePopoverOpen: false,
     themePopoverOpen: false,
     tab: 'check' as ActiveTab,
+    profileSection: 'overview' as ProfileSection,
     mobileCheckPane: 'input' as 'input' | 'report',
   });
   useEffect(() => {
@@ -508,10 +510,10 @@ export function App() {
         Boolean(profilePopoverOpen || themePopoverOpen || hasOpenPortal() || tab !== 'check' || mobileCheckPane === 'report')
       );
     };
-    backStateRef.current = { profilePopoverOpen, themePopoverOpen, tab, mobileCheckPane };
+    backStateRef.current = { profilePopoverOpen, themePopoverOpen, tab, profileSection, mobileCheckPane };
     syncCanGoBack();
     return subscribePortalCount(syncCanGoBack);
-  }, [profilePopoverOpen, themePopoverOpen, tab, mobileCheckPane]);
+  }, [profilePopoverOpen, themePopoverOpen, tab, profileSection, mobileCheckPane]);
 
   useEffect(() => {
     let removeBackListener: () => void = () => {};
@@ -523,7 +525,7 @@ export function App() {
       } else if (s.themePopoverOpen) {
         setThemePopoverOpen(false);
       } else if (s.tab === 'profile') {
-        if (profileSection !== 'overview') {
+        if (s.profileSection !== 'overview') {
           setProfileSection('overview');
         } else {
           setTab(lastMainTabRef.current);
@@ -950,13 +952,14 @@ export function App() {
               Loading vault...
             </div>
           ) : (
-            <Suspense
-              fallback={
-                <div className="surface-subtle p-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                  Loading section...
-                </div>
-              }
-            >
+            <ErrorBoundary key={tab} scope={`${tab.charAt(0).toUpperCase()}${tab.slice(1)} screen`}>
+              <Suspense
+                fallback={
+                  <div className="surface-subtle p-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                    Loading section...
+                  </div>
+                }
+              >
               {tab === 'check' ? (
                 isMobile ? (
                   <MobileCheckScreen
@@ -1136,7 +1139,8 @@ export function App() {
                   onToast={showToast}
                 />
               )}
-            </Suspense>
+              </Suspense>
+            </ErrorBoundary>
           )}
         </main>
       </div>

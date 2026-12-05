@@ -10,6 +10,7 @@ import '@fontsource/plus-jakarta-sans/700.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/600.css';
 import { App } from './App';
+import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import './index.css';
 
 if (
@@ -25,6 +26,8 @@ if (
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary scope="Application shell">
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );

@@ -43,7 +43,7 @@ async function createOfflineTesseractWorker(
 
   if (hasWorker) {
     workerOpts.workerPath = '/ocr/worker.min.js';
-    workerOpts.corePath = '/ocr';
+    workerOpts.corePath = '/ocr/tesseract-core-simd-lstm.wasm.js';
     workerOpts.workerBlobURL = false;
   }
   if (hasLang) {

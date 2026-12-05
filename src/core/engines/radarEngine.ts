@@ -35,7 +35,7 @@ function guessMerchant(text: string): string | undefined {
 
 function guessAmount(text: string): { minor?: number; currency: string } {
   const currency = detectCurrencySymbol(text);
-  const match = text.match(/(?:total|amount|paid|price|plan|@|rs\.?|inr|usd|\$|₹|€|£)\s*[:\-]?\s*([₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)/i);
+  const match = text.match(/(?:total|amount|paid|price|plan|@|rs\.?|inr|usd|\$|₹|€|£)\s*[:-]?\s*([₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)/i);
   if (match) {
     const parsed = parseAmountToMinor(match[1]);
     if (parsed !== null && parsed > 0) return { minor: parsed, currency };

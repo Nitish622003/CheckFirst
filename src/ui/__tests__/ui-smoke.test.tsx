@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { LocalVaultAdapter } from '../../adapters/free/localVaultAdapter';
@@ -10,6 +11,8 @@ import { StructuredText } from '../components/StructuredText';
 import { DocumentEditForm } from '../components/DocumentEditForm';
 import { DeadlineEditForm } from '../components/DeadlineEditForm';
 import { PrivacyLockOverlay } from '../components/PrivacyLockOverlay';
+import { ErrorBoundary } from '../components/ErrorBoundary';
+import { hasOpenPortal, Portal, tryCloseTopPortal } from '../components/Portal';
 import { CheckTab } from '../tabs/CheckTab';
 import { GuardTab } from '../tabs/GuardTab';
 import { RadarTab } from '../tabs/RadarTab';
@@ -292,5 +295,33 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
       <PrivacyLockOverlay locked={true} pinHash="pbkdf2_v2:test" biometricEnabled={true} onUnlock={noop} />
     );
     expect(lockHtml).toContain('CheckFirst Vault Locked');
+  });
+
+  it('renders ErrorBoundary pass-through, fallback alert card, and Portal SSR safety', () => {
+    const okHtml = renderToStaticMarkup(
+      <ErrorBoundary scope="Check screen">
+        <div>Healthy view</div>
+      </ErrorBoundary>
+    );
+    expect(okHtml).toContain('Healthy view');
+
+    const derived = ErrorBoundary.getDerivedStateFromError(new Error('ChunkLoadError: 404'));
+    expect(derived).toEqual({ hasError: true, message: 'ChunkLoadError: 404' });
+
+    const crashed = new ErrorBoundary({ scope: 'Vault', children: null });
+    crashed.state = derived;
+    const alertHtml = renderToStaticMarkup(crashed.render() as ReactElement);
+    expect(alertHtml).toContain('Vault couldn’t load');
+    expect(alertHtml).toContain('Retry View');
+    expect(alertHtml).toContain('ChunkLoadError: 404');
+
+    expect(hasOpenPortal()).toBe(false);
+    expect(tryCloseTopPortal()).toBe(false);
+    const portalHtml = renderToStaticMarkup(
+      <Portal onClose={noop}>
+        <div>Dialog</div>
+      </Portal>
+    );
+    expect(portalHtml).toBe('');
   });
 });

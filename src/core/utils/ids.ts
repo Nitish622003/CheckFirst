@@ -95,7 +95,7 @@ export function truncateAtWord(raw: string, maxLen = 52): string {
   const slice = clean.slice(0, maxLen);
   const lastSpace = slice.lastIndexOf(' ');
   const cut = lastSpace >= Math.floor(maxLen * 0.55) ? slice.slice(0, lastSpace) : slice;
-  return `${cut.replace(/[,:;.\-]+$/, '')}…`;
+  return `${cut.replace(/[,:;.-]+$/, '')}…`;
 }
 
 /**

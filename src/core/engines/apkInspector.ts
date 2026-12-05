@@ -80,7 +80,7 @@ const DANGEROUS_PERMS: DangerousPermRule[] = [
 function decodeStringsFromBinaryManifest(bytes: Uint8Array): string {
   // Binary AXML stores strings in UTF-16LE (and occasionally UTF-8) pools
   const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-  let utf16 = '';
+  let utf16: string;
   try {
     // Strip null bytes after ASCII chars inside UTF-16LE slices
     const evenLen = bytes.length - (bytes.length % 2);

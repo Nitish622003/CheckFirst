@@ -16,10 +16,12 @@ const OCR_DEST_DIR = path.join(ROOT, 'public', 'ocr');
 const OCR_WORKER_SRC = path.join(ROOT, 'node_modules', 'tesseract.js', 'dist', 'worker.min.js');
 const OCR_CORE_DIR = path.join(ROOT, 'node_modules', 'tesseract.js-core');
 const OCR_CORE_FILES = [
-  'tesseract-core-lstm.wasm.js',
-  'tesseract-core-lstm.wasm',
   'tesseract-core-simd-lstm.wasm.js',
   'tesseract-core-simd-lstm.wasm',
+];
+const OCR_REDUNDANT_FILES = [
+  'tesseract-core-lstm.wasm.js',
+  'tesseract-core-lstm.wasm',
 ];
 const OCR_LANG_URLS = [
   'https://tessdata.projectnaptha.com/4.0.0_fast/eng.traineddata.gz',
@@ -76,6 +78,13 @@ function copyLocalOcrRuntime() {
   copyIfChanged(OCR_WORKER_SRC, path.join(OCR_DEST_DIR, 'worker.min.js'));
   for (const name of OCR_CORE_FILES) {
     copyIfChanged(path.join(OCR_CORE_DIR, name), path.join(OCR_DEST_DIR, name));
+  }
+  for (const redundant of OCR_REDUNDANT_FILES) {
+    try {
+      fs.unlinkSync(path.join(OCR_DEST_DIR, redundant));
+    } catch {
+      // ignore if already absent
+    }
   }
 }
 

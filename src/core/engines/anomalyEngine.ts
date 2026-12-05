@@ -65,7 +65,7 @@ function extractCandidateAmountMinor(text: string, report?: AnalysisReport | nul
     if (mathAmt > 0) return mathAmt;
   }
   const labelled = text.match(
-    /(?:grand\s*total|total\s*(?:payable|due|amount)?|amount\s*(?:paid|debited|due)?|debited(?:\s+for)?|charged|paid|price|plan|bill)\s*[:\-]?\s*([₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)/i
+    /(?:grand\s*total|total\s*(?:payable|due|amount)?|amount\s*(?:paid|debited|due)?|debited(?:\s+for)?|charged|paid|price|plan|bill)\s*[:-]?\s*([₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)/i
   );
   if (labelled) {
     const parsed = parseAmountToMinor(labelled[1]);

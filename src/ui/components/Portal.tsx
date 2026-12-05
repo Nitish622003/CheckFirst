@@ -3,8 +3,29 @@ import { createPortal } from 'react-dom';
 
 const modalBackHandlers: Array<() => void> = [];
 const countListeners = new Set<() => void>();
+let keydownBound = false;
+
+function handlePortalKeyDown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  if (tryCloseTopPortal()) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}
+
+function syncEscapeListener() {
+  if (typeof window === 'undefined') return;
+  if (modalBackHandlers.length > 0 && !keydownBound) {
+    window.addEventListener('keydown', handlePortalKeyDown);
+    keydownBound = true;
+  } else if (modalBackHandlers.length === 0 && keydownBound) {
+    window.removeEventListener('keydown', handlePortalKeyDown);
+    keydownBound = false;
+  }
+}
 
 function notifyCount() {
+  syncEscapeListener();
   for (const fn of countListeners) fn();
 }
 
@@ -27,6 +48,7 @@ export function tryCloseTopPortal(): boolean {
 /**
  * Renders modals & bottom sheets directly inside document.body so parent CSS transforms,
  * overflow scroll containers, and header/nav z-index layers never clip or trap them.
+ * Supports top-most Escape dismissal and restores trigger focus on close.
  */
 export function Portal({
   children,
@@ -39,6 +61,11 @@ export function Portal({
   onCloseRef.current = onClose;
 
   useEffect(() => {
+    const previousFocus =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+
     const closeWrapper = () => {
       onCloseRef.current?.();
     };
@@ -50,6 +77,17 @@ export function Portal({
       const idx = modalBackHandlers.lastIndexOf(closeWrapper);
       if (idx >= 0) modalBackHandlers.splice(idx, 1);
       notifyCount();
+
+      if (previousFocus && typeof queueMicrotask === 'function') {
+        queueMicrotask(() => {
+          if (
+            previousFocus.isConnected &&
+            (!document.activeElement || document.activeElement === document.body)
+          ) {
+            previousFocus.focus({ preventScroll: true });
+          }
+        });
+      }
     };
   }, []);
 
