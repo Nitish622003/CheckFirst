@@ -161,10 +161,7 @@ export function CheckTab({
       onToast('Paste a message, bill, or upload a photo/PDF/.apk first.');
       return;
     }
-    let neuralScore = null;
-    if (neuralStatus.state === 'ready') {
-      neuralScore = await services.neural.scoreSemantics(text);
-    }
+    const neuralScore = await services.neural.scoreSemantics(text);
     const res = services.analyzer.analyze(text, mode === 'auto' ? undefined : mode, neuralScore);
     setReport(res);
     setEditableItems(res.mathSummary?.items ?? []);
@@ -200,7 +197,7 @@ export function CheckTab({
         const createdDeadlineIds: string[] = [];
 
         if (decision.shouldSaveDocument) {
-          const embedding = neuralStatus.state === 'ready' ? (await services.neural.embed(text)) ?? undefined : undefined;
+          const embedding = (await services.neural.embed(text)) ?? undefined;
           const doc = buildAutoVaultDocument({
             text,
             report: res,
@@ -404,11 +401,8 @@ export function CheckTab({
         .find((s) => s.length >= 4)
         ?.slice(0, 48) ?? 'Checked Item';
 
-    let embedding: number[] | undefined;
-    if (neuralStatus.state === 'ready') {
-      const vec = await services.neural.embed(inputText);
-      if (vec) embedding = vec;
-    }
+    const vec = await services.neural.embed(inputText);
+    const embedding: number[] | undefined = vec ?? undefined;
 
     const doc: DocumentRecord = {
       id: newId(),
@@ -493,27 +487,28 @@ export function CheckTab({
             className="tactile surface-subtle px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
           >
             <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            Passive Shield &amp; APK Guard
+            Open Guard
           </button>
 
-          {neuralStatus.state !== 'ready' ? (
-            <button
-              onClick={() => void services.neural.warmUp()}
-              className="tactile surface-subtle px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
-            >
-              <Cpu className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              {neuralStatus.state === 'downloading'
-                ? `Loading Neural ONNX (${neuralStatus.progressPct}%)`
-                : 'Enable MiniLM Neural AI'}
-            </button>
-          ) : (
-            <span
-              className="pill-atelier px-3 py-1 text-[11px] font-semibold flex items-center gap-1.5"
-              style={{ backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)', border: 'var(--border-w) solid var(--safe-border)' }}
-            >
-              <Cpu className="w-3.5 h-3.5" /> MiniLM Neural Active
-            </span>
-          )}
+          <span
+            className="pill-atelier px-3 py-1 text-[11px] font-semibold flex items-center gap-1.5"
+            style={
+              neuralStatus.state === 'ready'
+                ? { backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)', border: 'var(--border-w) solid var(--safe-border)' }
+                : neuralStatus.state === 'error'
+                  ? { backgroundColor: 'var(--warn-bg)', color: 'var(--warn-fg)', border: 'var(--border-w) solid var(--warn-border)' }
+                  : { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', border: 'var(--border-w) solid var(--border-line)' }
+            }
+          >
+            <Cpu className="w-3.5 h-3.5" />
+            {neuralStatus.state === 'ready'
+              ? 'Offline Neural AI Active'
+              : neuralStatus.state === 'error'
+                ? 'Rule + ML Fallback Active'
+                : neuralStatus.state === 'downloading'
+                  ? `Warming Offline AI (${neuralStatus.progressPct}%)`
+                  : 'Warming Offline AI...'}
+          </span>
         </div>
       </div>
 
@@ -597,27 +592,21 @@ export function CheckTab({
                 Input Source
               </span>
               <div className="flex items-center gap-2.5">
-                {neuralStatus.state !== 'ready' ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic(6);
-                      void services.neural.warmUp();
-                    }}
-                    className="lg:hidden tactile pill-atelier px-2 py-0.5 text-[10px] font-semibold flex items-center gap-1"
-                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--accent)', border: 'var(--border-w) solid var(--border-line)' }}
-                  >
-                    <Cpu className="w-3 h-3" />
-                    <span>{neuralStatus.state === 'downloading' ? `${neuralStatus.progressPct}%` : 'AI Off'}</span>
-                  </button>
-                ) : (
-                  <span
-                    className="lg:hidden pill-atelier px-2 py-0.5 text-[10px] font-semibold flex items-center gap-1"
-                    style={{ backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)' }}
-                  >
-                    <Cpu className="w-2.5 h-2.5" /> AI On
-                  </span>
-                )}
+                <span
+                  className="lg:hidden pill-atelier px-2 py-0.5 text-[10px] font-semibold flex items-center gap-1"
+                  style={
+                    neuralStatus.state === 'ready'
+                      ? { backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)' }
+                      : { backgroundColor: 'var(--bg-subtle)', color: 'var(--accent)' }
+                  }
+                >
+                  <Cpu className="w-2.5 h-2.5" />
+                  {neuralStatus.state === 'ready'
+                    ? 'AI Active'
+                    : neuralStatus.state === 'error'
+                      ? 'Fallback AI'
+                      : `${neuralStatus.progressPct || 10}%`}
+                </span>
                 <label className="flex items-center gap-1.5 text-[11px] cursor-pointer whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
                   <input
                     type="checkbox"

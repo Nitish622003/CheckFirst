@@ -1,4 +1,4 @@
-import { pipeline } from '@huggingface/transformers';
+import { env, pipeline } from '@huggingface/transformers';
 
 type FeatureExtractor = (
   texts: string | string[],
@@ -6,6 +6,19 @@ type FeatureExtractor = (
 ) => Promise<{ tolist: () => number[][] }>;
 
 const MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
+
+// Force 100% offline local execution from bundled public/models & public/ort-wasm assets.
+env.allowLocalModels = true;
+env.allowRemoteModels = false;
+env.localModelPath = '/models/';
+env.useBrowserCache = false;
+if (env.backends?.onnx?.wasm) {
+  env.backends.onnx.wasm.wasmPaths = '/ort-wasm/';
+  // Capacitor WebView lacks COOP/COEP SharedArrayBuffer, so keep single-threaded SIMD WASM.
+  if (typeof self !== 'undefined' && !self.crossOriginIsolated) {
+    env.backends.onnx.wasm.numThreads = 1;
+  }
+}
 
 const PROTOTYPES = {
   scam: [
@@ -36,21 +49,31 @@ function cosine(a: number[], b: number[]): number {
 async function getExtractor(): Promise<FeatureExtractor> {
   if (!extractorPromise) {
     extractorPromise = (async () => {
+      self.postMessage({
+        type: 'status',
+        state: 'downloading',
+        progressPct: 18,
+        detail: 'Loading bundled MiniLM ONNX model (100% offline)...',
+      });
       const pipe = await pipeline('feature-extraction', MODEL_ID, {
         dtype: 'q8',
+        local_files_only: true,
         progress_callback: (p: { status?: string; progress?: number; file?: string }) => {
           if (typeof p.progress === 'number') {
             self.postMessage({
               type: 'status',
               state: 'downloading',
-              progressPct: Math.round(p.progress),
-              detail: p.file ? `Loading ${p.file}` : 'Downloading neural weights (cached locally)...',
+              progressPct: Math.max(18, Math.round(p.progress)),
+              detail: p.file ? `Loading ${p.file} locally...` : 'Warming bundled ONNX neural weights...',
             });
           }
         },
       });
       return pipe as unknown as FeatureExtractor;
-    })();
+    })().catch((err) => {
+      extractorPromise = null;
+      throw err;
+    });
   }
   return extractorPromise;
 }
@@ -73,7 +96,7 @@ async function ensureReady() {
     type: 'status',
     state: 'ready',
     progressPct: 100,
-    detail: 'ONNX MiniLM Neural Engine Active (Offline Ready)',
+    detail: 'Offline Neural AI Active (Bundled MiniLM-L6-v2)',
   });
   return extractor;
 }

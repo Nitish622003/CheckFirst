@@ -151,10 +151,7 @@ export function MobileCheckScreen({
       onToast('Paste text, scan a QR, or pick a file first.');
       return;
     }
-    let neuralScore = null;
-    if (neuralStatus.state === 'ready') {
-      neuralScore = await services.neural.scoreSemantics(text);
-    }
+    const neuralScore = await services.neural.scoreSemantics(text);
     const res = services.analyzer.analyze(text, mode === 'auto' ? undefined : mode, neuralScore);
     setReport(res);
     setEditableItems(res.mathSummary?.items ?? []);
@@ -192,7 +189,7 @@ export function MobileCheckScreen({
         const createdDeadlineIds: string[] = [];
 
         if (decision.shouldSaveDocument) {
-          const embedding = neuralStatus.state === 'ready' ? (await services.neural.embed(text)) ?? undefined : undefined;
+          const embedding = (await services.neural.embed(text)) ?? undefined;
           const doc = buildAutoVaultDocument({
             text,
             report: res,
@@ -370,11 +367,8 @@ export function MobileCheckScreen({
         .find((s) => s.length >= 3)
         ?.slice(0, 48) ?? 'Checked Item';
 
-    let embedding: number[] | undefined;
-    if (neuralStatus.state === 'ready') {
-      const vec = await services.neural.embed(inputText);
-      if (vec) embedding = vec;
-    }
+    const vec = await services.neural.embed(inputText);
+    const embedding: number[] | undefined = vec ?? undefined;
 
     await services.vault.saveDocument({
       id: newId(),
@@ -474,24 +468,23 @@ export function MobileCheckScreen({
         <>
           <div className="flex items-center justify-between gap-2 px-0.5">
             <h1 className="display-serif text-[26px] leading-tight">Check before you act</h1>
-            {neuralStatus.state !== 'ready' ? (
-              <button
-                type="button"
-                onClick={() => void services.neural.warmUp()}
-                className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 shrink-0"
-                style={{ backgroundColor: 'var(--surface-subtle, var(--bg-subtle))', color: 'var(--accent)' }}
-              >
-                <Cpu className="w-3 h-3" />
-                {neuralStatus.state === 'downloading' ? `${neuralStatus.progressPct}%` : 'AI Off'}
-              </button>
-            ) : (
-              <span
-                className="pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 shrink-0"
-                style={{ backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)' }}
-              >
-                <Cpu className="w-3 h-3" /> AI On
-              </span>
-            )}
+            <span
+              className="pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 shrink-0"
+              style={
+                neuralStatus.state === 'ready'
+                  ? { backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)' }
+                  : neuralStatus.state === 'error'
+                    ? { backgroundColor: 'var(--warn-bg)', color: 'var(--warn-fg)' }
+                    : { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
+              }
+            >
+              <Cpu className="w-3 h-3" />
+              {neuralStatus.state === 'ready'
+                ? 'Offline AI'
+                : neuralStatus.state === 'error'
+                  ? 'Fallback AI'
+                  : `AI ${neuralStatus.progressPct || 15}%`}
+            </span>
           </div>
 
           {/* 4 AIRY QUICK ACTIONS */}

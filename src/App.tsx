@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
-import { Clock, Cloud, Cpu, Palette, Search, Shield, ShieldCheck, UserCircle2 } from 'lucide-react';
+import { Clock, Cpu, Palette, Shield, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { getConfiguredThreatFeedUrl, syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
 import { createAppServices } from './adapters/registry';
 import {
@@ -46,19 +46,17 @@ import {
   type PendingShieldPayload,
 } from './platform/nativeShieldBridge';
 import { applyTheme, THEME_CATALOG } from './themes/themes';
-import { AuthModal } from './ui/components/AuthModal';
-import { PassiveShieldSheet } from './ui/components/PassiveShieldSheet';
+import { ProfilePopover } from './ui/components/ProfilePopover';
 import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
-import { ThemeBackupSheet } from './ui/components/ThemeBackupSheet';
 import { CheckTab } from './ui/tabs/CheckTab';
+import { GuardTab } from './ui/tabs/GuardTab';
+import { ProfileTab, type ProfileSection } from './ui/tabs/ProfileTab';
 import { RadarTab } from './ui/tabs/RadarTab';
-import { VaultTab } from './ui/tabs/VaultTab';
 import { MobileCheckScreen } from './ui/mobile/MobileCheckScreen';
 import { MobileRadarScreen } from './ui/mobile/MobileRadarScreen';
-import { MobileVaultScreen } from './ui/mobile/MobileVaultScreen';
 
-type ActiveTab = 'check' | 'radar' | 'vault';
+type ActiveTab = 'check' | 'radar' | 'guard' | 'profile';
 
 function useIsMobileViewport(): boolean {
   const [isMobile, setIsMobile] = useState(() =>
@@ -90,11 +88,10 @@ export function App() {
   const isMobile = useIsMobileViewport();
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<ActiveTab>('check');
+  const [profileSection, setProfileSection] = useState<ProfileSection>('library');
+  const [profilePopoverOpen, setProfilePopoverOpen] = useState(false);
   const [mobileCheckPane, setMobileCheckPane] = useState<'input' | 'report'>('input');
   const [theme, setTheme] = useState<ThemeId>('atelier-ivory');
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [authOpen, setAuthOpen] = useState(false);
-  const [shieldOpen, setShieldOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; undo?: () => Promise<void> } | null>(null);
   const [autoFileEnabled, setAutoFileEnabled] = useState(true);
 
@@ -146,7 +143,7 @@ export function App() {
       const targetF = f !== undefined ? f : vaultParamsRef.current.filterType;
       const targetP = p !== undefined ? p : vaultParamsRef.current.pinnedOnly;
       let queryEmbedding: number[] | null = null;
-      if (targetQ.trim() && services.neural.getStatus().state === 'ready') {
+      if (targetQ.trim()) {
         queryEmbedding = await services.neural.embed(targetQ);
       }
       const [docs, hist] = await Promise.all([
@@ -247,9 +244,7 @@ export function App() {
           continue;
         }
 
-        const neuralScore = services.neural.getStatus().state === 'ready'
-          ? await services.neural.scoreSemantics(item.text)
-          : null;
+        const neuralScore = await services.neural.scoreSemantics(item.text);
         const report = services.analyzer.analyze(item.text, undefined, neuralScore);
         const itemAnomalies = detectVaultAnomalies({
           candidateText: item.text,
@@ -267,9 +262,7 @@ export function App() {
         if ((decision.shouldSaveDocument || decision.shouldTrackDeadlines) && !hasMatchingDocument(docsCopy, item.text, item.sourceTag)) {
           let docId: string | undefined;
           if (decision.shouldSaveDocument) {
-            const emb = services.neural.getStatus().state === 'ready'
-              ? (await services.neural.embed(item.text)) ?? undefined
-              : undefined;
+            const emb = (await services.neural.embed(item.text)) ?? undefined;
             const doc = buildAutoVaultDocument({
               text: item.text,
               report,
@@ -349,8 +342,10 @@ export function App() {
         setTab('check');
       } else if (pendingIntent.kind === 'shortcut') {
         if (pendingIntent.shortcutTab === 'shield') {
-          setTab('check');
-          setShieldOpen(true);
+          setTab('guard');
+        } else if (pendingIntent.shortcutTab === 'vault') {
+          setProfileSection('library');
+          setTab('profile');
         } else {
           const targetTab = pendingIntent.shortcutTab ?? 'check';
           setTab(targetTab);
@@ -429,6 +424,7 @@ export function App() {
     }
 
     async function boot() {
+      void services.neural.warmUp();
       await services.vault.init();
       const [savedTheme, savedAutoFile, savedPinHash] = await Promise.all([
         services.vault.getPreference('theme'),
@@ -486,29 +482,29 @@ export function App() {
     }
   }, [ready, vaultQuery, vaultFilter, pinnedOnly, refreshVault]);
 
-  const backStateRef = useRef({ shieldOpen: false, sheetOpen: false, authOpen: false, tab: 'check' as ActiveTab, mobileCheckPane: 'input' as 'input' | 'report' });
+  const backStateRef = useRef({
+    profilePopoverOpen: false,
+    tab: 'check' as ActiveTab,
+    mobileCheckPane: 'input' as 'input' | 'report',
+  });
   useEffect(() => {
     const syncCanGoBack = () => {
       void setNativeCanGoBack(
-        Boolean(shieldOpen || sheetOpen || authOpen || hasOpenPortal() || tab !== 'check' || mobileCheckPane === 'report')
+        Boolean(profilePopoverOpen || hasOpenPortal() || tab !== 'check' || mobileCheckPane === 'report')
       );
     };
-    backStateRef.current = { shieldOpen, sheetOpen, authOpen, tab, mobileCheckPane };
+    backStateRef.current = { profilePopoverOpen, tab, mobileCheckPane };
     syncCanGoBack();
     return subscribePortalCount(syncCanGoBack);
-  }, [shieldOpen, sheetOpen, authOpen, tab, mobileCheckPane]);
+  }, [profilePopoverOpen, tab, mobileCheckPane]);
 
   useEffect(() => {
     let removeBackListener: () => void = () => {};
     void addAndroidBackListener(() => {
       if (tryCloseTopPortal()) return;
       const s = backStateRef.current;
-      if (s.shieldOpen) {
-        setShieldOpen(false);
-      } else if (s.sheetOpen) {
-        setSheetOpen(false);
-      } else if (s.authOpen) {
-        setAuthOpen(false);
+      if (s.profilePopoverOpen) {
+        setProfilePopoverOpen(false);
       } else if (s.tab === 'check' && s.mobileCheckPane === 'report') {
         setMobileCheckPane('input');
       } else if (s.tab !== 'check') {
@@ -644,7 +640,7 @@ export function App() {
 
   useEffect(() => {
     mobileScrollRef.current?.scrollTo({ top: 0 });
-  }, [tab, mobileCheckPane]);
+  }, [tab, mobileCheckPane, profileSection]);
 
   const activeThemeMeta = THEME_CATALOG.find((t) => t.id === theme) ?? THEME_CATALOG[0];
   const urgentRadarCount = deadlines.filter(
@@ -660,8 +656,14 @@ export function App() {
       Icon: Clock,
       badge: deadlines.filter((d) => d.status === 'active').length || null,
     },
-    { id: 'vault' as const, label: 'Memory Vault', shortLabel: 'Vault', Icon: Search, badge: documents.length || null },
+    { id: 'guard' as const, label: 'Device Guard', shortLabel: 'Guard', Icon: Shield, badge: null },
+    { id: 'profile' as const, label: 'Profile & Vault', shortLabel: 'Profile', Icon: UserCircle2, badge: documents.length || null },
   ];
+
+  function openProfileSettings() {
+    setProfileSection('settings');
+    setTab('profile');
+  }
 
   return (
     <div className="h-[100dvh] lg:h-auto lg:min-h-screen relative flex flex-col lg:flex-row overflow-hidden lg:overflow-visible">
@@ -714,46 +716,22 @@ export function App() {
             })}
           </nav>
 
-          <button
-            onClick={() => setShieldOpen(true)}
-            className="tactile card-atelier w-full p-3 text-left space-y-1"
-          >
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                Passive Shield
-              </span>
-              <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--safe-fg)' }}>
-                {threatFeedInfo.verified ? 'Verified' : 'Ready'}
-              </span>
-            </div>
-            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              Link Gatekeeper • DNS Shield • .APK Guard
-            </p>
-          </button>
-
           <div className="card-atelier p-3 space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
               <span className="flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                On-Device Neural
+                Offline Neural AI
               </span>
-              <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--accent)' }}>
-                {neuralStatus.state}
+              <span
+                className="mono-tabular text-[10px] uppercase"
+                style={{ color: neuralStatus.state === 'error' ? 'var(--warn-fg)' : 'var(--safe-fg)' }}
+              >
+                {neuralStatus.state === 'ready' ? 'Active' : neuralStatus.state === 'error' ? 'Fallback' : 'Warming'}
               </span>
             </div>
             <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
               {neuralStatus.detail}
             </p>
-            {neuralStatus.state === 'idle' && (
-              <button
-                onClick={() => void services.neural.warmUp()}
-                className="tactile w-full py-1.5 control-atelier text-xs font-semibold"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-              >
-                Load MiniLM (23 MB)
-              </button>
-            )}
             {neuralStatus.state === 'downloading' && (
               <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border-line)' }}>
                 <div className="h-full transition-all" style={{ width: `${neuralStatus.progressPct}%`, backgroundColor: 'var(--accent)' }} />
@@ -763,25 +741,15 @@ export function App() {
         </div>
 
         <div className="space-y-2 pt-3 border-t" style={{ borderColor: 'var(--border-line)' }}>
-          <button onClick={() => setAuthOpen(true)} className="tactile card-atelier w-full p-2.5 flex items-center gap-2.5 text-left">
-            <UserCircle2 className="w-7 h-7 shrink-0" style={{ color: 'var(--accent)' }} />
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold truncate">{user ? user.fullName : 'Sign In / Create Account'}</div>
-              <div className="text-[10px] truncate flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                <Cloud className="w-3 h-3 shrink-0" />
-                {user ? (syncStatus.state === 'synced' ? 'Cloud Restorable' : 'Profile Linked') : 'Prevent data loss on reinstall'}
-              </div>
-            </div>
-          </button>
-
           <button
-            onClick={() => setSheetOpen(true)}
+            type="button"
+            onClick={() => openProfileSettings()}
             className="tactile surface-subtle w-full py-2 px-3 text-xs font-semibold flex items-center justify-between"
           >
             <span className="flex items-center gap-1.5 truncate">
               <Palette className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} /> {activeThemeMeta.name}
             </span>
-            <span style={{ color: 'var(--text-muted)' }}>All 11</span>
+            <span style={{ color: 'var(--text-muted)' }}>Settings</span>
           </button>
         </div>
       </aside>
@@ -799,51 +767,26 @@ export function App() {
               CF
             </span>
             <span className="display-serif text-xl leading-none truncate">
-              {tab === 'check' ? 'CheckFirst' : tab === 'radar' ? 'Radar' : 'Vault'}
+              {tab === 'check' ? 'CheckFirst' : tab === 'radar' ? 'Radar' : tab === 'guard' ? 'Guard' : 'Profile'}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(6);
-                setSheetOpen(true);
-              }}
-              className="tactile surface-subtle w-9 h-9 rounded-full flex items-center justify-center"
-              aria-label="Themes and Backup"
-            >
-              <Palette className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            </button>
-            <button
-              onClick={() => {
-                triggerHaptic(6);
-                setShieldOpen(true);
-              }}
-              className="tactile relative surface-subtle w-9 h-9 rounded-full flex items-center justify-center"
-              aria-label="Device Shield Controls"
-            >
-              <Shield className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              {threatFeedInfo.verified && (
-                <span className="w-2 h-2 rounded-full absolute top-1.5 right-1.5" style={{ backgroundColor: 'var(--safe-fg)' }} />
-              )}
-            </button>
-            <button
-              onClick={() => {
-                triggerHaptic(6);
-                setAuthOpen(true);
-              }}
-              className="tactile relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs"
-              style={{
-                backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
-                color: user ? 'var(--accent-ink)' : 'var(--accent)',
-                border: 'var(--border-w) solid var(--border-line)',
-              }}
-              aria-label="Account & Privacy PIN"
-            >
-              {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(6);
+              setProfilePopoverOpen((v) => !v);
+            }}
+            className="tactile relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
+            style={{
+              backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
+              color: user ? 'var(--accent-ink)' : 'var(--accent)',
+              border: 'var(--border-w) solid var(--border-line)',
+            }}
+            aria-label="Profile quick menu"
+          >
+            {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
+          </button>
         </div>
       </header>
 
@@ -851,8 +794,8 @@ export function App() {
         ref={mobileScrollRef}
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain lg:overflow-visible flex flex-col min-w-0"
       >
-        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 hidden lg:flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1.5 shrink-0">
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 hidden lg:flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {QUICK_THEME_IDS.map((id) => {
               const meta = THEME_CATALOG.find((t) => t.id === id)!;
               const active = theme === id;
@@ -873,13 +816,27 @@ export function App() {
               );
             })}
             <button
-              onClick={() => setSheetOpen(true)}
+              onClick={() => openProfileSettings()}
               className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold shrink-0"
               style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }}
             >
-              + All 11 &amp; Drive Backup
+              + All 11 &amp; Backup
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setProfilePopoverOpen((v) => !v)}
+            className="tactile w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
+            style={{
+              backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
+              color: user ? 'var(--accent-ink)' : 'var(--accent)',
+              border: 'var(--border-w) solid var(--border-line)',
+            }}
+            aria-label="Profile quick menu"
+          >
+            {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
+          </button>
         </div>
 
         <main ref={stageRef} className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pt-3 pb-6 lg:py-4 lg:pb-8">
@@ -923,8 +880,8 @@ export function App() {
             <div className="card-atelier p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
               Loading vault...
             </div>
-          ) : isMobile ? (
-            tab === 'check' ? (
+          ) : tab === 'check' ? (
+            isMobile ? (
               <MobileCheckScreen
                 services={services}
                 neuralStatus={neuralStatus}
@@ -944,7 +901,30 @@ export function App() {
                 onClearHistory={() => handleClearCheckHistory()}
                 onToast={showToast}
               />
-            ) : tab === 'radar' ? (
+            ) : (
+              <CheckTab
+                services={services}
+                neuralStatus={neuralStatus}
+                checkHistory={checkHistory}
+                documents={documents}
+                deadlines={deadlines}
+                autoFileEnabled={autoFileEnabled}
+                initialText={checkSeedText}
+                gatekeeperUrl={gatekeeperUrl}
+                nativeApkReport={nativeApkReport}
+                mobilePane={mobileCheckPane}
+                onMobilePaneChange={setMobileCheckPane}
+                shortcutTrigger={shortcutTrigger}
+                onOpenShield={() => setTab('guard')}
+                onSavedToVault={() => refreshVault()}
+                onSavedToRadar={refreshRadar}
+                onHistoryAdded={() => refreshVault()}
+                onClearHistory={() => handleClearCheckHistory()}
+                onToast={showToast}
+              />
+            )
+          ) : tab === 'radar' ? (
+            isMobile ? (
               <MobileRadarScreen
                 services={services}
                 deadlines={deadlines}
@@ -953,76 +933,48 @@ export function App() {
                 onToast={showToast}
               />
             ) : (
-              <MobileVaultScreen
+              <RadarTab
                 services={services}
-                neuralStatus={neuralStatus}
-                documents={documents}
                 deadlines={deadlines}
-                checkHistory={checkHistory}
-                query={vaultQuery}
-                filterType={vaultFilter}
-                pinnedOnly={pinnedOnly}
-                autoFileEnabled={autoFileEnabled}
-                onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
-                onGmailAutoSync={handleGmailAutoSync}
-                onDisconnectGmail={handleDisconnectGmail}
-                onScanScreenshotsNow={handleScanScreenshotsNow}
-                onQueryChange={setVaultQuery}
-                onFilterChange={setVaultFilter}
-                onPinnedOnlyChange={setPinnedOnly}
-                onRefresh={() => refreshVault()}
-                onClearDocuments={handleClearDocuments}
-                onClearHistory={handleClearCheckHistory}
-                onSendToCheck={(txt) => {
-                  setGatekeeperUrl(null);
-                  setNativeApkReport(null);
-                  setCheckSeedText(txt);
-                  setMobileCheckPane('report');
-                  setTab('check');
-                }}
+                onRefresh={refreshRadar}
+                onClearDeadlines={handleClearDeadlines}
                 onToast={showToast}
               />
             )
-          ) : tab === 'check' ? (
-            <CheckTab
-              services={services}
+          ) : tab === 'guard' ? (
+            <GuardTab
+              threatFeedInfo={threatFeedInfo}
               neuralStatus={neuralStatus}
-              checkHistory={checkHistory}
-              documents={documents}
-              deadlines={deadlines}
               autoFileEnabled={autoFileEnabled}
-              initialText={checkSeedText}
-              gatekeeperUrl={gatekeeperUrl}
-              nativeApkReport={nativeApkReport}
-              mobilePane={mobileCheckPane}
-              onMobilePaneChange={setMobileCheckPane}
-              shortcutTrigger={shortcutTrigger}
-              onOpenShield={() => setShieldOpen(true)}
-              onSavedToVault={() => refreshVault()}
-              onSavedToRadar={refreshRadar}
-              onHistoryAdded={() => refreshVault()}
-              onClearHistory={() => handleClearCheckHistory()}
-              onToast={showToast}
-            />
-          ) : tab === 'radar' ? (
-            <RadarTab
-              services={services}
-              deadlines={deadlines}
-              onRefresh={refreshRadar}
-              onClearDeadlines={handleClearDeadlines}
+              onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+              onScanScreenshotsNow={handleScanScreenshotsNow}
+              onApkSelected={handleInspectApkFromSheet}
+              onRefreshThreatFeed={refreshThreatFeed}
+              onOpenPermissions={() => {
+                setProfileSection('permissions');
+                setTab('profile');
+              }}
               onToast={showToast}
             />
           ) : (
-            <VaultTab
+            <ProfileTab
+              section={profileSection}
+              onSectionChange={setProfileSection}
+              isMobile={isMobile}
               services={services}
+              user={user}
+              syncStatus={syncStatus}
               neuralStatus={neuralStatus}
+              activeTheme={theme}
+              pinEnabled={Boolean(pinHash)}
+              hasSyncPassphrase={hasSyncPass}
+              autoFileEnabled={autoFileEnabled}
               documents={documents}
               deadlines={deadlines}
               checkHistory={checkHistory}
               query={vaultQuery}
               filterType={vaultFilter}
               pinnedOnly={pinnedOnly}
-              autoFileEnabled={autoFileEnabled}
               onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
               onGmailAutoSync={handleGmailAutoSync}
               onDisconnectGmail={handleDisconnectGmail}
@@ -1040,6 +992,14 @@ export function App() {
                 setMobileCheckPane('report');
                 setTab('check');
               }}
+              onOpenGuard={() => setTab('guard')}
+              onSelectTheme={handleThemeChange}
+              onRestored={async () => {
+                await Promise.all([refreshVault(), refreshRadar()]);
+              }}
+              onSyncNow={() => runSync(user)}
+              onSetPin={handleSetPin}
+              onSetSyncPassphrase={handleSetSyncPassphrase}
               onToast={showToast}
             />
           )}
@@ -1050,10 +1010,11 @@ export function App() {
         className="lg:hidden shrink-0 z-30 border-t backdrop-blur-md pb-safe"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
-        <div className="px-3 pt-1.5 pb-1.5 grid grid-cols-3 gap-1">
+        <div className="px-2 pt-1.5 pb-1.5 grid grid-cols-4 gap-1">
           {navItems.map(({ id, shortLabel, Icon }) => {
             const active = tab === id;
             const showUrgentDot = id === 'radar' && urgentRadarCount > 0;
+            const showGuardDot = id === 'guard' && threatFeedInfo.verified;
             return (
               <button
                 key={id}
@@ -1065,7 +1026,7 @@ export function App() {
                 style={{ color: active ? 'var(--text-main)' : 'var(--text-muted)' }}
               >
                 <span
-                  className="relative w-14 h-7 rounded-full flex items-center justify-center transition-colors duration-200"
+                  className="relative w-12 h-7 rounded-full flex items-center justify-center transition-colors duration-200"
                   style={{
                     backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
                     color: active ? 'var(--accent)' : 'var(--text-muted)',
@@ -1074,8 +1035,14 @@ export function App() {
                   <Icon className="w-5 h-5" />
                   {showUrgentDot && (
                     <span
-                      className="w-2 h-2 rounded-full absolute top-1 right-2.5"
+                      className="w-2 h-2 rounded-full absolute top-1 right-2"
                       style={{ backgroundColor: 'var(--danger-fg)' }}
+                    />
+                  )}
+                  {showGuardDot && (
+                    <span
+                      className="w-2 h-2 rounded-full absolute top-1 right-2"
+                      style={{ backgroundColor: 'var(--safe-fg)' }}
                     />
                   )}
                 </span>
@@ -1088,44 +1055,11 @@ export function App() {
         </div>
       </nav>
 
-      <ThemeBackupSheet
-        open={sheetOpen}
-        activeTheme={theme}
-        vault={services.vault}
-        driveBackup={services.driveBackup}
-        onSelectTheme={handleThemeChange}
-        onRestored={async () => {
-          await Promise.all([refreshVault(), refreshRadar()]);
-        }}
-        onClose={() => setSheetOpen(false)}
-        onToast={showToast}
-      />
-
-      <PassiveShieldSheet
-        open={shieldOpen}
-        threatFeedInfo={threatFeedInfo}
-        autoFileEnabled={autoFileEnabled}
-        onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
-        onScanScreenshotsNow={handleScanScreenshotsNow}
-        onApkSelected={handleInspectApkFromSheet}
-        onRefreshThreatFeed={refreshThreatFeed}
-        onClose={() => setShieldOpen(false)}
-        onToast={showToast}
-      />
-
-      <AuthModal
-        open={authOpen}
+      <ProfilePopover
+        open={profilePopoverOpen}
         user={user}
-        syncStatus={syncStatus}
-        localItemCount={documents.length + deadlines.length}
-        pinEnabled={Boolean(pinHash)}
-        hasSyncPassphrase={hasSyncPass}
-        auth={services.auth}
-        onClose={() => setAuthOpen(false)}
-        onSyncNow={() => runSync(user)}
-        onSetPin={handleSetPin}
-        onSetSyncPassphrase={handleSetSyncPassphrase}
-        onToast={showToast}
+        onClose={() => setProfilePopoverOpen(false)}
+        onOpenSettings={openProfileSettings}
       />
 
       <PrivacyLockOverlay

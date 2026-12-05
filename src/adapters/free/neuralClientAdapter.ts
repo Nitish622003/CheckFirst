@@ -5,11 +5,12 @@ export class NeuralClientAdapter implements INeuralEngine {
   private worker: Worker | null = null;
   private pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private listeners = new Set<(s: NeuralStatus) => void>();
+  private warmupPromise: Promise<boolean> | null = null;
   private status: NeuralStatus = {
     state: 'idle',
     progressPct: 0,
-    detail: 'Neural ONNX Engine (23 MB quantized MiniLM) ready to initialize',
-    modelName: 'Xenova/all-MiniLM-L6-v2 (q8)',
+    detail: 'Bundled Offline AI (MiniLM-L6-v2) ready to warm up',
+    modelName: 'Xenova/all-MiniLM-L6-v2 (q8 Local)',
   };
 
   private ensureWorker(): Worker | null {
@@ -80,19 +81,45 @@ export class NeuralClientAdapter implements INeuralEngine {
 
   async warmUp(): Promise<boolean> {
     if (this.status.state === 'ready') return true;
-    this.status = { ...this.status, state: 'downloading', progressPct: 5, detail: 'Initializing ONNX runtime...' };
+    if (this.warmupPromise) return this.warmupPromise;
+    this.status = { ...this.status, state: 'downloading', progressPct: 5, detail: 'Initializing offline ONNX AI...' };
     this.emit();
-    const ok = await this.callWorker<boolean>('warmup');
-    return Boolean(ok);
+    this.warmupPromise = this.callWorker<boolean>('warmup').then((ok) => {
+      const success = Boolean(ok);
+      if (!success && this.status.state !== 'error') {
+        this.status = {
+          ...this.status,
+          state: 'error',
+          progressPct: 0,
+          detail: 'Offline Neural runtime unavailable; local rule+ML fallback active',
+        };
+        this.emit();
+      }
+      if (!success) this.warmupPromise = null;
+      return success;
+    });
+    return this.warmupPromise;
+  }
+
+  private async ensureReadyWithFallback(timeoutMs = 2500): Promise<boolean> {
+    if (this.status.state === 'ready') return true;
+    if (this.status.state === 'error') return false;
+    const ready = await Promise.race<boolean>([
+      this.warmUp(),
+      new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), timeoutMs)),
+    ]);
+    return ready;
   }
 
   async embed(text: string): Promise<number[] | null> {
     if (!text.trim()) return null;
+    if (!(await this.ensureReadyWithFallback(2500))) return null;
     return this.callWorker<number[]>('embed', text);
   }
 
   async scoreSemantics(text: string): Promise<NeuralSemanticScore | null> {
     if (!text.trim()) return null;
+    if (!(await this.ensureReadyWithFallback(2500))) return null;
     return this.callWorker<NeuralSemanticScore>('score', text);
   }
 }

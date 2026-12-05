@@ -52,6 +52,7 @@ interface MobileVaultScreenProps {
   onClearHistory: (ids?: string[]) => Promise<void>;
   onSendToCheck: (text: string) => void;
   onToast: (msg: string) => void;
+  embeddedSubView?: 'docs' | 'history';
 }
 
 const FILTERS: Array<{ id: DocType | 'all'; label: string }> = [
@@ -85,8 +86,10 @@ export function MobileVaultScreen({
   onClearHistory,
   onSendToCheck,
   onToast,
+  embeddedSubView,
 }: MobileVaultScreenProps) {
   const [subView, setSubView] = useState<'docs' | 'history'>('docs');
+  const activeSubView = embeddedSubView ?? subView;
   const [detailDoc, setDetailDoc] = useState<DocumentRecord | null>(null);
   const [pulseSheetOpen, setPulseSheetOpen] = useState(false);
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
@@ -123,11 +126,8 @@ export function MobileVaultScreen({
             ? 'bill'
             : 'receipt';
 
-      let embedding: number[] | undefined;
-      if (neuralStatus.state === 'ready') {
-        const vec = await services.neural.embed(extracted.text);
-        if (vec) embedding = vec;
-      }
+      const vec = await services.neural.embed(extracted.text);
+      const embedding: number[] | undefined = vec ?? undefined;
 
       await services.vault.saveDocument({
         id: newId(),
@@ -194,113 +194,119 @@ export function MobileVaultScreen({
         className="hidden"
       />
 
-      {/* CLEAN TOP SEARCH + ACTIONS */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder={neuralStatus.state === 'ready' ? 'Search naturally...' : 'Search vault...'}
-            className="w-full pl-9 pr-3 py-2.5 rounded-full card-atelier text-sm outline-none"
-          />
-        </div>
-        <button
-          type="button"
-          aria-label="Select documents to export bundle"
-          onClick={() => {
-            triggerHaptic(6);
-            setSubView('docs');
-            setSelectMode((v) => !v);
-            setBundlePassOpen(false);
-          }}
-          className="tactile w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-          style={{
-            backgroundColor: selectMode ? 'var(--accent)' : 'var(--bg-card)',
-            color: selectMode ? 'var(--accent-ink)' : 'var(--text-main)',
-            border: '1px solid var(--border-line)',
-          }}
-        >
-          <CheckSquare className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="Add document to Vault"
-          onClick={() => {
-            triggerHaptic(6);
-            addFileRef.current?.click();
-          }}
-          className="tactile w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-        >
-          <FileUp className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* SINGLE HORIZONTAL FILTER RAIL */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-        {FILTERS.map((f) => {
-          const active = subView === 'docs' && filterType === f.id && !pinnedOnly;
-          return (
+      {activeSubView === 'docs' && (
+        <>
+          {/* CLEAN TOP SEARCH + ACTIONS */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => onQueryChange(e.target.value)}
+                placeholder={neuralStatus.state === 'error' ? 'Search library...' : 'Search library naturally...'}
+                className="w-full pl-9 pr-3 py-2.5 rounded-full card-atelier text-sm outline-none"
+              />
+            </div>
             <button
-              key={f.id}
+              type="button"
+              aria-label="Select documents to export bundle"
+              onClick={() => {
+                triggerHaptic(6);
+                setSubView('docs');
+                setSelectMode((v) => !v);
+                setBundlePassOpen(false);
+              }}
+              className="tactile w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: selectMode ? 'var(--accent)' : 'var(--bg-card)',
+                color: selectMode ? 'var(--accent-ink)' : 'var(--text-main)',
+                border: '1px solid var(--border-line)',
+              }}
+            >
+              <CheckSquare className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Add document to Library"
+              onClick={() => {
+                triggerHaptic(6);
+                addFileRef.current?.click();
+              }}
+              className="tactile w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+            >
+              <FileUp className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* SINGLE HORIZONTAL FILTER RAIL */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {FILTERS.map((f) => {
+              const active = activeSubView === 'docs' && filterType === f.id && !pinnedOnly;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(5);
+                    setSubView('docs');
+                    onPinnedOnlyChange(false);
+                    onFilterChange(f.id);
+                  }}
+                  className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+                  style={{
+                    backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
+                    color: active ? 'var(--accent-ink)' : 'var(--text-main)',
+                    border: `1px solid ${active ? 'var(--accent)' : 'var(--border-line)'}`,
+                  }}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+
+            <button
               type="button"
               onClick={() => {
                 triggerHaptic(5);
                 setSubView('docs');
-                onPinnedOnlyChange(false);
-                onFilterChange(f.id);
+                onPinnedOnlyChange(!pinnedOnly);
               }}
-              className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+              className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1 shrink-0"
               style={{
-                backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
-                color: active ? 'var(--accent-ink)' : 'var(--text-main)',
-                border: `1px solid ${active ? 'var(--accent)' : 'var(--border-line)'}`,
+                backgroundColor: activeSubView === 'docs' && pinnedOnly ? 'var(--accent)' : 'var(--bg-card)',
+                color: activeSubView === 'docs' && pinnedOnly ? 'var(--accent-ink)' : 'var(--text-main)',
+                border: `1px solid ${activeSubView === 'docs' && pinnedOnly ? 'var(--accent)' : 'var(--border-line)'}`,
               }}
             >
-              {f.label}
+              <Pin className="w-3 h-3" /> Pinned
             </button>
-          );
-        })}
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic(5);
-            setSubView('docs');
-            onPinnedOnlyChange(!pinnedOnly);
-          }}
-          className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1 shrink-0"
-          style={{
-            backgroundColor: subView === 'docs' && pinnedOnly ? 'var(--accent)' : 'var(--bg-card)',
-            color: subView === 'docs' && pinnedOnly ? 'var(--accent-ink)' : 'var(--text-main)',
-            border: `1px solid ${subView === 'docs' && pinnedOnly ? 'var(--accent)' : 'var(--border-line)'}`,
-          }}
-        >
-          <Pin className="w-3 h-3" /> Pinned
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic(5);
-            setSubView('history');
-            setSelectMode(false);
-          }}
-          className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
-          style={{
-            backgroundColor: subView === 'history' ? 'var(--accent)' : 'var(--bg-card)',
-            color: subView === 'history' ? 'var(--accent-ink)' : 'var(--text-main)',
-            border: `1px solid ${subView === 'history' ? 'var(--accent)' : 'var(--border-line)'}`,
-          }}
-        >
-          Log ({checkHistory.length})
-        </button>
-      </div>
+            {!embeddedSubView && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(5);
+                  setSubView('history');
+                  setSelectMode(false);
+                }}
+                className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  color: 'var(--text-main)',
+                  border: '1px solid var(--border-line)',
+                }}
+              >
+                Log ({checkHistory.length})
+              </button>
+            )}
+          </div>
+        </>
+      )}
 
       {/* COMPACT 2-PILL LAUNCHER STRIP (REPLACES GIANT INLINE BOXES) */}
-      {subView === 'docs' && (
+      {activeSubView === 'docs' && (
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -351,7 +357,7 @@ export function MobileVaultScreen({
       )}
 
       {/* BUNDLE SELECT TOOLBAR */}
-      {selectMode && subView === 'docs' && (
+      {selectMode && activeSubView === 'docs' && (
         <div className="card-atelier rounded-2xl p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span>
@@ -430,7 +436,7 @@ export function MobileVaultScreen({
       )}
 
       {/* CLEAN SCANNABLE LIST */}
-      {subView === 'docs' ? (
+      {activeSubView === 'docs' ? (
         documents.length === 0 ? (
           <div className="card-atelier rounded-2xl p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
             No documents match. Tap + to scan or use Auto Inbox.

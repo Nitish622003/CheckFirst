@@ -260,7 +260,7 @@ export class GmailAutoSyncAdapter implements IGmailAutoSyncAdapter {
         continue;
       }
 
-      const neuralScore = neural.getStatus().state === 'ready' ? await neural.scoreSemantics(parsed.combinedText) : null;
+      const neuralScore = await neural.scoreSemantics(parsed.combinedText);
       const report = analyzer.analyze(parsed.combinedText, undefined, neuralScore);
       const decision = shouldAutoFileAnalysis(parsed.combinedText, report);
 
@@ -273,7 +273,7 @@ export class GmailAutoSyncAdapter implements IGmailAutoSyncAdapter {
         continue;
       }
 
-      const embedding = neural.getStatus().state === 'ready' ? (await neural.embed(parsed.combinedText)) ?? undefined : undefined;
+      const embedding = (await neural.embed(parsed.combinedText)) ?? undefined;
       const doc = buildAutoVaultDocument({
         text: parsed.combinedText,
         report,

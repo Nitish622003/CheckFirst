@@ -53,6 +53,10 @@ ios/App/build/
 *.aab
 *.ipa
 
+# Bundled Offline AI Assets (auto-populated via npm install / prebuild)
+public/models/
+public/ort-wasm/
+
 # OS & Editor Files
 .DS_Store
 Thumbs.db

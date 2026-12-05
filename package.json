@@ -4,11 +4,15 @@
   "version": "0.4.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/setup-offline-ai.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/setup-offline-ai.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "setup:ai": "node scripts/setup-offline-ai.mjs",
+    "postinstall": "node scripts/setup-offline-ai.mjs --soft"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

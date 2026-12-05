@@ -54,6 +54,7 @@ interface VaultTabProps {
   onClearHistory: (ids?: string[]) => Promise<void>;
   onSendToCheck: (text: string) => void;
   onToast: (msg: string) => void;
+  embeddedSubView?: 'docs' | 'history';
 }
 
 const FILTERS: Array<{ id: DocType | 'all'; label: string }> = [
@@ -87,8 +88,10 @@ export function VaultTab({
   onClearHistory,
   onSendToCheck,
   onToast,
+  embeddedSubView,
 }: VaultTabProps) {
   const [subView, setSubView] = useState<'docs' | 'history'>('docs');
+  const activeSubView = embeddedSubView ?? subView;
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [gmailBusy, setGmailBusy] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
@@ -180,11 +183,8 @@ export function VaultTab({
             ? 'bill'
             : 'receipt';
 
-      let embedding: number[] | undefined;
-      if (neuralStatus.state === 'ready') {
-        const vec = await services.neural.embed(extracted.text);
-        if (vec) embedding = vec;
-      }
+      const vec = await services.neural.embed(extracted.text);
+      const embedding: number[] | undefined = vec ?? undefined;
 
       await services.vault.saveDocument({
         id: newId(),
@@ -209,55 +209,72 @@ export function VaultTab({
 
   return (
     <div className="space-y-3.5 sm:space-y-5">
-      <div className="flex flex-wrap items-center lg:items-end justify-between gap-2.5 lg:pb-3 lg:border-b" style={{ borderColor: 'var(--border-line)' }}>
-        <div className="hidden lg:block">
-          <div className="mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
-            03 / Memory Vault &amp; Log
+      {!embeddedSubView && (
+        <div className="flex flex-wrap items-center lg:items-end justify-between gap-2.5 lg:pb-3 lg:border-b" style={{ borderColor: 'var(--border-line)' }}>
+          <div className="hidden lg:block">
+            <div className="mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
+              03 / Memory Vault &amp; Log
+            </div>
+            <h1 className="display-serif text-4xl leading-tight mt-0.5">Find any document in 1 second.</h1>
           </div>
-          <h1 className="display-serif text-4xl leading-tight mt-0.5">Find any document in 1 second.</h1>
+
+          <div className="flex items-center justify-between w-full lg:w-auto gap-2">
+            <div className="p-1 surface-subtle rounded-full lg:rounded-[var(--radius-control)] flex gap-1 flex-1 sm:flex-initial">
+              <button
+                onClick={() => {
+                  triggerHaptic(6);
+                  setSubView('docs');
+                }}
+                className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full lg:rounded-[var(--radius-control)] text-xs font-semibold"
+                style={{
+                  backgroundColor: activeSubView === 'docs' ? 'var(--bg-card)' : 'transparent',
+                  color: activeSubView === 'docs' ? 'var(--text-main)' : 'var(--text-muted)',
+                }}
+              >
+                Documents ({documents.length})
+              </button>
+              <button
+                onClick={() => {
+                  triggerHaptic(6);
+                  setSubView('history');
+                }}
+                className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full lg:rounded-[var(--radius-control)] text-xs font-semibold flex items-center justify-center gap-1"
+                style={{
+                  backgroundColor: activeSubView === 'history' ? 'var(--bg-card)' : 'transparent',
+                  color: activeSubView === 'history' ? 'var(--text-main)' : 'var(--text-muted)',
+                }}
+              >
+                <History className="w-3.5 h-3.5" /> Log ({checkHistory.length})
+              </button>
+            </div>
+
+            <label
+              className="tactile rounded-full lg:rounded-[var(--radius-control)] px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+            >
+              <FileUp className="w-3.5 h-3.5" /> Add File
+              <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleAddFile} className="hidden" />
+            </label>
+          </div>
         </div>
+      )}
 
-        <div className="flex items-center justify-between w-full lg:w-auto gap-2">
-          <div className="p-1 surface-subtle rounded-full lg:rounded-[var(--radius-control)] flex gap-1 flex-1 sm:flex-initial">
-            <button
-              onClick={() => {
-                triggerHaptic(6);
-                setSubView('docs');
-              }}
-              className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full lg:rounded-[var(--radius-control)] text-xs font-semibold"
-              style={{
-                backgroundColor: subView === 'docs' ? 'var(--bg-card)' : 'transparent',
-                color: subView === 'docs' ? 'var(--text-main)' : 'var(--text-muted)',
-              }}
-            >
-              Documents ({documents.length})
-            </button>
-            <button
-              onClick={() => {
-                triggerHaptic(6);
-                setSubView('history');
-              }}
-              className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full lg:rounded-[var(--radius-control)] text-xs font-semibold flex items-center justify-center gap-1"
-              style={{
-                backgroundColor: subView === 'history' ? 'var(--bg-card)' : 'transparent',
-                color: subView === 'history' ? 'var(--text-main)' : 'var(--text-muted)',
-              }}
-            >
-              <History className="w-3.5 h-3.5" /> Log ({checkHistory.length})
-            </button>
+      {embeddedSubView === 'docs' && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+            All uploaded &amp; auto-filed documents ({documents.length})
           </div>
-
           <label
             className="tactile rounded-full lg:rounded-[var(--radius-control)] px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
           >
-            <FileUp className="w-3.5 h-3.5" /> Add File
+            <FileUp className="w-3.5 h-3.5" /> Upload Doc
             <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleAddFile} className="hidden" />
           </label>
         </div>
-      </div>
+      )}
 
-      {subView === 'docs' ? (
+      {activeSubView === 'docs' ? (
         <>
           <div className="card-atelier p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -435,9 +452,9 @@ export function VaultTab({
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder={
-                  neuralStatus.state === 'ready'
-                    ? 'Semantic search: "train", "rent deposit"...'
-                    : 'Search bills, PNR, lease...'
+                  neuralStatus.state === 'error'
+                    ? 'Search bills, PNR, lease...'
+                    : 'Semantic AI search: "train", "rent deposit"...'
                 }
                 className="w-full pl-10 pr-4 py-2.5 sm:py-3 rounded-full sm:rounded-[var(--radius-card)] card-atelier text-sm outline-none"
               />
