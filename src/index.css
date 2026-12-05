@@ -401,6 +401,21 @@ select,
   animation: fadeSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes toastFadeIn {
+  from {
+    transform: translateY(-6px) scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.toast-enter {
+  animation: toastFadeIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 .card-atelier {
   background-color: var(--bg-card);
   background-image: var(--card-sheen);

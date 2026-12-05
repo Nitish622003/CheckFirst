@@ -48,6 +48,7 @@ import {
 import { applyTheme, THEME_CATALOG } from './themes/themes';
 import { ProfilePopover } from './ui/components/ProfilePopover';
 import { ThemePopover } from './ui/components/ThemePopover';
+import { ToastBanner } from './ui/components/ToastBanner';
 import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
 import { CheckTab } from './ui/tabs/CheckTab';
@@ -548,7 +549,7 @@ export function App() {
     applyTheme(nextTheme);
     await services.vault.setPreference('theme', nextTheme);
     const meta = THEME_CATALOG.find((t) => t.id === nextTheme);
-    if (meta) showToast(`Theme: ${meta.name} (${meta.era})`);
+    if (meta) showToast(`Theme · ${meta.name}`);
   }
 
   async function handleInspectApkFromSheet(file: File) {
@@ -1182,28 +1183,7 @@ export function App() {
         onUnlock={() => setIsLocked(false)}
       />
 
-      {toast && (
-        <div
-          className="fixed bottom-[calc(4.85rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-[80] px-4 py-2.5 control-atelier text-xs font-semibold shadow-lg max-w-[90vw] flex items-center gap-3"
-          style={{ backgroundColor: 'var(--text-main)', color: 'var(--bg-card)' }}
-        >
-          <span>{toast.msg}</span>
-          {toast.undo && (
-            <button
-              type="button"
-              onClick={() => {
-                const fn = toast.undo;
-                setToast(null);
-                if (fn) void fn();
-              }}
-              className="underline font-bold shrink-0"
-              style={{ color: 'var(--accent)' }}
-            >
-              Undo
-            </button>
-          )}
-        </div>
-      )}
+      <ToastBanner toast={toast} activeTheme={theme} onDismiss={() => setToast(null)} />
     </div>
   );
 }
