@@ -1,87 +1,104 @@
 @import "tailwindcss";
 
 :root {
-  --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   --border-w: 1px;
   --type-scale: 1;
-  --radius-card: 12px;
-  --radius-control: 8px;
-  --radius-pill: 999px;
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --radius-pill: 9999px;
   --card-backdrop: none;
-  --card-shadow: none;
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
   --card-inset: none;
   --card-sheen: none;
   --canvas-bg-image: none;
   --canvas-bg-size: auto;
-  --grain-opacity: 0.025;
-  --heading-weight: 600;
+  --grain-opacity: 0;
+  --heading-weight: 700;
   --heading-tracking: -0.02em;
   --btn-shadow: none;
+}
+
+/* DEFAULT CONSUMER DAYLIGHT (Groww / Google Pay clarity) */
+html[data-theme="atelier-ivory"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --bg-canvas: #F5F7FA;
+  --bg-rail: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #EEF2F6;
+  --bg-nav: rgba(255, 255, 255, 0.94);
+  --border-line: #E4E8F0;
+  --text-main: #0F172A;
+  --text-muted: #5B6779;
+  --accent: #009966;
+  --accent-soft: #E6F7F0;
+  --accent-ink: #FFFFFF;
+  --safe-bg: #ECFDF5; --safe-fg: #047857; --safe-border: #A7F3D0;
+  --warn-bg: #FFFBEB; --warn-fg: #B45309; --warn-border: #FDE68A;
+  --danger-bg: #FEF2F2; --danger-fg: #DC2626; --danger-border: #FECACA;
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --radius-pill: 9999px;
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
+  --grain-opacity: 0;
+}
+
+/* DEFAULT CONSUMER DARK (Clean Graphite & Emerald) */
+html[data-theme="aurora-velvet"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --bg-canvas: #0B0F17;
+  --bg-rail: #111722;
+  --bg-card: #131A26;
+  --bg-subtle: #1A2333;
+  --bg-nav: rgba(17, 23, 34, 0.94);
+  --border-line: #232E42;
+  --text-main: #F1F5F9;
+  --text-muted: #94A3B8;
+  --accent: #10B981;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-ink: #042016;
+  --safe-bg: rgba(16, 185, 129, 0.14); --safe-fg: #34D399; --safe-border: rgba(16, 185, 129, 0.32);
+  --warn-bg: rgba(245, 158, 11, 0.14); --warn-fg: #FBBF24; --warn-border: rgba(245, 158, 11, 0.34);
+  --danger-bg: rgba(239, 68, 68, 0.15); --danger-fg: #F87171; --danger-border: rgba(239, 68, 68, 0.36);
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --radius-pill: 9999px;
+  --card-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --grain-opacity: 0;
 }
 
 /* 1. LIQUID GLASS (Apple Spatial Frosted Glassmorphism) */
 html[data-theme="liquid-glass"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
-  --bg-canvas: #E6EFF8;
-  --bg-rail: rgba(255, 255, 255, 0.48);
-  --bg-card: rgba(255, 255, 255, 0.58);
-  --bg-subtle: rgba(255, 255, 255, 0.44);
-  --bg-nav: rgba(255, 255, 255, 0.62);
-  --border-line: rgba(255, 255, 255, 0.78);
+  --bg-canvas: #E9F1FA;
+  --bg-rail: rgba(255, 255, 255, 0.65);
+  --bg-card: rgba(255, 255, 255, 0.72);
+  --bg-subtle: rgba(241, 246, 252, 0.72);
+  --bg-nav: rgba(255, 255, 255, 0.78);
+  --border-line: rgba(255, 255, 255, 0.85);
   --text-main: #0D1B2A;
-  --text-muted: #3F556D;
+  --text-muted: #475C75;
   --accent: #0284C7;
-  --accent-soft: rgba(2, 132, 199, 0.14);
+  --accent-soft: rgba(2, 132, 199, 0.12);
   --accent-ink: #FFFFFF;
-  --safe-bg: rgba(16, 185, 129, 0.16); --safe-fg: #047857; --safe-border: rgba(16, 185, 129, 0.35);
-  --warn-bg: rgba(245, 158, 11, 0.16); --warn-fg: #B45309; --warn-border: rgba(245, 158, 11, 0.38);
-  --danger-bg: rgba(239, 68, 68, 0.15); --danger-fg: #B91C1C; --danger-border: rgba(239, 68, 68, 0.38);
-  --radius-card: 22px;
-  --radius-control: 14px;
-  --card-backdrop: blur(28px) saturate(165%);
-  --card-shadow: 0 18px 42px -18px rgba(15, 45, 85, 0.16);
-  --card-inset: inset 0 1px 1px rgba(255, 255, 255, 0.95);
+  --safe-bg: rgba(16, 185, 129, 0.14); --safe-fg: #047857; --safe-border: rgba(16, 185, 129, 0.32);
+  --warn-bg: rgba(245, 158, 11, 0.14); --warn-fg: #B45309; --warn-border: rgba(245, 158, 11, 0.34);
+  --danger-bg: rgba(239, 68, 68, 0.14); --danger-fg: #B91C1C; --danger-border: rgba(239, 68, 68, 0.34);
+  --radius-card: 20px;
+  --radius-control: 12px;
+  --card-backdrop: blur(22px) saturate(150%);
+  --card-shadow: 0 10px 28px -14px rgba(15, 45, 85, 0.14);
+  --card-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --canvas-bg-image:
-    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.42), transparent 38%),
-    radial-gradient(circle at 86% 22%, rgba(45, 212, 191, 0.32), transparent 36%),
-    radial-gradient(circle at 50% 90%, rgba(167, 139, 250, 0.24), transparent 44%);
-  --grain-opacity: 0.015;
-  --heading-weight: 700;
+    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.25), transparent 38%),
+    radial-gradient(circle at 86% 22%, rgba(45, 212, 191, 0.20), transparent 36%);
+  --grain-opacity: 0;
 }
 
-/* 2. AURORA GLASS DARK (Iridescent Night Glassmorphism) */
-html[data-theme="aurora-velvet"] {
-  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
-  --bg-canvas: #080A12;
-  --bg-rail: rgba(16, 19, 34, 0.65);
-  --bg-card: rgba(20, 24, 42, 0.60);
-  --bg-subtle: rgba(30, 36, 62, 0.56);
-  --bg-nav: rgba(14, 17, 30, 0.78);
-  --border-line: rgba(148, 163, 255, 0.24);
-  --text-main: #F3F5FC;
-  --text-muted: #A1ABD0;
-  --accent: #38BDF8;
-  --accent-soft: rgba(56, 189, 248, 0.16);
-  --accent-ink: #041A29;
-  --safe-bg: rgba(52, 211, 153, 0.15); --safe-fg: #6EE7B7; --safe-border: rgba(52, 211, 153, 0.34);
-  --warn-bg: rgba(251, 191, 36, 0.16); --warn-fg: #FCD34D; --warn-border: rgba(251, 191, 36, 0.36);
-  --danger-bg: rgba(244, 63, 94, 0.18); --danger-fg: #FDA4AF; --danger-border: rgba(244, 63, 94, 0.4);
-  --radius-card: 22px;
-  --radius-control: 14px;
-  --card-backdrop: blur(26px) saturate(160%);
-  --card-shadow: 0 22px 48px -20px rgba(0, 0, 0, 0.78);
-  --card-inset: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --canvas-bg-image:
-    radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.20), transparent 40%),
-    radial-gradient(circle at 82% 18%, rgba(168, 85, 247, 0.22), transparent 42%),
-    radial-gradient(circle at 52% 88%, rgba(16, 185, 129, 0.15), transparent 45%);
-  --heading-weight: 700;
-}
-
-/* 3. NEO-BRUTALIST POP (Hard Ink Frames + Offset Drop Shadows) */
+/* 3. NEO-BRUTALIST POP */
 html[data-theme="neo-brutal"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
   --bg-canvas: #FFFDF4;
@@ -99,24 +116,22 @@ html[data-theme="neo-brutal"] {
   --warn-bg: #FFE699; --warn-fg: #5E3A00; --warn-border: #111111;
   --danger-bg: #FFCCD2; --danger-fg: #7D0A15; --danger-border: #111111;
   --border-w: 2px;
-  --radius-card: 8px;
-  --radius-control: 6px;
-  --radius-pill: 6px;
-  --card-shadow: 4px 4px 0px #111111;
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-pill: 8px;
+  --card-shadow: 3px 3px 0px #111111;
   --btn-shadow: 2px 2px 0px #111111;
   --grain-opacity: 0;
-  --heading-weight: 700;
-  --heading-tracking: -0.03em;
 }
 
-/* 4. SOFT CLAY BENTO (Claymorphic Pillowed Surfaces) */
+/* 4. SOFT CLAY BENTO */
 html[data-theme="bento-pastel"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
   --bg-canvas: #EDF1F7;
   --bg-rail: #E7ECF4;
   --bg-card: #F8FAFE;
   --bg-subtle: #E6ECF5;
-  --bg-nav: rgba(248, 250, 254, 0.88);
+  --bg-nav: rgba(248, 250, 254, 0.92);
   --border-line: rgba(255, 255, 255, 0.9);
   --text-main: #1E2433;
   --text-muted: #5A647D;
@@ -127,22 +142,20 @@ html[data-theme="bento-pastel"] {
   --warn-bg: #FEF3C7; --warn-fg: #92400E; --warn-border: #FDE68A;
   --danger-bg: #FFE4E6; --danger-fg: #9F1239; --danger-border: #FECDD3;
   --border-w: 0px;
-  --radius-card: 28px;
-  --radius-control: 18px;
-  --card-shadow: 10px 12px 26px rgba(154, 169, 194, 0.28), -6px -6px 16px rgba(255, 255, 255, 0.9);
-  --card-inset: inset 0 2px 3px rgba(255, 255, 255, 0.95);
-  --grain-opacity: 0;
-  --heading-weight: 700;
+  --radius-card: 22px;
+  --radius-control: 14px;
+  --card-shadow: 6px 8px 20px rgba(154, 169, 194, 0.24), -4px -4px 12px rgba(255, 255, 255, 0.88);
+  --card-inset: inset 0 1px 2px rgba(255, 255, 255, 0.95);
 }
 
-/* 5. KINETIC TERMINAL (Dot-Grid Fintech HUD) */
+/* 5. KINETIC TERMINAL */
 html[data-theme="cyber-kinetic"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
   --bg-canvas: #05070B;
   --bg-rail: #080C12;
   --bg-card: #0B1018;
   --bg-subtle: #111926;
-  --bg-nav: rgba(8, 12, 18, 0.92);
+  --bg-nav: rgba(8, 12, 18, 0.94);
   --border-line: #1E2B3D;
   --text-main: #E6F1ED;
   --text-muted: #7F93A8;
@@ -152,25 +165,20 @@ html[data-theme="cyber-kinetic"] {
   --safe-bg: rgba(16, 185, 129, 0.14); --safe-fg: #34D399; --safe-border: rgba(16, 185, 129, 0.34);
   --warn-bg: rgba(245, 158, 11, 0.14); --warn-fg: #FBBF24; --warn-border: rgba(245, 158, 11, 0.34);
   --danger-bg: rgba(239, 68, 68, 0.15); --danger-fg: #F87171; --danger-border: rgba(239, 68, 68, 0.36);
-  --radius-card: 6px;
-  --radius-control: 4px;
-  --radius-pill: 4px;
-  --card-inset: inset 0 1px 0 rgba(52, 211, 153, 0.10);
-  --canvas-bg-image: radial-gradient(rgba(52, 211, 153, 0.14) 1px, transparent 1px);
-  --canvas-bg-size: 20px 20px;
-  --grain-opacity: 0;
-  --heading-weight: 700;
-  --heading-tracking: -0.03em;
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-pill: 8px;
+  --card-shadow: none;
 }
 
-/* 6. SOVEREIGN NOIR (Ultra-Luxury Private Swiss Vault) */
+/* 6. SOVEREIGN NOIR */
 html[data-theme="sovereign-noir"] {
-  --bg-canvas: #070709;
-  --bg-rail: rgba(13, 13, 17, 0.92);
-  --bg-card: rgba(18, 18, 24, 0.80);
-  --bg-subtle: rgba(28, 28, 36, 0.88);
-  --bg-nav: rgba(10, 10, 14, 0.88);
-  --border-line: rgba(212, 175, 55, 0.25);
+  --bg-canvas: #09090C;
+  --bg-rail: #101015;
+  --bg-card: #13131A;
+  --bg-subtle: #1C1C25;
+  --bg-nav: rgba(16, 16, 21, 0.94);
+  --border-line: rgba(212, 175, 55, 0.22);
   --text-main: #F4EFE4;
   --text-muted: #A69D8B;
   --accent: #D4AF37;
@@ -179,23 +187,19 @@ html[data-theme="sovereign-noir"] {
   --safe-bg: rgba(74, 222, 128, 0.11); --safe-fg: #86EFAC; --safe-border: rgba(74, 222, 128, 0.28);
   --warn-bg: rgba(212, 175, 55, 0.14); --warn-fg: #F5D57C; --warn-border: rgba(212, 175, 55, 0.36);
   --danger-bg: rgba(248, 113, 113, 0.13); --danger-fg: #FCA5A5; --danger-border: rgba(248, 113, 113, 0.34);
-  --radius-card: 18px;
+  --radius-card: 16px;
   --radius-control: 12px;
-  --card-backdrop: blur(22px);
-  --card-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.85);
-  --card-inset: inset 0 1px 0 rgba(255, 236, 179, 0.14);
-  --card-sheen: linear-gradient(135deg, rgba(212, 175, 55, 0.08) 0%, transparent 48%);
-  --canvas-bg-image: radial-gradient(circle at 18% 0%, rgba(212, 175, 55, 0.09), transparent 44%);
+  --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-/* 7. CASHMERE & BRASS (Borderless Warm Linen) */
+/* 7. CASHMERE & BRASS */
 html[data-theme="cashmere-brass"] {
-  --bg-canvas: #EDE8DF;
-  --bg-rail: #E6E0D5;
+  --bg-canvas: #EFEBE3;
+  --bg-rail: #FAF7F1;
   --bg-card: #FAF7F1;
-  --bg-subtle: #E4DDD0;
-  --bg-nav: rgba(250, 247, 241, 0.92);
-  --border-line: rgba(143, 106, 41, 0.18);
+  --bg-subtle: #E7E0D3;
+  --bg-nav: rgba(250, 247, 241, 0.94);
+  --border-line: rgba(143, 106, 41, 0.16);
   --text-main: #1D1814;
   --text-muted: #6A6055;
   --accent: #8F6A29;
@@ -205,19 +209,18 @@ html[data-theme="cashmere-brass"] {
   --warn-bg: #F9EED7; --warn-fg: #87500A; --warn-border: #E4C484;
   --danger-bg: #FAE7E5; --danger-fg: #992018; --danger-border: #E8B1AB;
   --border-w: 0px;
-  --radius-card: 24px;
-  --radius-control: 16px;
-  --card-shadow: 0 10px 30px -16px rgba(60, 44, 22, 0.14), 0 1px 3px rgba(60, 44, 22, 0.06);
-  --card-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --radius-card: 18px;
+  --radius-control: 12px;
+  --card-shadow: 0 6px 20px -10px rgba(60, 44, 22, 0.12), 0 1px 3px rgba(60, 44, 22, 0.05);
 }
 
-/* 8. VELVET OXBLOOD (Stitched Cordovan Leather) */
+/* 8. VELVET OXBLOOD */
 html[data-theme="velvet-oxblood"] {
   --bg-canvas: #12090C;
   --bg-rail: #180C10;
   --bg-card: #1D0F14;
   --bg-subtle: #28161C;
-  --bg-nav: rgba(22, 11, 15, 0.92);
+  --bg-nav: rgba(22, 11, 15, 0.94);
   --border-line: #492832;
   --text-main: #F8EFEA;
   --text-muted: #BC9F97;
@@ -227,57 +230,29 @@ html[data-theme="velvet-oxblood"] {
   --safe-bg: rgba(110, 231, 183, 0.12); --safe-fg: #6EE7B7; --safe-border: rgba(110, 231, 183, 0.30);
   --warn-bg: rgba(251, 191, 36, 0.13); --warn-fg: #FCD34D; --warn-border: rgba(251, 191, 36, 0.34);
   --danger-bg: rgba(251, 113, 133, 0.16); --danger-fg: #FDA4AF; --danger-border: rgba(251, 113, 133, 0.38);
-  --radius-card: 14px;
-  --radius-control: 10px;
-  --radius-pill: 8px;
-  --card-inset: inset 0 0 0 1px rgba(223, 159, 134, 0.15);
-  --card-sheen: linear-gradient(145deg, rgba(223, 159, 134, 0.07) 0%, transparent 52%);
-  --canvas-bg-image: radial-gradient(circle at 80% 0%, rgba(223, 159, 134, 0.07), transparent 46%);
+  --radius-card: 16px;
+  --radius-control: 12px;
 }
 
-/* 9. ATELIER IVORY (Signature Editorial Broadsheet) */
-html[data-theme="atelier-ivory"] {
-  --bg-canvas: #F6F3EC;
-  --bg-rail: #EFECE3;
-  --bg-card: #FFFFFF;
-  --bg-subtle: #EAE5D9;
-  --bg-nav: rgba(246, 243, 236, 0.92);
-  --border-line: #D8D2C5;
-  --text-main: #141715;
-  --text-muted: #585D59;
-  --accent: #0F5132;
-  --accent-soft: #E5F1EA;
-  --accent-ink: #FFFFFF;
-  --safe-bg: #E7F5ED; --safe-fg: #0D5B34; --safe-border: #B3DEC5;
-  --warn-bg: #FEF3DF; --warn-fg: #954605; --warn-border: #F2CE92;
-  --danger-bg: #FDECEC; --danger-fg: #A31919; --danger-border: #F3B6B6;
-  --radius-card: 8px;
-  --radius-control: 6px;
-  --radius-pill: 4px;
-}
-
-/* 10. SWISS TECHNICAL */
+/* 10. SWISS COBALT */
 html[data-theme="swiss-cobalt"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
-  --bg-canvas: #F1F4F9;
-  --bg-rail: #E7ECF4;
+  --bg-canvas: #F3F6FA;
+  --bg-rail: #FFFFFF;
   --bg-card: #FFFFFF;
-  --bg-subtle: #E9EFF7;
+  --bg-subtle: #EBF0F7;
   --bg-nav: rgba(255, 255, 255, 0.96);
-  --border-line: #CBD5E4;
+  --border-line: #DCE3EE;
   --text-main: #0B1324;
-  --text-muted: #46556B;
+  --text-muted: #4E5E74;
   --accent: #1D4ED8;
-  --accent-soft: #E3ECFD;
+  --accent-soft: #E8F0FE;
   --accent-ink: #FFFFFF;
   --safe-bg: #E7F7EE; --safe-fg: #0D683C; --safe-border: #A9DFC2;
   --warn-bg: #FEF5E3; --warn-fg: #9A4E04; --warn-border: #F4D290;
   --danger-bg: #FEEAEA; --danger-fg: #B81A1A; --danger-border: #F5B5B5;
-  --radius-card: 3px;
-  --radius-control: 2px;
-  --radius-pill: 2px;
-  --heading-weight: 700;
-  --grain-opacity: 0;
+  --radius-card: 14px;
+  --radius-control: 10px;
 }
 
 /* 11. CLARITY MAX (50+ High Contrast) */
@@ -298,12 +273,9 @@ html[data-theme="clarity-max"] {
   --warn-bg: #FFF4D4; --warn-fg: #663000; --warn-border: #663000;
   --danger-bg: #FFE6E6; --danger-fg: #850000; --danger-border: #850000;
   --border-w: 2px;
-  --type-scale: 1.14;
-  --radius-card: 12px;
+  --type-scale: 1.12;
+  --radius-card: 14px;
   --radius-control: 10px;
-  --radius-pill: 10px;
-  --heading-weight: 700;
-  --grain-opacity: 0;
 }
 
 html {
@@ -322,9 +294,9 @@ body {
   background-attachment: fixed;
   color: var(--text-main);
   font-family: var(--font-sans);
-  font-size: calc(14.5px * var(--type-scale));
+  font-size: calc(14px * var(--type-scale));
   -webkit-font-smoothing: antialiased;
-  transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
+  transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms ease;
 }
 
 @media (min-width: 1024px) {
@@ -363,13 +335,28 @@ select,
 
 @keyframes sheetSlideUp {
   from {
-    transform: translateY(28px);
+    transform: translateY(24px);
     opacity: 0.7;
   }
   to {
     transform: translateY(0);
     opacity: 1;
   }
+}
+
+@keyframes fadeSlideUp {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.page-enter {
+  animation: fadeSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .card-atelier {
@@ -386,8 +373,8 @@ select,
   .sheet-atelier {
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
-    border-top-left-radius: 28px;
-    border-top-right-radius: 28px;
+    border-top-left-radius: 24px;
+    border-top-right-radius: 24px;
     animation: sheetSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 }
@@ -423,11 +410,11 @@ select,
 }
 
 .tactile {
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms ease, opacity 150ms ease;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
 .tactile:active {
-  transform: scale(0.975);
+  transform: scale(0.98);
 }
 
 html[data-theme="neo-brutal"] .tactile:active {
@@ -436,10 +423,7 @@ html[data-theme="neo-brutal"] .tactile:active {
 }
 
 .paper-grain {
-  background-image: radial-gradient(rgba(128, 128, 128, 0.45) 0.5px, transparent 0.5px);
-  background-size: 5px 5px;
-  opacity: var(--grain-opacity);
-  pointer-events: none;
+  display: none;
 }
 
 html,

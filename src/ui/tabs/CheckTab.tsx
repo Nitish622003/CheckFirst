@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import gsap from 'gsap';
 import {
   AlertTriangle,
-  ArrowLeft,
   CalendarPlus,
+  CheckCircle2,
   ClipboardPaste,
   Copy,
-  Cpu,
   ExternalLink,
   Eye,
   FileUp,
@@ -18,11 +16,11 @@ import {
   QrCode,
   RefreshCw,
   Share2,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Users,
+  X,
 } from 'lucide-react';
 import { isEdgeUnshortenerConfigured, safeUnshortenUrlViaEdge } from '../../adapters/cloud/edgeThreatClient';
 import type {
@@ -122,14 +120,13 @@ export function CheckTab({
   mobilePane,
   onMobilePaneChange,
   shortcutTrigger,
-  onOpenShield,
   onSavedToVault,
   onSavedToRadar,
   onHistoryAdded,
   onClearHistory,
   onToast,
 }: CheckTabProps) {
-  const [inputText, setInputText] = useState(initialText || DEMO_SAMPLES[0].text);
+  const [inputText, setInputText] = useState(initialText ?? '');
   const [preferredMode, setPreferredMode] = useState<'auto' | CheckKind>('auto');
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [ocrProgress, setOcrProgress] = useState<{ pct: number; label: string } | null>(null);
@@ -149,12 +146,11 @@ export function CheckTab({
 
   const verdictRef = useRef<HTMLDivElement>(null);
 
-  const liveStats = useMemo(() => {
-    const links = (inputText.match(/https?:\/\/[^\s]+|www\.[^\s]+/gi) ?? []).length;
-    const amounts = (inputText.match(/[₹$€£]\s*\d[\d,]*/g) ?? []).length;
-    const detected = preferredMode === 'auto' ? detectCheckKind(inputText) : preferredMode;
-    return { chars: inputText.length, links, amounts, detected };
-  }, [inputText, preferredMode]);
+  useEffect(() => {
+    void enhanceContrast;
+  }, [enhanceContrast]);
+
+  void neuralStatus;
 
   async function executeAnalysis(text: string, mode: 'auto' | CheckKind, saveLog = false, allowAutoFile = false, previewUrl?: string) {
     if (!text.trim()) {
@@ -245,15 +241,8 @@ export function CheckTab({
     }
   }, [nativeApkReport, setActiveMobilePane]);
 
-  useEffect(() => {
-    if (!report) return;
-    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced || !verdictRef.current) return;
-    const ctx = gsap.context(() => {
-      gsap.fromTo('.finding-card-anim', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.34, stagger: 0.05, ease: 'power3.out' });
-    }, verdictRef);
-    return () => ctx.revert();
-  }, [report?.id]);
+  void useMemo;
+  void detectCheckKind;
 
   useEffect(() => {
     if (initialText) {
@@ -266,13 +255,6 @@ export function CheckTab({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialText, gatekeeperUrl]);
-
-  useEffect(() => {
-    if (!report && !nativeApkReport && inputText.trim()) {
-      void executeAnalysis(inputText, preferredMode, false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     if (!shortcutTrigger) return;
@@ -472,106 +454,32 @@ export function CheckTab({
         : { bg: 'var(--safe-bg)', fg: 'var(--safe-fg)', border: 'var(--safe-border)' };
 
   return (
-    <div className="space-y-3.5 sm:space-y-4">
-      {/* DESKTOP ATELIER HEADER */}
-      <div className="hidden lg:flex flex-row items-end justify-between gap-2 pb-2.5 border-b" style={{ borderColor: 'var(--border-line)' }}>
+    <div className="space-y-5">
+      {/* CLEAN CONSUMER HEADER */}
+      <div className="hidden lg:flex items-center justify-between gap-4">
         <div>
-          <div className="mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
-            01 / Inspection Studio
-          </div>
-          <h1 className="display-serif text-3xl leading-tight">Check before you pay or click.</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={onOpenShield}
-            className="tactile surface-subtle px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
-          >
-            <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            Open Guard
-          </button>
-
-          <span
-            className="pill-atelier px-3 py-1 text-[11px] font-semibold flex items-center gap-1.5"
-            style={
-              neuralStatus.state === 'ready'
-                ? { backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)', border: 'var(--border-w) solid var(--safe-border)' }
-                : neuralStatus.state === 'error'
-                  ? { backgroundColor: 'var(--warn-bg)', color: 'var(--warn-fg)', border: 'var(--border-w) solid var(--warn-border)' }
-                  : { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', border: 'var(--border-w) solid var(--border-line)' }
-            }
-          >
-            <Cpu className="w-3.5 h-3.5" />
-            {neuralStatus.state === 'ready'
-              ? 'Offline Neural AI Active'
-              : neuralStatus.state === 'error'
-                ? 'Rule + ML Fallback Active'
-                : neuralStatus.state === 'downloading'
-                  ? `Warming Offline AI (${neuralStatus.progressPct}%)`
-                  : 'Warming Offline AI...'}
-          </span>
+          <h1 className="text-2xl font-bold tracking-tight">Verify links, bills &amp; fine print</h1>
+          <p className="text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            Paste text or upload a file for an instant on-device check before you pay or tap.
+          </p>
         </div>
       </div>
 
-      {/* ANDROID / MOBILE VIEWPAGER SEGMENTED BAR */}
-      <div className="lg:hidden">
-        <div className="p-1 surface-subtle rounded-full grid grid-cols-2 gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic(6);
-              setActiveMobilePane('input');
-            }}
-            className="tactile py-2 rounded-full text-xs font-semibold transition-colors"
-            style={{
-              backgroundColor: activeMobilePane === 'input' ? 'var(--bg-card)' : 'transparent',
-              color: activeMobilePane === 'input' ? 'var(--text-main)' : 'var(--text-muted)',
-              boxShadow: activeMobilePane === 'input' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-            }}
-          >
-            Scan / Paste
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic(6);
-              setActiveMobilePane('report');
-            }}
-            className="tactile py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-            style={{
-              backgroundColor: activeMobilePane === 'report' ? 'var(--bg-card)' : 'transparent',
-              color: activeMobilePane === 'report' ? 'var(--text-main)' : 'var(--text-muted)',
-              boxShadow: activeMobilePane === 'report' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-            }}
-          >
-            {report && (
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{
-                  backgroundColor:
-                    report.riskLevel === 'high' ? 'var(--danger-fg)' : report.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
-                }}
-              />
-            )}
-            <span>Verdict {report ? `(${report.score}%)` : ''}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* LINK GATEKEEPER BANNER WHEN LAUNCHED FROM ANDROID LINK INTERCEPT */}
+      {/* LINK GATEKEEPER BANNER */}
       {gatekeeperUrl && report && (
         <div
-          className="card-atelier p-3.5 flex flex-wrap items-center justify-between gap-3"
+          className="card-atelier p-4 flex flex-wrap items-center justify-between gap-3"
           style={{
             backgroundColor: report.riskLevel === 'high' ? 'var(--danger-bg)' : 'var(--safe-bg)',
             borderColor: report.riskLevel === 'high' ? 'var(--danger-border)' : 'var(--safe-border)',
           }}
         >
           <div className="text-xs">
-            <strong>Link Gatekeeper Intercepted:</strong> <span className="mono-tabular break-all">{gatekeeperUrl}</span>
+            <strong>Intercepted link:</strong> <span className="mono-tabular break-all">{gatekeeperUrl}</span>
           </div>
           <button
             onClick={() => void forwardSafeLinkToBrowser(gatekeeperUrl)}
-            className="tactile control-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+            className="tactile control-atelier px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5"
             style={{
               backgroundColor: report.riskLevel === 'high' ? 'var(--danger-fg)' : 'var(--accent)',
               color: '#fff',
@@ -583,54 +491,20 @@ export function CheckTab({
         </div>
       )}
 
-      {/* BALANCED SPLIT WORKSPACE (SINGLE ACTIVE PANE ON MOBILE, 12-COL SPLIT ON DESKTOP) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className={`${activeMobilePane === 'input' ? 'block' : 'hidden'} lg:block lg:col-span-5 lg:sticky lg:top-4 space-y-3.5`}>
-          <div className="card-atelier p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="mono-tabular text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                Input Source
-              </span>
-              <div className="flex items-center gap-2.5">
+      {/* CLEAN 12-COL CONSUMER WORKSPACE */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+          {/* HERO COMPOSER + 4 GOOGLE-PAY STYLE ACTION TILES */}
+          <div className="card-atelier p-5 space-y-4">
+            <div className="grid grid-cols-4 gap-2">
+              <label className="tactile flex flex-col items-center gap-1.5 cursor-pointer group">
                 <span
-                  className="lg:hidden pill-atelier px-2 py-0.5 text-[10px] font-semibold flex items-center gap-1"
-                  style={
-                    neuralStatus.state === 'ready'
-                      ? { backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)' }
-                      : { backgroundColor: 'var(--bg-subtle)', color: 'var(--accent)' }
-                  }
-                >
-                  <Cpu className="w-2.5 h-2.5" />
-                  {neuralStatus.state === 'ready'
-                    ? 'AI Active'
-                    : neuralStatus.state === 'error'
-                      ? 'Fallback AI'
-                      : `${neuralStatus.progressPct || 10}%`}
-                </span>
-                <label className="flex items-center gap-1.5 text-[11px] cursor-pointer whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
-                  <input
-                    type="checkbox"
-                    checked={enhanceContrast}
-                    onChange={(e) => setEnhanceContrast(e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  CV Boost
-                </label>
-              </div>
-            </div>
-
-            {/* UNIFORM 4-TILE QUICK ACTION BAR (2x2 on narrow mobile, 4-across on sm+) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <label
-                className="tactile surface-subtle py-2.5 px-2 min-h-[64px] text-[11px] font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center"
-              >
-                <span
-                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
                   style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                 >
-                  <FileUp className="w-3.5 h-3.5" />
+                  <FileUp className="w-5 h-5" />
                 </span>
-                <span className="truncate w-full">Photo / PDF</span>
+                <span className="text-[11.5px] font-semibold">Photo / PDF</span>
                 <input
                   type="file"
                   accept="image/*,.pdf,.txt,.eml,.apk,application/vnd.android.package-archive"
@@ -645,41 +519,39 @@ export function CheckTab({
                   triggerHaptic(8);
                   setQrOpen(true);
                 }}
-                className="tactile surface-subtle py-2.5 px-2 min-h-[64px] text-[11px] font-semibold flex flex-col items-center justify-center gap-1.5 text-center"
+                className="tactile flex flex-col items-center gap-1.5"
               >
                 <span
-                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
                   style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                 >
-                  <QrCode className="w-3.5 h-3.5" />
+                  <QrCode className="w-5 h-5" />
                 </span>
-                <span className="truncate w-full">QR Guard</span>
+                <span className="text-[11.5px] font-semibold">Scan QR</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => void handlePasteClipboard()}
-                className="tactile surface-subtle py-2.5 px-2 min-h-[64px] text-[11px] font-semibold flex flex-col items-center justify-center gap-1.5 text-center"
+                className="tactile flex flex-col items-center gap-1.5"
               >
                 <span
-                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
                   style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                 >
-                  <ClipboardPaste className="w-3.5 h-3.5" />
+                  <ClipboardPaste className="w-5 h-5" />
                 </span>
-                <span className="truncate w-full">Paste Clip</span>
+                <span className="text-[11.5px] font-semibold">Paste</span>
               </button>
 
-              <label
-                className="tactile surface-subtle py-2.5 px-2 min-h-[64px] text-[11px] font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center"
-              >
+              <label className="tactile flex flex-col items-center gap-1.5 cursor-pointer">
                 <span
-                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center"
                   style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)' }}
                 >
-                  <FileWarning className="w-3.5 h-3.5" />
+                  <FileWarning className="w-5 h-5" />
                 </span>
-                <span className="truncate w-full">.APK Scan</span>
+                <span className="text-[11.5px] font-semibold">APK Scan</span>
                 <input
                   type="file"
                   accept=".apk,application/vnd.android.package-archive"
@@ -690,8 +562,8 @@ export function CheckTab({
             </div>
 
             {ocrProgress && (
-              <div className="surface-subtle p-2 space-y-1">
-                <div className="flex justify-between text-[11px] font-medium">
+              <div className="surface-subtle p-3 space-y-1.5">
+                <div className="flex justify-between text-xs font-medium">
                   <span>{ocrProgress.label}</span>
                   <span className="tabular">{ocrProgress.pct}%</span>
                 </div>
@@ -702,14 +574,14 @@ export function CheckTab({
             )}
 
             {(previewOrig || previewEnhanced) && (
-              <div className="surface-subtle p-2 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold flex items-center gap-1">
+              <div className="surface-subtle p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold flex items-center gap-1.5">
                     <Eye className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                    {showEnhancedImg ? 'CV Enhanced Scan' : 'Original Photo'}
+                    {showEnhancedImg ? 'Enhanced Scan' : 'Original Photo'}
                   </span>
                   {previewOrig && previewEnhanced && (
-                    <button onClick={() => setShowEnhancedImg((v) => !v)} className="underline font-semibold" style={{ color: 'var(--accent)' }}>
+                    <button onClick={() => setShowEnhancedImg((v) => !v)} className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
                       Show {showEnhancedImg ? 'Original' : 'Enhanced'}
                     </button>
                   )}
@@ -722,31 +594,34 @@ export function CheckTab({
               </div>
             )}
 
-            <textarea
-              rows={4}
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder="Paste suspicious SMS, WhatsApp link, bill items, or agreement..."
-              className="w-full p-2.5 surface-subtle text-xs sm:text-sm outline-none resize-y leading-relaxed"
-            />
-
-            <div className="grid grid-cols-3 gap-1.5 text-center mono-tabular text-[10px]">
-              <div className="surface-subtle py-1.5 px-1">
-                <span style={{ color: 'var(--text-muted)' }}>MODE </span>
-                <strong className="uppercase">{liveStats.detected.replace('_', ' ')}</strong>
-              </div>
-              <div className="surface-subtle py-1.5 px-1">
-                <span style={{ color: 'var(--text-muted)' }}>LINKS </span>
-                <strong>{liveStats.links}</strong>
-              </div>
-              <div className="surface-subtle py-1.5 px-1">
-                <span style={{ color: 'var(--text-muted)' }}>PRICES </span>
-                <strong>{liveStats.amounts}</strong>
-              </div>
+            <div className="relative">
+              <textarea
+                rows={5}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder="Paste an SMS, UPI or web link, restaurant bill, lease clause, or prescription..."
+                className="w-full p-3.5 pr-9 surface-subtle text-sm outline-none resize-y leading-relaxed"
+              />
+              {inputText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputText('');
+                    setPreviewOrig(null);
+                    setPreviewEnhanced(null);
+                    setReport(null);
+                  }}
+                  aria-label="Clear text"
+                  className="tactile absolute top-2.5 right-2.5 w-6 h-6 rounded-full flex items-center justify-center"
+                  style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-5 gap-1 p-1 surface-subtle">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 p-1 surface-subtle flex-1">
                 {(
                   [
                     { id: 'auto', label: 'Auto' },
@@ -758,99 +633,113 @@ export function CheckTab({
                 ).map((m) => (
                   <button
                     key={m.id}
+                    type="button"
                     onClick={() => {
                       triggerHaptic(6);
                       setPreferredMode(m.id);
-                      void executeAnalysis(inputText, m.id, false);
+                      if (inputText.trim()) void executeAnalysis(inputText, m.id, false);
                     }}
-                    className="tactile control-atelier py-1.5 text-[10.5px] sm:text-[11px] font-semibold text-center"
+                    className="tactile flex-1 py-1.5 rounded-lg text-xs font-semibold text-center"
                     style={{
                       backgroundColor: preferredMode === m.id ? 'var(--bg-card)' : 'transparent',
                       color: preferredMode === m.id ? 'var(--text-main)' : 'var(--text-muted)',
-                      boxShadow: preferredMode === m.id ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                      boxShadow: preferredMode === m.id ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
                     }}
                   >
                     {m.label}
                   </button>
                 ))}
               </div>
+              <label className="flex items-center gap-1.5 text-xs cursor-pointer whitespace-nowrap pl-1" style={{ color: 'var(--text-muted)' }}>
+                <input
+                  type="checkbox"
+                  checked={enhanceContrast}
+                  onChange={(e) => setEnhanceContrast(e.target.checked)}
+                  className="accent-[var(--accent)]"
+                />
+                Enhance OCR
+              </label>
+            </div>
 
-              <button
-                onClick={() => {
-                  triggerHaptic(8);
-                  void executeAnalysis(inputText, preferredMode, true, true);
-                  setActiveMobilePane('report');
-                }}
-                className="tactile control-atelier w-full py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-              >
-                <Sparkles className="w-3.5 h-3.5" /> Inspect Now
-              </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(8);
+                void executeAnalysis(inputText, preferredMode, true, true);
+                setActiveMobilePane('report');
+              }}
+              className="tactile control-atelier w-full py-3 text-sm font-semibold flex items-center justify-center gap-2"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+            >
+              <Sparkles className="w-4 h-4" /> Check Now
+            </button>
+          </div>
 
-              <div className="pt-2 border-t space-y-1.5" style={{ borderColor: 'var(--border-line)' }}>
-                <div className="mono-tabular text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                  Sample Scenarios
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {DEMO_SAMPLES.map((s) => {
-                    const selected = inputText === s.text;
-                    return (
-                      <button
-                        key={s.id}
-                        onClick={() => {
-                          triggerHaptic(6);
-                          setPreviewOrig(null);
-                          setPreviewEnhanced(null);
-                          setUnshortenedNote(null);
-                          setInputText(s.text);
-                          setPreferredMode(s.kind ?? 'auto');
-                          void executeAnalysis(s.text, s.kind ?? 'auto', true);
-                          setActiveMobilePane('report');
-                        }}
-                        className="tactile control-atelier px-2 py-1.5 text-[11px] font-semibold truncate text-center"
-                        style={{
-                          backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                          color: selected ? 'var(--accent)' : 'var(--text-main)',
-                          border: `var(--border-w) solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
-                        }}
-                      >
-                        {s.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+          {/* CLEAN SAMPLES */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold px-1" style={{ color: 'var(--text-muted)' }}>
+              Try an example
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {DEMO_SAMPLES.map((s) => {
+                const selected = inputText === s.text;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic(6);
+                      setPreviewOrig(null);
+                      setPreviewEnhanced(null);
+                      setUnshortenedNote(null);
+                      setInputText(s.text);
+                      setPreferredMode(s.kind ?? 'auto');
+                      void executeAnalysis(s.text, s.kind ?? 'auto', true);
+                      setActiveMobilePane('report');
+                    }}
+                    className="tactile card-atelier px-3.5 py-2.5 text-xs font-semibold text-left truncate"
+                    style={
+                      selected
+                        ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+                        : undefined
+                    }
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {checkHistory.length > 0 && (
-            <div className="card-atelier p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="mono-tabular text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
-                  <History className="w-3 h-3" /> Recent Checks
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                  <History className="w-3.5 h-3.5" /> Recent Scans
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={async () => {
                       await onHistoryAdded();
-                      if (inputText.trim()) {
-                        await executeAnalysis(inputText, preferredMode, false);
-                      }
-                      onToast('Reloaded recent checks & refreshed analysis');
+                      if (inputText.trim()) await executeAnalysis(inputText, preferredMode, false);
+                      onToast('Refreshed recent checks.');
                     }}
-                    className="tactile pill-atelier px-2 py-0.5 mono-tabular text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
-                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--accent)', border: 'var(--border-w) solid var(--border-line)' }}
+                    className="tactile text-[11px] font-semibold flex items-center gap-1 px-2 py-1 rounded-lg surface-subtle"
+                    style={{ color: 'var(--text-muted)' }}
                   >
-                    <RefreshCw className="w-2.5 h-2.5" /> Reload
+                    <RefreshCw className="w-3 h-3" /> Refresh
                   </button>
                   <ConfirmClearButton compact label="Clear All" onConfirm={onClearHistory} />
                 </div>
               </div>
-              <div className="space-y-1.5">
-                {checkHistory.slice(0, 3).map((h) => {
+
+              <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+                {checkHistory.slice(0, 4).map((h) => {
                   const full = h.fullText || h.snippet;
                   const isActive = inputText.trim() === full.trim();
+                  const dotColor =
+                    h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)';
                   return (
                     <button
                       type="button"
@@ -863,29 +752,18 @@ export function CheckTab({
                         setPreferredMode(h.kind);
                         void executeAnalysis(full, h.kind, false);
                         setActiveMobilePane('report');
-                        onToast(`Loaded "${h.headline}"`);
                       }}
-                      className="tactile surface-subtle w-full p-2 text-left flex items-center justify-between gap-2 cursor-pointer"
-                      style={{
-                        borderColor: isActive ? 'var(--accent)' : 'var(--border-line)',
-                        backgroundColor: isActive ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                      }}
+                      className="tactile w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 cursor-pointer"
+                      style={isActive ? { backgroundColor: 'var(--accent-soft)' } : undefined}
                     >
-                      <div className="min-w-0">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold truncate">{h.headline}</div>
-                        <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                        <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                           {h.snippet}
                         </div>
                       </div>
-                      <span
-                        className="mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0"
-                        style={{
-                          backgroundColor:
-                            h.riskLevel === 'high' ? 'var(--danger-bg)' : h.riskLevel === 'warn' ? 'var(--warn-bg)' : 'var(--safe-bg)',
-                          color:
-                            h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
-                        }}
-                      >
+                      <span className="tabular text-xs font-semibold shrink-0" style={{ color: dotColor }}>
                         {h.score}%
                       </span>
                     </button>
@@ -897,59 +775,85 @@ export function CheckTab({
         </div>
 
         <div ref={verdictRef} className={`${activeMobilePane === 'report' ? 'block' : 'hidden'} lg:block lg:col-span-7`}>
-          {report && (
-            <div className="card-atelier p-4 sm:p-5 space-y-3.5">
-              <div className="lg:hidden flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--border-line)' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(6);
-                    setActiveMobilePane('input');
-                  }}
-                  className="tactile pill-atelier px-2.5 py-1 text-xs font-semibold flex items-center gap-1"
-                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }}
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" /> Edit Input
-                </button>
-                <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                  {report.kind.replace('_', ' ')}
-                </span>
+          {!report ? (
+            <div className="card-atelier p-8 text-center space-y-5">
+              <div
+                className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                <ShieldCheck className="w-6 h-6" />
               </div>
+              <div className="max-w-md mx-auto space-y-1.5">
+                <h2 className="text-lg font-bold tracking-tight">Ready to verify anything</h2>
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  Paste a suspicious link, upload a restaurant bill or lease PDF, scan a UPI QR code, or pick an example on the left.
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-3 max-w-lg mx-auto pt-2 text-left">
+                {[
+                  { title: 'Scam & Link Check', sub: 'Spots spoofs & tracking links' },
+                  { title: 'Bill Overcharge Audit', sub: 'Verifies totals, tax & split' },
+                  { title: '100% On-Device AI', sub: 'Works offline privately' },
+                ].map((item) => (
+                  <div key={item.title} className="surface-subtle p-3 space-y-1">
+                    <CheckCircle2 className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                    <div className="text-xs font-semibold">{item.title}</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{item.sub}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="card-atelier p-5 space-y-4 page-enter">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span
-                  className="pill-atelier px-2.5 py-1 text-[11px] font-bold tracking-wide flex items-center gap-1.5"
+                  className="pill-atelier px-3 py-1 text-xs font-bold flex items-center gap-1.5"
                   style={{
                     backgroundColor: badgeColors.bg,
                     color: badgeColors.fg,
-                    border: `var(--border-w) solid ${badgeColors.border}`,
+                    border: `1px solid ${badgeColors.border}`,
                   }}
                 >
                   {report.riskLevel === 'low' ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
-                  {report.riskLevel === 'high' ? 'HIGH RISK' : report.riskLevel === 'warn' ? 'REVIEW DETAILS' : 'LOOKS CLEAR'}
+                  {report.riskLevel === 'high' ? 'High Risk' : report.riskLevel === 'warn' ? 'Review Details' : 'Looks Safe'}
                 </span>
 
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={() => void handleSaveToVault()}
-                    className="tactile surface-subtle px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1"
+                    className="tactile surface-subtle px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
                   >
-                    <FolderPlus className="w-3 h-3" /> Save Vault
+                    <FolderPlus className="w-3.5 h-3.5" /> Save to Library
                   </button>
                   {report.deadlineHints.length > 0 && (
                     <button
+                      type="button"
                       onClick={() => void handleTrackDeadlines()}
-                      className="tactile control-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1"
+                      className="tactile control-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
                       style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
                     >
-                      <CalendarPlus className="w-3 h-3" /> Track ({report.deadlineHints.length})
+                      <CalendarPlus className="w-3.5 h-3.5" /> Track ({report.deadlineHints.length})
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReport(null);
+                      setActiveMobilePane('input');
+                    }}
+                    aria-label="Close verdict"
+                    className="tactile surface-subtle p-1.5"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
               <div>
-                <h2 className="display-serif text-xl sm:text-2xl leading-snug">{report.headline}</h2>
-                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                <h2 className="text-xl font-bold tracking-tight leading-snug">{report.headline}</h2>
+                <p className="text-sm mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                   {report.summary}
                 </p>
               </div>
@@ -1205,36 +1109,29 @@ export function CheckTab({
                 </div>
               )}
 
-              <div className={`grid grid-cols-1 ${report.findings.length > 1 ? 'sm:grid-cols-2' : ''} gap-2`}>
+              {/* CLEAN FINDINGS LIST (NO CARD-IN-CARD CLUTTER) */}
+              <div className="surface-subtle rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
                 {report.findings.map((f, idx) => (
-                  <div key={idx} className="finding-card-anim surface-subtle p-3 space-y-1 flex flex-col justify-between">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className="mono-tabular text-[9px] font-bold px-1.5 py-0.5 rounded uppercase"
-                          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
-                        >
-                          {f.source}
-                        </span>
-                        <span
-                          className="mono-tabular text-[9px] font-bold px-1.5 py-0.5 rounded"
-                          style={{
-                            backgroundColor:
-                              f.severity === 'high' ? 'var(--danger-bg)' : f.severity === 'warn' ? 'var(--warn-bg)' : 'var(--safe-bg)',
-                            color:
-                              f.severity === 'high' ? 'var(--danger-fg)' : f.severity === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
-                          }}
-                        >
-                          {f.tag}
-                        </span>
-                      </div>
-                      <div className="font-semibold text-xs leading-snug">{f.title}</div>
-                      <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                        {f.detail}
-                      </p>
+                  <div key={idx} className="p-3.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-xs leading-snug">{f.title}</span>
+                      <span
+                        className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor:
+                            f.severity === 'high' ? 'var(--danger-bg)' : f.severity === 'warn' ? 'var(--warn-bg)' : 'var(--safe-bg)',
+                          color:
+                            f.severity === 'high' ? 'var(--danger-fg)' : f.severity === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
+                        }}
+                      >
+                        {f.tag}
+                      </span>
                     </div>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      {f.detail}
+                    </p>
                     {f.excerpt && (
-                      <p className="mono-tabular text-[10px] px-2 py-1 control-atelier truncate mt-1" style={{ backgroundColor: 'var(--bg-card)' }} title={f.excerpt}>
+                      <p className="mono-tabular text-[11px] px-2.5 py-1 rounded-lg truncate mt-1" style={{ backgroundColor: 'var(--bg-card)' }} title={f.excerpt}>
                         {f.excerpt}
                       </p>
                     )}

@@ -164,6 +164,7 @@ export function ProfileTab({
   const [syncPassInput, setSyncPassInput] = useState('');
   const [backupPass, setBackupPass] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showAllThemes, setShowAllThemes] = useState(false);
   const [driveConnected, setDriveConnected] = useState(services.driveBackup.isConnected);
 
   useEffect(() => {
@@ -313,9 +314,9 @@ export function ProfileTab({
         >
           <Cpu className="w-3 h-3" />
           {neuralStatus.state === 'ready'
-            ? 'Offline AI Ready'
+            ? 'Smart AI On'
             : neuralStatus.state === 'error'
-              ? 'Fallback Engine'
+              ? 'Fast Rules'
               : `Warming AI (${neuralStatus.progressPct || 15}%)`}
         </span>
       </div>
@@ -897,52 +898,94 @@ export function ProfileTab({
             </div>
           </div>
 
-          {/* APPEARANCE: ALL 11 THEMES */}
+          {/* APPEARANCE: CLEAN LIGHT / DARK / HIGH-CONTRAST + OPTIONAL MORE THEMES */}
           <div className="card-atelier rounded-2xl p-4 space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              <Palette className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              Appearance (11 Themes)
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold">
+                <Palette className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                Appearance
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllThemes((v) => !v)}
+                className="text-[11px] font-semibold"
+                style={{ color: 'var(--accent)' }}
+              >
+                {showAllThemes ? 'Hide extra styles' : 'More styles (11)'}
+              </button>
             </div>
-            {themeGroups.map((grp) => {
-              const items = THEME_CATALOG.filter((t) => grp.tiers.includes(t.tierLabel));
-              return (
-                <div key={grp.label} className="space-y-1.5">
-                  <div className="mono-tabular text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                    {grp.label}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {items.map((t) => {
-                      const selected = activeTheme === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => void onSelectTheme(t.id)}
-                          className="tactile p-2.5 rounded-xl flex items-center justify-between gap-2 text-left"
-                          style={{
-                            backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                            border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
-                          }}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="grid grid-cols-2 gap-0.5 shrink-0 p-0.5 rounded bg-black/10">
-                              {t.swatches.map((hex, i) => (
-                                <span key={i} className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: hex }} />
-                              ))}
+
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'atelier-ivory', label: 'Daylight', sub: 'Clean Light' },
+                  { id: 'aurora-velvet', label: 'Graphite', sub: 'Clean Dark' },
+                  { id: 'clarity-max', label: 'High Contrast', sub: 'Senior 50+' },
+                ] as const
+              ).map((preset) => {
+                const selected = activeTheme === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => void onSelectTheme(preset.id)}
+                    className="tactile p-2.5 rounded-xl text-left"
+                    style={{
+                      backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                      border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
+                    }}
+                  >
+                    <div className="text-xs font-semibold flex items-center justify-between">
+                      <span>{preset.label}</span>
+                      {selected && <Check className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />}
+                    </div>
+                    <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{preset.sub}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {showAllThemes &&
+              themeGroups.map((grp) => {
+                const items = THEME_CATALOG.filter((t) => grp.tiers.includes(t.tierLabel));
+                return (
+                  <div key={grp.label} className="space-y-1.5 pt-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                      {grp.label}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {items.map((t) => {
+                        const selected = activeTheme === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => void onSelectTheme(t.id)}
+                            className="tactile p-2.5 rounded-xl flex items-center justify-between gap-2 text-left"
+                            style={{
+                              backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                              border: `1px solid ${selected ? 'var(--accent)' : 'var(--border-line)'}`,
+                            }}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="grid grid-cols-2 gap-0.5 shrink-0 p-0.5 rounded bg-black/10">
+                                {t.swatches.map((hex, i) => (
+                                  <span key={i} className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: hex }} />
+                                ))}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-xs truncate">{t.name}</div>
+                                <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{t.era}</div>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <div className="font-semibold text-xs truncate">{t.name}</div>
-                              <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{t.era}</div>
-                            </div>
-                          </div>
-                          {selected && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}
-                        </button>
-                      );
-                    })}
+                            {selected && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
 
           {/* ZERO-BREACH BACKUP */}

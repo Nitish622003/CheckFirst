@@ -47,8 +47,8 @@ export function EnsembleGauge({ ensemble, riskLevel }: EnsembleGaugeProps) {
 
   const signals = [
     { label: 'Rules', value: ensemble.deterministicScore },
-    { label: 'ML (NB)', value: ensemble.mlScore },
-    { label: ensemble.neuralActive ? 'Neural ONNX' : 'Neural (Off)', value: ensemble.neuralScore },
+    { label: 'Patterns', value: ensemble.mlScore },
+    { label: ensemble.neuralActive ? 'Deep AI' : 'Standby', value: ensemble.neuralScore },
   ];
 
   return (

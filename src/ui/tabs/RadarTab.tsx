@@ -142,147 +142,75 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* DESKTOP HEADER */}
-      <div className="hidden lg:flex flex-wrap items-end justify-between gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
+    <div className="space-y-4">
+      {/* CLEAN HEADER */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
-            02 / Expiry &amp; Return Radar
-          </div>
-          <h1 className="display-serif text-4xl leading-tight mt-0.5">Never lose money to a missed clock.</h1>
+          <h1 className="text-xl lg:text-2xl font-bold tracking-tight">Deadlines &amp; Renewals</h1>
+          <p className="text-xs lg:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            Track free trials, return windows, warranties &amp; prescriptions before cutoff dates.
+          </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {deadlines.length > 0 && (
-            <ConfirmClearButton label="Clear All" count={deadlines.length} onConfirm={() => onClearDeadlines()} />
+            <ConfirmClearButton compact label="Clear All" count={deadlines.length} onConfirm={() => onClearDeadlines()} />
           )}
           <label className="tactile surface-subtle px-3 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-            <FileUp className="w-3.5 h-3.5" /> Scan Receipt
+            <FileUp className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} /> Scan Receipt
             <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleReceiptScan} className="hidden" />
           </label>
           <button
-            onClick={() => setShowAdd((v) => !v)}
-            className="tactile control-atelier px-3.5 py-2 text-xs font-semibold flex items-center gap-1"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-          >
-            <Plus className="w-3.5 h-3.5" /> Quick Add
-          </button>
-        </div>
-      </div>
-
-      {/* MOBILE COMPACT ACTION BAR */}
-      <div className="lg:hidden flex items-center justify-between gap-2">
-        <span className="text-xs font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
-          {activeItems.length} Active Timer{activeItems.length === 1 ? '' : 's'}
-        </span>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {deadlines.length > 0 && (
-            <ConfirmClearButton compact label="Clear All" onConfirm={() => onClearDeadlines()} />
-          )}
-          <label className="tactile surface-subtle px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-            <FileUp className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-            <span>Scan</span>
-            <input type="file" accept="image/*,.pdf,.txt,.eml" onChange={handleReceiptScan} className="hidden" />
-          </label>
-          <button
+            type="button"
             onClick={() => {
               triggerHaptic(8);
               setShowAdd((v) => !v);
             }}
-            className="tactile rounded-full px-3 py-1.5 text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+            className="tactile control-atelier px-3.5 py-2 text-xs font-semibold flex items-center gap-1"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" /> Add
+            <Plus className="w-3.5 h-3.5" /> Add Reminder
           </button>
         </div>
       </div>
 
-      {/* MOBILE UNIFIED METRIC STRIP (ZERO BORDER SQUEEZE) */}
-      <div className="sm:hidden card-atelier grid grid-cols-3 overflow-hidden tabular">
-        <div className="py-3 px-2 flex flex-col items-center justify-center text-center min-w-0">
-          <div className="text-[10px] font-medium tracking-wide uppercase truncate w-full" style={{ color: 'var(--text-muted)' }}>
-            Urgent 4d
+      {/* UNIFIED PORTFOLIO SUMMARY STRIP (Groww / GPay style) */}
+      <div className="card-atelier grid grid-cols-3 divide-x overflow-hidden tabular" style={{ borderColor: 'var(--border-line)' }}>
+        <div className="p-3.5 sm:p-4 min-w-0">
+          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+            Due Within 4 Days
           </div>
           <div
-            className="text-[15px] font-bold tracking-tight leading-snug mt-0.5 whitespace-nowrap"
+            className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap truncate"
             style={{ color: urgentCount > 0 ? 'var(--danger-fg)' : 'var(--safe-fg)' }}
           >
-            {urgentCount} Active
+            {urgentCount} {urgentCount === 1 ? 'Item' : 'Items'}
           </div>
-          <div className="text-[10px] whitespace-nowrap truncate w-full" style={{ color: 'var(--text-muted)' }}>
-            due next
+          <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            {activeItems.length} active total
           </div>
         </div>
 
-        <div
-          className="py-3 px-2 flex flex-col items-center justify-center text-center min-w-0 border-l"
-          style={{ borderColor: 'var(--border-line)' }}
-        >
-          <div className="text-[10px] font-medium tracking-wide uppercase truncate w-full" style={{ color: 'var(--text-muted)' }}>
-            Trial Risk
+        <div className="p-3.5 sm:p-4 min-w-0">
+          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+            Trial Auto-Charge
           </div>
-          <div className="text-[15px] font-bold tracking-tight leading-snug mt-0.5 whitespace-nowrap">
+          <div className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap truncate">
             {formatMinorCurrency(trialPotentialMinor, 'INR')}
           </div>
-          <div className="text-[10px] whitespace-nowrap truncate w-full" style={{ color: 'var(--text-muted)' }}>
-            +{formatMinorCurrency(monthlySubMinor, 'INR')}/mo
+          <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            +{formatMinorCurrency(monthlySubMinor, 'INR')}/mo plans
           </div>
         </div>
 
-        <div
-          className="py-3 px-2 flex flex-col items-center justify-center text-center min-w-0 border-l"
-          style={{ borderColor: 'var(--border-line)' }}
-        >
-          <div className="text-[10px] font-medium tracking-wide uppercase truncate w-full" style={{ color: 'var(--text-muted)' }}>
-            Protected
-          </div>
-          <div
-            className="text-[15px] font-bold tracking-tight leading-snug mt-0.5 whitespace-nowrap"
-            style={{ color: 'var(--accent)' }}
-          >
-            {formatMinorCurrency(protectedValueMinor, 'INR')}
-          </div>
-          <div className="text-[10px] whitespace-nowrap truncate w-full" style={{ color: 'var(--text-muted)' }}>
-            cover value
-          </div>
-        </div>
-      </div>
-
-      {/* TABLET / DESKTOP 3-CARD KPI ROW */}
-      <div className="hidden sm:grid sm:grid-cols-3 gap-3 tabular items-stretch">
-        <div className="card-atelier p-4 min-w-0 flex flex-col justify-between">
-          <div className="text-xs whitespace-nowrap truncate" style={{ color: 'var(--text-muted)' }}>
-            Urgent Next 4 Days
-          </div>
-          <div
-            className="display-serif text-2xl lg:text-3xl font-bold mt-1 whitespace-nowrap truncate"
-            style={{ color: urgentCount > 0 ? 'var(--danger-fg)' : 'var(--safe-fg)' }}
-          >
-            {urgentCount} Active
-          </div>
-          <div className="text-[11px] whitespace-nowrap truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            Action recommended
-          </div>
-        </div>
-        <div className="card-atelier p-4 min-w-0 flex flex-col justify-between">
-          <div className="text-xs whitespace-nowrap truncate" style={{ color: 'var(--text-muted)' }}>
-            Trial Auto-Charge Risk
-          </div>
-          <div className="display-serif text-2xl lg:text-3xl font-bold mt-1 whitespace-nowrap truncate">
-            {formatMinorCurrency(trialPotentialMinor, 'INR')}
-          </div>
-          <div className="text-[11px] whitespace-nowrap truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            + {formatMinorCurrency(monthlySubMinor, 'INR')}/mo subscriptions
-          </div>
-        </div>
-        <div className="card-atelier p-4 min-w-0 flex flex-col justify-between">
-          <div className="text-xs whitespace-nowrap truncate" style={{ color: 'var(--text-muted)' }}>
+        <div className="p-3.5 sm:p-4 min-w-0">
+          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
             Protected Purchases
           </div>
-          <div className="display-serif text-2xl lg:text-3xl font-bold mt-1 whitespace-nowrap truncate" style={{ color: 'var(--accent)' }}>
+          <div className="text-lg sm:text-2xl font-bold mt-1 whitespace-nowrap truncate" style={{ color: 'var(--accent)' }}>
             {formatMinorCurrency(protectedValueMinor, 'INR')}
           </div>
-          <div className="text-[11px] whitespace-nowrap truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            Returns &amp; warranties covered
+          <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            Returns &amp; warranty
           </div>
         </div>
       </div>
@@ -365,8 +293,13 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
         </div>
       )}
 
-      {/* DEADLINE CARDS WITH EXPANDABLE ACTION CHECKLIST */}
-      <div className="space-y-3">
+      {/* DEADLINE LIST (CLEAN HAIRLINE-DIVIDED CONSUMER CARDS) */}
+      <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+        {deadlines.length === 0 && (
+          <div className="p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+            No reminders yet. Add a free trial, return window, or upload a receipt.
+          </div>
+        )}
         {deadlines.map((item) => {
           const cd = formatCountdownLabel(item.dueAtUtc);
           const isDone = item.status !== 'active';
@@ -374,7 +307,7 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
           const checklist = ACTION_CHECKLISTS[item.deadlineType];
 
           return (
-            <div key={item.id} className={`card-atelier p-4 space-y-3 ${isDone ? 'opacity-55' : ''}`}>
+            <div key={item.id} className={`p-4 space-y-3 ${isDone ? 'opacity-55' : ''}`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">

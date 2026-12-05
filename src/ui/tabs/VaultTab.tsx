@@ -281,10 +281,10 @@ export function VaultTab({
               <div className="space-y-0.5 min-w-0">
                 <div className="text-xs font-semibold flex items-center gap-1.5">
                   <Zap className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                  Zero-Manual Inbox (Gmail &amp; Screenshots)
+                  Auto-Sync Inbox &amp; Screenshots
                 </div>
                 <p className="text-[11px] hidden sm:block" style={{ color: 'var(--text-muted)' }}>
-                  Pulls receipts, IRCTC/flight tickets &amp; trial deadlines directly on-device—skip manual PDF uploads.
+                  Automatically imports receipts, tickets &amp; trial dates on your device.
                 </p>
               </div>
               <div className="flex lg:hidden items-center gap-1.5 shrink-0">
@@ -351,7 +351,7 @@ export function VaultTab({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
                   <TrendingUp className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                  <span>Everyday Money Leak &amp; Spend Pulse</span>
+                  <span>Spend Summary</span>
                 </div>
                 <button
                   type="button"
@@ -516,7 +516,7 @@ export function VaultTab({
                     </span>
                   ) : (
                     <span style={{ color: 'var(--text-muted)' }}>
-                      Bundle filtered receipts/bills into a Claim/Tax HTML sheet or subset .vaultbak
+                      Select receipts or bills to export as a claim packet or encrypted archive
                     </span>
                   )}
                 </div>
@@ -556,7 +556,7 @@ export function VaultTab({
                     }}
                   >
                     <CheckSquare className="w-3.5 h-3.5" />
-                    {selectMode ? 'Done Selecting' : 'Claim / Tax Bundle'}
+                    {selectMode ? 'Done Selecting' : 'Export Bundle'}
                   </button>
                   <ConfirmClearButton
                     label={filterType !== 'all' || pinnedOnly || query.trim() ? 'Clear Filtered' : 'Clear All'}

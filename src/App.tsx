@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
-import { Clock, Cpu, Palette, Shield, ShieldCheck, UserCircle2 } from 'lucide-react';
+import { Clock, Moon, Search, Shield, ShieldCheck, Sun, UserCircle2 } from 'lucide-react';
 import { getConfiguredThreatFeedUrl, syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
 import { createAppServices } from './adapters/registry';
 import {
@@ -72,16 +72,6 @@ function useIsMobileViewport(): boolean {
   }, []);
   return isMobile;
 }
-
-const QUICK_THEME_IDS: ThemeId[] = [
-  'liquid-glass',
-  'aurora-velvet',
-  'neo-brutal',
-  'bento-pastel',
-  'cyber-kinetic',
-  'sovereign-noir',
-  'atelier-ivory',
-];
 
 export function App() {
   const services = useMemo(() => createAppServices(), []);
@@ -648,16 +638,16 @@ export function App() {
   ).length;
 
   const navItems = [
-    { id: 'check' as const, label: 'Check Studio', shortLabel: 'Check', Icon: ShieldCheck, badge: null },
+    { id: 'check' as const, label: 'Check', shortLabel: 'Check', Icon: ShieldCheck, badge: null },
     {
       id: 'radar' as const,
-      label: 'Expiry Radar',
+      label: 'Radar',
       shortLabel: 'Radar',
       Icon: Clock,
       badge: deadlines.filter((d) => d.status === 'active').length || null,
     },
-    { id: 'guard' as const, label: 'Device Guard', shortLabel: 'Guard', Icon: Shield, badge: null },
-    { id: 'profile' as const, label: 'Profile & Vault', shortLabel: 'Profile', Icon: UserCircle2, badge: documents.length || null },
+    { id: 'guard' as const, label: 'Guard', shortLabel: 'Guard', Icon: Shield, badge: null },
+    { id: 'profile' as const, label: 'Profile', shortLabel: 'Profile', Icon: UserCircle2, badge: documents.length || null },
   ];
 
   function openProfileSettings() {
@@ -666,94 +656,131 @@ export function App() {
   }
 
   return (
-    <div className="h-[100dvh] lg:h-auto lg:min-h-screen relative flex flex-col lg:flex-row overflow-hidden lg:overflow-visible">
-      <div className="paper-grain fixed inset-0 z-0" />
-
-      <aside
-        className="hidden lg:flex lg:w-68 lg:flex-col lg:justify-between lg:sticky lg:top-0 lg:h-screen border-r p-4 z-20 shrink-0 backdrop-blur-md"
-        style={{ backgroundColor: 'var(--bg-rail)', borderColor: 'var(--border-line)' }}
+    <div className="h-[100dvh] lg:h-auto lg:min-h-screen relative flex flex-col overflow-hidden lg:overflow-visible">
+      {/* DESKTOP STICKY CONSUMER NAVBAR (Groww / GPay / Zomato Style) */}
+      <header
+        className="hidden lg:block sticky top-0 z-30 border-b backdrop-blur-md"
+        style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
-        <div className="space-y-4">
-          <div className="flex items-center gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-line)' }}>
-            <span
-              className="w-9 h-9 control-atelier flex items-center justify-center font-bold text-sm"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-6">
+          <div className="flex items-center gap-7 min-w-0">
+            <button
+              type="button"
+              onClick={() => setTab('check')}
+              className="flex items-center gap-2.5 shrink-0 text-left"
             >
-              CF
-            </span>
-            <div>
-              <div className="display-serif text-2xl leading-none">CheckFirst</div>
-              <div className="mono-tabular text-[10px] uppercase tracking-wider mt-1" style={{ color: 'var(--text-muted)' }}>
-                {activeThemeMeta.era}
-              </div>
-            </div>
-          </div>
-
-          <nav className="space-y-1">
-            {navItems.map(({ id, label, Icon, badge }) => {
-              const active = tab === id;
-              return (
-                <button
-                  key={id}
-                  onClick={() => setTab(id)}
-                  className="tactile w-full px-3 py-2.5 control-atelier flex items-center justify-between text-sm font-semibold"
-                  style={{
-                    backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text-muted)',
-                    borderLeft: active ? '3px solid var(--accent)' : '3px solid transparent',
-                  }}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4" /> {label}
-                  </span>
-                  {badge !== null && (
-                    <span className="mono-tabular text-[11px] px-2 py-0.5 pill-atelier" style={{ backgroundColor: 'var(--bg-card)' }}>
-                      {badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="card-atelier p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                Offline Neural AI
-              </span>
               <span
-                className="mono-tabular text-[10px] uppercase"
-                style={{ color: neuralStatus.state === 'error' ? 'var(--warn-fg)' : 'var(--safe-fg)' }}
+                className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm shadow-xs"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
               >
-                {neuralStatus.state === 'ready' ? 'Active' : neuralStatus.state === 'error' ? 'Fallback' : 'Warming'}
+                CF
               </span>
+              <span className="font-bold text-lg tracking-tight">CheckFirst</span>
+            </button>
+
+            <nav className="flex items-center gap-1">
+              {navItems.map(({ id, label, Icon, badge }) => {
+                const active = tab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTab(id)}
+                    className="tactile relative px-3.5 py-2 rounded-xl text-[13.5px] font-semibold flex items-center gap-2"
+                    style={{
+                      backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
+                      color: active ? 'var(--accent)' : 'var(--text-muted)',
+                    }}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{label}</span>
+                    {badge !== null && (
+                      <span
+                        className="tabular text-[11px] font-bold px-1.5 py-0.5 rounded-full leading-none"
+                        style={{
+                          backgroundColor: active ? 'var(--accent)' : 'var(--bg-subtle)',
+                          color: active ? 'var(--accent-ink)' : 'var(--text-muted)',
+                        }}
+                      >
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="relative w-56 xl:w-64">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
+              <input
+                type="text"
+                value={vaultQuery}
+                onChange={(e) => {
+                  setVaultQuery(e.target.value);
+                  if (tab !== 'profile' || profileSection !== 'library') {
+                    setProfileSection('library');
+                    setTab('profile');
+                  }
+                }}
+                placeholder="Search saved bills, tickets..."
+                className="w-full pl-8.5 pr-3 py-1.5 surface-subtle rounded-full text-xs outline-none transition-colors"
+              />
             </div>
-            <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-              {neuralStatus.detail}
-            </p>
-            {neuralStatus.state === 'downloading' && (
-              <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border-line)' }}>
-                <div className="h-full transition-all" style={{ width: `${neuralStatus.progressPct}%`, backgroundColor: 'var(--accent)' }} />
-              </div>
-            )}
+
+            <button
+              type="button"
+              onClick={() => setTab('guard')}
+              className="tactile px-2.5 py-1.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5"
+              style={{
+                backgroundColor: neuralStatus.state === 'ready' ? 'var(--safe-bg)' : 'var(--bg-subtle)',
+                color: neuralStatus.state === 'ready' ? 'var(--safe-fg)' : 'var(--text-muted)',
+              }}
+              title={neuralStatus.detail}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{
+                  backgroundColor:
+                    neuralStatus.state === 'ready'
+                      ? 'var(--safe-fg)'
+                      : neuralStatus.state === 'error'
+                        ? 'var(--warn-fg)'
+                        : 'var(--accent)',
+                }}
+              />
+              {neuralStatus.state === 'ready' ? 'Smart AI On' : neuralStatus.state === 'error' ? 'Fast Rules' : 'Warming AI'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleThemeChange(activeThemeMeta.isDark ? 'atelier-ivory' : 'aurora-velvet')}
+              aria-label={activeThemeMeta.isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="tactile w-9 h-9 rounded-full surface-subtle flex items-center justify-center"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {activeThemeMeta.isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProfilePopoverOpen((v) => !v)}
+              className="tactile w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
+              style={{
+                backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
+                color: user ? 'var(--accent-ink)' : 'var(--text-main)',
+                border: 'var(--border-w) solid var(--border-line)',
+              }}
+              aria-label="Profile quick menu"
+            >
+              {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
+            </button>
           </div>
         </div>
+      </header>
 
-        <div className="space-y-2 pt-3 border-t" style={{ borderColor: 'var(--border-line)' }}>
-          <button
-            type="button"
-            onClick={() => openProfileSettings()}
-            className="tactile surface-subtle w-full py-2 px-3 text-xs font-semibold flex items-center justify-between"
-          >
-            <span className="flex items-center gap-1.5 truncate">
-              <Palette className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} /> {activeThemeMeta.name}
-            </span>
-            <span style={{ color: 'var(--text-muted)' }}>Settings</span>
-          </button>
-        </div>
-      </aside>
-
+      {/* MOBILE MINIMAL HEADER */}
       <header
         className="lg:hidden shrink-0 z-20 backdrop-blur-md border-b pt-safe"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
@@ -761,12 +788,12 @@ export function App() {
         <div className="px-4 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
-              className="w-8.5 h-8.5 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 shadow-xs"
+              className="w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
               CF
             </span>
-            <span className="display-serif text-xl leading-none truncate">
+            <span className="font-bold text-lg tracking-tight leading-none truncate">
               {tab === 'check' ? 'CheckFirst' : tab === 'radar' ? 'Radar' : tab === 'guard' ? 'Guard' : 'Profile'}
             </span>
           </div>
@@ -780,7 +807,7 @@ export function App() {
             className="tactile relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
             style={{
               backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
-              color: user ? 'var(--accent-ink)' : 'var(--accent)',
+              color: user ? 'var(--accent-ink)' : 'var(--text-main)',
               border: 'var(--border-w) solid var(--border-line)',
             }}
             aria-label="Profile quick menu"
@@ -794,52 +821,7 @@ export function App() {
         ref={mobileScrollRef}
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain lg:overflow-visible flex flex-col min-w-0"
       >
-        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-3 hidden lg:flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {QUICK_THEME_IDS.map((id) => {
-              const meta = THEME_CATALOG.find((t) => t.id === id)!;
-              const active = theme === id;
-              return (
-                <button
-                  key={id}
-                  onClick={() => void handleThemeChange(id)}
-                  className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1.5 shrink-0"
-                  style={{
-                    backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
-                    color: active ? 'var(--accent-ink)' : 'var(--text-muted)',
-                    border: 'var(--border-w) solid var(--border-line)',
-                  }}
-                >
-                  <span className="w-2 h-2 rounded-full border border-black/20" style={{ backgroundColor: meta.swatches[3] }} />
-                  {meta.name}
-                </button>
-              );
-            })}
-            <button
-              onClick={() => openProfileSettings()}
-              className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold shrink-0"
-              style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-main)' }}
-            >
-              + All 11 &amp; Backup
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setProfilePopoverOpen((v) => !v)}
-            className="tactile w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
-            style={{
-              backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
-              color: user ? 'var(--accent-ink)' : 'var(--accent)',
-              border: 'var(--border-w) solid var(--border-line)',
-            }}
-            aria-label="Profile quick menu"
-          >
-            {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
-          </button>
-        </div>
-
-        <main ref={stageRef} className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 pt-3 pb-6 lg:py-4 lg:pb-8">
+        <main ref={stageRef} className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 lg:py-6">
           {ready && pendingExternalIngest && (
             <div
               className="mb-4 card-atelier p-3.5 flex flex-wrap items-center justify-between gap-3"

@@ -124,66 +124,64 @@ export function GuardTab({
 
   return (
     <div className="space-y-4">
-      {/* HEADER */}
-      <div className="flex flex-wrap items-center justify-between gap-3 lg:pb-3 lg:border-b" style={{ borderColor: 'var(--border-line)' }}>
+      {/* CLEAN CONSUMER HEADER */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="hidden lg:block mono-tabular text-[11px] uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
-            03 / Active &amp; Passive Defense
-          </div>
-          <h1 className="display-serif text-2xl lg:text-4xl leading-tight mt-0.5">Device Guard</h1>
+          <h1 className="text-xl lg:text-2xl font-bold tracking-tight">Device Protection</h1>
+          <p className="text-xs lg:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            Real-time link safety, scam detection &amp; privacy controls on your device.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic(6);
-              onOpenPermissions();
-            }}
-            className="tactile surface-subtle px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5"
-          >
-            <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            Permissions
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            onOpenPermissions();
+          }}
+          className="tactile surface-subtle px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5"
+        >
+          <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+          Permissions
+        </button>
       </div>
 
-      {/* COMPACT LIVE STATUS TILES */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-        <div className="card-atelier p-3 rounded-2xl">
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Phishing Blocklist</div>
-          <div className="mono-tabular text-base font-bold mt-0.5">{threatFeedInfo.domains || 12} domains</div>
+      {/* CLEAN 3-COL STATUS SUMMARY STRIP */}
+      <div className="card-atelier grid grid-cols-3 divide-x overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+        <div className="p-3.5 min-w-0">
+          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>Blocklist</div>
+          <div className="text-base sm:text-lg font-bold tabular mt-0.5">{threatFeedInfo.domains || 12} Sites</div>
           <div className="text-[11px] font-semibold mt-0.5" style={{ color: 'var(--safe-fg)' }}>
-            {threatFeedInfo.verified ? 'Ed25519 Verified' : 'Seed Active'}
+            {threatFeedInfo.verified ? 'Verified' : 'Built-in'}
           </div>
         </div>
 
-        <div className="card-atelier p-3 rounded-2xl">
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>DNS VPN Shield</div>
+        <div className="p-3.5 min-w-0">
+          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>DNS Shield</div>
           <div
-            className="mono-tabular text-base font-bold mt-0.5"
+            className="text-base sm:text-lg font-bold mt-0.5"
             style={{ color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-main)' }}
           >
-            {nativeStatus.dnsShieldActive ? 'Active' : 'Standby'}
+            {nativeStatus.dnsShieldActive ? 'Active' : 'Off'}
           </div>
-          <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            {nativeStatus.isNativeAndroid ? 'On-Device VPN' : 'Android APK'}
+          <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+            {nativeStatus.isNativeAndroid ? 'Local VPN' : 'Android app'}
           </div>
         </div>
 
-        <div className="card-atelier p-3 rounded-2xl col-span-2 sm:col-span-1">
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Offline Neural AI</div>
-          <div className="mono-tabular text-base font-bold mt-0.5 flex items-center gap-1.5">
+        <div className="p-3.5 min-w-0">
+          <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>Smart AI</div>
+          <div className="text-base sm:text-lg font-bold mt-0.5 flex items-center gap-1.5">
             <Cpu className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-            <span>
+            <span className="truncate">
               {neuralStatus.state === 'ready'
                 ? 'Active'
                 : neuralStatus.state === 'error'
-                  ? 'Fallback'
+                  ? 'Fast Rules'
                   : `${neuralStatus.progressPct || 15}%`}
             </span>
           </div>
           <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-            {neuralStatus.modelName}
+            100% offline
           </div>
         </div>
       </div>
@@ -199,9 +197,9 @@ export function GuardTab({
               <ShieldCheck className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">Daily Signed Threat Feed</div>
+              <div className="text-xs font-semibold truncate">Daily Threat Blocklist</div>
               <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                Edge Unshortener: {isEdgeUnshortenerConfigured() ? 'Cloudflare Worker' : 'Local Only'}
+                Redirect Check: {isEdgeUnshortenerConfigured() ? 'Cloud Active' : 'Local Mode'}
               </div>
             </div>
           </div>

@@ -467,7 +467,10 @@ export function MobileCheckScreen({
       {pane === 'input' || !report ? (
         <>
           <div className="flex items-center justify-between gap-2 px-0.5">
-            <h1 className="display-serif text-[26px] leading-tight">Check before you act</h1>
+            <div>
+              <h1 className="text-[22px] font-bold tracking-tight leading-tight">Check before you act</h1>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Paste text, links, bills, or scan QR</p>
+            </div>
             <span
               className="pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 shrink-0"
               style={
@@ -480,9 +483,9 @@ export function MobileCheckScreen({
             >
               <Cpu className="w-3 h-3" />
               {neuralStatus.state === 'ready'
-                ? 'Offline AI'
+                ? 'Smart AI'
                 : neuralStatus.state === 'error'
-                  ? 'Fallback AI'
+                  ? 'Fast Rules'
                   : `AI ${neuralStatus.progressPct || 15}%`}
             </span>
           </div>
