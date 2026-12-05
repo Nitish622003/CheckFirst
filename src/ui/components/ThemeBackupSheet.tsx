@@ -158,7 +158,7 @@ export function ThemeBackupSheet({
             const items = THEME_CATALOG.filter((t) => grp.tiers.includes(t.tierLabel));
             return (
               <div key={grp.label} className="space-y-2">
-                <div className="mono-tabular text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                   {grp.label}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -212,7 +212,7 @@ export function ThemeBackupSheet({
               <ShieldCheck className="w-4 h-4" style={{ color: 'var(--accent)' }} />
               <span className="text-sm font-semibold">Client-Side Encrypted Backup (AES-256-GCM)</span>
             </div>
-            <span className="mono-tabular text-[10px] uppercase" style={{ color: 'var(--accent)' }}>
+            <span className="text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>
               Zero-Knowledge
             </span>
           </div>

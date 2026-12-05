@@ -76,7 +76,7 @@ export function EnsembleGauge({ ensemble, riskLevel }: EnsembleGaugeProps) {
           <span ref={numRef} className="text-base font-bold leading-none">
             {ensemble.finalScore}
           </span>
-          <span className="text-[9px] uppercase tracking-wider mt-0.5" style={{ color: 'var(--text-muted)' }}>
+          <span className="text-[10.5px] font-medium mt-0.5" style={{ color: 'var(--text-muted)' }}>
             Risk
           </span>
         </div>
@@ -89,7 +89,7 @@ export function EnsembleGauge({ ensemble, riskLevel }: EnsembleGaugeProps) {
               <span className="truncate" style={{ color: 'var(--text-muted)' }}>
                 {sig.label}
               </span>
-              <span className="mono-tabular font-semibold">{sig.value !== null ? `${sig.value}%` : '—'}</span>
+              <span className="tabular font-semibold">{sig.value !== null ? `${sig.value}%` : '—'}</span>
             </div>
             <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border-line)' }}>
               <div

@@ -191,7 +191,7 @@ export function analyzeCareDocument(rawText: string, rulepackVersion = '2026.11.
     decodedInstructions,
     labHighlights,
     doctorQuestions: Array.from(new Set(doctorQuestions)).slice(0, 4),
-    disclaimer: 'Plain-English educational helper only — always verify medicine doses with your doctor or pharmacist.',
+    disclaimer: 'Guide only: Always confirm doses and timing with your doctor or pharmacist.',
   };
 
   const hasCaution = findings.some((f) => f.severity === 'warn');

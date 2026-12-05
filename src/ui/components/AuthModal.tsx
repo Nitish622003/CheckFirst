@@ -124,7 +124,7 @@ export function AuthModal({
                 <div className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
                   {user.email}
                 </div>
-                <div className="mono-tabular text-[10px] uppercase mt-1" style={{ color: 'var(--accent)' }}>
+                <div className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--accent)' }}>
                   {user.provider === 'supabase' ? 'Cloud Restore Ready' : 'Local Device Profile'}
                 </div>
               </div>
@@ -136,13 +136,13 @@ export function AuthModal({
                   <Cloud className="w-4 h-4" style={{ color: 'var(--accent)' }} />
                   Reinstall Recovery Status
                 </span>
-                <span className="mono-tabular uppercase font-semibold">{syncStatus.state}</span>
+                <span className="capitalize font-semibold">{syncStatus.state}</span>
               </div>
               <p style={{ color: 'var(--text-muted)' }}>
                 {syncStatus.message ?? `${localItemCount} local items protected in this profile.`}
               </p>
               {syncStatus.lastSyncedUtc && (
-                <p className="mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                <p className="tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
                   Last synced: {new Date(syncStatus.lastSyncedUtc).toLocaleTimeString()}
                 </p>
               )}

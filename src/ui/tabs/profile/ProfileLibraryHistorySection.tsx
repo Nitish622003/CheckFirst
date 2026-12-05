@@ -4,6 +4,7 @@ import type { CheckHistoryRecord, DocType, DocumentRecord } from '../../../core/
 import type { AppServices } from '../../../core/ports/interfaces';
 import {
   detectCurrencySymbol,
+  formatCheckKindLabel,
   formatDocTypeLabel,
   formatMinorCurrency,
   formatShortDate,
@@ -160,7 +161,7 @@ export function ProfileLibrarySection({
                 </div>
                 <div className="shrink-0 flex flex-col items-end gap-1.5 pt-0.5">
                   {doc.amountMinor ? (
-                    <span className="mono-tabular text-[13.5px] font-bold">
+                    <span className="tabular text-[14px] font-bold">
                       {formatMinorCurrency(doc.amountMinor, doc.currency)}
                     </span>
                   ) : (
@@ -194,7 +195,7 @@ export function ProfileLibrarySection({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="text-[11px] uppercase font-bold" style={{ color: 'var(--accent)' }}>
+                  <span className="text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>
                     {formatDocTypeLabel(detailDoc.docType)}
                   </span>
                   <h2 className="text-lg font-bold mt-0.5 leading-snug">{resolveCleanDocTitle(detailDoc.title, detailDoc.rawText)}</h2>
@@ -348,8 +349,8 @@ export function ProfileHistorySection({
                       {h.snippet}
                     </div>
                     <div className="mt-2 flex items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold capitalize surface-subtle" style={{ color: 'var(--text-main)' }}>
-                        {h.kind.replace('_', ' ')}
+                      <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold surface-subtle" style={{ color: 'var(--text-main)' }}>
+                        {formatCheckKindLabel(h.kind)}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular">{formatShortDate(h.analyzedAtUtc)}</span>

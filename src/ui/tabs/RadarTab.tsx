@@ -4,7 +4,15 @@ import type { BillingCycle, DeadlineRecord, DeadlineType } from '../../core/doma
 import { buildDeadlineActionDraft } from '../../core/engines/actionDraftEngine';
 import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
-import { formatCountdownLabel, formatMinorCurrency, formatShortDate, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
+import {
+  formatCountdownLabel,
+  formatDeadlineTypeLabel,
+  formatMinorCurrency,
+  formatShortDate,
+  newId,
+  nowUtc,
+  parseAmountToMinor,
+} from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { DeadlineEditForm } from '../components/DeadlineEditForm';
@@ -389,10 +397,11 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                     >
                       {isDone ? 'Completed' : cd.label}
                     </span>
-                    <span className="mono-tabular text-[11px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                      {item.deadlineType}
+                    <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                      {formatDeadlineTypeLabel(item.deadlineType)}
                     </span>
-                    <span className="mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>·</span>
+                    <span className="tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
                       {formatShortDate(item.dueAtUtc)}
                     </span>
                   </div>
@@ -490,7 +499,7 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                     </div>
                     {checklist.map((step, i) => (
                       <div key={i} className="flex gap-2" style={{ color: 'var(--text-muted)' }}>
-                        <span className="mono-tabular font-bold">{i + 1}.</span>
+                        <span className="tabular font-bold">{i + 1}.</span>
                         <span>{step}</span>
                       </div>
                     ))}
@@ -512,7 +521,7 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                         style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-line)' }}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="mono-tabular text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                          <span className="text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>
                             {draftTitle}
                           </span>
                           <div className="flex items-center gap-1.5">

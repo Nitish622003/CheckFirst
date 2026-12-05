@@ -217,16 +217,16 @@ export function analyzeBillMath(rawText: string, rulepackVersion = '2026.11.2'):
     score: detScore,
     headline:
       riskLevel === 'high' && discrepancyMinor
-        ? `Check Before Paying — ${formatMinorCurrency(Math.abs(discrepancyMinor), currency)} Math Mismatch`
+        ? `Check before paying — ${formatMinorCurrency(Math.abs(discrepancyMinor), currency)} mismatch`
         : riskLevel === 'warn'
-          ? `Caution — ${findings.length} Bill Note${findings.length > 1 ? 's' : ''} Found`
+          ? `Review — ${findings.length} bill note${findings.length > 1 ? 's' : ''}`
           : productItems.length > 0
-            ? 'Bill Math Verified — Looks Fair'
-            : 'Add Item Lines for Full Verification',
+            ? 'Bill total verified'
+            : 'Add item lines to check total',
     summary:
       printedTotalMinor !== null
-        ? `Printed total: ${formatMinorCurrency(printedTotalMinor, currency)} • Calculated: ${formatMinorCurrency(expectedTotalMinor, currency)}`
-        : `Calculated from ${productItems.length} detected item line${productItems.length === 1 ? '' : 's'}.`,
+        ? `Printed total: ${formatMinorCurrency(printedTotalMinor, currency)}\nExpected total: ${formatMinorCurrency(expectedTotalMinor, currency)}`
+        : `Calculated total from ${productItems.length} item line${productItems.length === 1 ? '' : 's'}.`,
     findings,
     ensemble: {
       deterministicScore: detScore,

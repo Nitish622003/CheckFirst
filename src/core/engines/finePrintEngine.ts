@@ -139,7 +139,7 @@ export function analyzeFinePrint(
         tag: 'NEURAL CLAUSE MATCH',
         source: 'neural',
         severity: neural.trapSim >= 0.48 ? 'high' : 'warn',
-        title: `MiniLM Neural Network matched trap semantics (${Math.round(neural.trapSim * 100)}%)`,
+        title: `Clause resembles restrictive lock-in language (${Math.round(neural.trapSim * 100)}%)`,
         detail: neural.topConcept,
       });
     }
@@ -171,12 +171,12 @@ export function analyzeFinePrint(
     score: finalScore,
     headline:
       riskLevel === 'low'
-        ? 'Fine Print Looks Standard'
-        : `${findings.length} Fine-Print Clause${findings.length > 1 ? 's' : ''} to Review`,
+        ? 'Terms look standard'
+        : `${findings.length} term${findings.length > 1 ? 's' : ''} to review`,
     summary:
       riskLevel === 'low'
-        ? 'Deterministic rules, ML classifier, and semantic checks found no hidden traps.'
-        : 'Review highlighted terms below and copy the suggested clarification questions before agreeing.',
+        ? 'Status: No auto-renewal or hidden lock-in clauses detected.\nNext step: Confirm billing dates and total price before signing.'
+        : 'Review: Check highlighted fee or renewal clauses below.\nNext step: Copy the clarification questions before signing.',
     findings,
     ensemble: {
       deterministicScore: detScore,

@@ -335,7 +335,7 @@ export function MobileVaultScreen({
               <TrendingUp className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="mono-tabular text-xs font-bold">
+              <div className="tabular text-sm font-bold">
                 {formatMinorCurrency(spendPulse.monthSpendMinor, spendPulse.primaryCurrency)}
               </div>
               <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -531,7 +531,7 @@ export function MobileVaultScreen({
                     {(doc.amountMinor || doc.pinned) && (
                       <div className="shrink-0 flex flex-col items-end gap-1.5 pt-0.5">
                         {doc.amountMinor ? (
-                          <span className="mono-tabular text-[13.5px] font-bold">
+                          <span className="tabular text-[14px] font-bold">
                             {formatMinorCurrency(doc.amountMinor, doc.currency)}
                           </span>
                         ) : null}
@@ -570,7 +570,15 @@ export function MobileVaultScreen({
             return (
               <div
                 key={h.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => onSendToCheck(h.fullText || h.snippet)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSendToCheck(h.fullText || h.snippet);
+                  }
+                }}
                 className="tactile px-4 py-4 flex items-start justify-between gap-3 cursor-pointer"
               >
                 <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -582,7 +590,7 @@ export function MobileVaultScreen({
                     </div>
                   </div>
                 </div>
-                <span className="mono-tabular text-xs font-bold shrink-0 pt-0.5" style={{ color: dotColor }}>{h.score}%</span>
+                <span className="tabular text-xs font-bold shrink-0 pt-0.5" style={{ color: dotColor }}>{h.score}%</span>
               </div>
             );
           })}
@@ -604,7 +612,7 @@ export function MobileVaultScreen({
             >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <span className="mono-tabular text-[11px] uppercase font-bold" style={{ color: 'var(--accent)' }}>
+                <span className="text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>
                   {formatDocTypeLabel(detailDoc.docType)}
                 </span>
                 <h2 className="display-serif text-xl mt-0.5 leading-snug">{resolveCleanDocTitle(detailDoc.title, detailDoc.rawText)}</h2>
@@ -724,13 +732,13 @@ export function MobileVaultScreen({
             <div className="grid grid-cols-2 gap-2.5">
               <div className="surface-subtle p-3 rounded-2xl">
                 <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>30-Day Logged</div>
-                <div className="mono-tabular text-lg font-bold mt-0.5">
+                <div className="tabular text-lg font-bold mt-0.5">
                   {formatMinorCurrency(spendPulse.monthSpendMinor, spendPulse.primaryCurrency)}
                 </div>
               </div>
               <div className="surface-subtle p-3 rounded-2xl">
                 <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Recurring Burn</div>
-                <div className="mono-tabular text-lg font-bold mt-0.5" style={{ color: 'var(--warn-fg)' }}>
+                <div className="tabular text-lg font-bold mt-0.5" style={{ color: 'var(--warn-fg)' }}>
                   {formatMinorCurrency(spendPulse.monthlyRecurringMinor, spendPulse.primaryCurrency)}/mo
                 </div>
               </div>
@@ -752,7 +760,7 @@ export function MobileVaultScreen({
                 {spendPulse.topMerchants.map((m) => (
                   <div key={m.merchant} className="surface-subtle px-3 py-2 rounded-xl flex justify-between text-xs">
                     <span className="truncate font-medium">{m.merchant} ({m.count})</span>
-                    <span className="mono-tabular font-bold">{formatMinorCurrency(m.totalMinor, m.currency)}</span>
+                    <span className="tabular font-bold">{formatMinorCurrency(m.totalMinor, m.currency)}</span>
                   </div>
                 ))}
               </div>

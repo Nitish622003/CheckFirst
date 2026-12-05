@@ -38,7 +38,7 @@ import type {
 import { buildBillDisputeDraft, buildBillSplitShareText, buildCareShareText } from '../../core/engines/actionDraftEngine';
 import type { QrInspectionResult } from '../../core/engines/qrGuard';
 import type { AppServices } from '../../core/ports/interfaces';
-import { formatMinorCurrency } from '../../core/utils/ids';
+import { formatCheckKindLabel, formatFindingTag, formatMinorCurrency } from '../../core/utils/ids';
 import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { isSpeechSynthesisSupported } from '../../platform/voiceBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
@@ -626,8 +626,8 @@ export function CheckTab({
 
               <div className="surface-subtle rounded-xl grid grid-cols-3 divide-x overflow-hidden text-left" style={{ borderColor: 'var(--border-line)' }}>
                 <div className="px-3 py-2">
-                  <div className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>Check Type</div>
-                  <div className="text-xs font-bold capitalize mt-0.5">{report.kind.replace('_', ' ')}</div>
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Check Type</div>
+                  <div className="text-xs font-bold mt-0.5">{formatCheckKindLabel(report.kind)}</div>
                 </div>
                 <div className="px-3 py-2">
                   <div className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>Signals Found</div>
@@ -750,8 +750,8 @@ export function CheckTab({
               {report.mathSummary && (
                 <div className="surface-subtle p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="mono-tabular text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                      Interactive Bill Workbench
+                    <span className="text-xs font-semibold" style={{ color: 'var(--text-main)' }}>
+                      Interactive bill split
                     </span>
                     <div className="flex items-center gap-1 text-xs">
                       <Users className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
@@ -792,7 +792,7 @@ export function CheckTab({
                             />
                             <span className="truncate">{it.label}</span>
                           </div>
-                          <span className="mono-tabular font-semibold shrink-0">
+                          <span className="tabular font-semibold shrink-0">
                             {formatMinorCurrency(it.totalMinor, report.mathSummary?.currency)}
                           </span>
                         </label>
@@ -802,7 +802,7 @@ export function CheckTab({
 
                   <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs tabular" style={{ borderColor: 'var(--border-line)' }}>
                     <span>
-                      Fair Total: <strong className="mono-tabular text-sm">{formatMinorCurrency(interactiveTotalMinor, report.mathSummary.currency)}</strong>
+                      Fair Total: <strong className="tabular text-sm">{formatMinorCurrency(interactiveTotalMinor, report.mathSummary.currency)}</strong>
                       {report.mathSummary.printedTotalMinor !== null && (
                         <span style={{ color: 'var(--text-muted)' }}>
                           {' '}
@@ -811,7 +811,7 @@ export function CheckTab({
                       )}
                     </span>
                     {splitWays > 1 && (
-                      <span className="font-semibold mono-tabular" style={{ color: 'var(--accent)' }}>
+                      <span className="font-semibold tabular" style={{ color: 'var(--accent)' }}>
                         {formatMinorCurrency(perPersonMinor, report.mathSummary.currency)} / person
                       </span>
                     )}
@@ -876,7 +876,7 @@ export function CheckTab({
               {report.careSummary && (
                 <div className="surface-subtle p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="mono-tabular text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+                    <span className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
                       <HeartPulse className="w-3.5 h-3.5" />
                       {report.careSummary.documentRole === 'lab_report' ? 'Plain-English Lab Guide' : 'Prescription & Dose Guide'}
                     </span>
@@ -948,7 +948,7 @@ export function CheckTab({
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-xs leading-snug">{f.title}</span>
                       <span
-                        className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                        className="text-[11px] font-medium px-2.5 py-0.5 rounded-full shrink-0"
                         style={{
                           backgroundColor:
                             f.severity === 'high' ? 'var(--danger-bg)' : f.severity === 'warn' ? 'var(--warn-bg)' : 'var(--safe-bg)',
@@ -956,7 +956,7 @@ export function CheckTab({
                             f.severity === 'high' ? 'var(--danger-fg)' : f.severity === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
                         }}
                       >
-                        {f.tag}
+                        {formatFindingTag(f.tag)}
                       </span>
                     </div>
                     <div className="pt-0.5">

@@ -131,3 +131,78 @@ export function formatDocTypeLabel(docType: string): string {
       return 'Note';
   }
 }
+
+export function formatCheckKindLabel(kind: string): string {
+  switch (kind) {
+    case 'scam':
+      return 'Link & SMS';
+    case 'bill_math':
+      return 'Bill Check';
+    case 'fine_print':
+      return 'Terms Review';
+    case 'care':
+      return 'Care Guide';
+    default:
+      return 'Check';
+  }
+}
+
+export function formatDeadlineTypeLabel(deadlineType: string): string {
+  switch (deadlineType) {
+    case 'trial':
+      return 'Free trial';
+    case 'subscription':
+      return 'Subscription';
+    case 'return':
+      return 'Return window';
+    case 'warranty':
+      return 'Warranty';
+    case 'refill':
+      return 'Refill / Visit';
+    default:
+      return 'Reminder';
+  }
+}
+
+export function formatFindingTag(tag: string): string {
+  const map: Record<string, string> = {
+    'PERSONAL BLOCKLIST': 'Blocked rule',
+    'URL @ SPOOFING': 'Link spoofing',
+    'UPI DEBIT TRAP': 'UPI debit alert',
+    'ANDROID INTENT LINK': 'App deep link',
+    'TYPOSQUAT DOMAIN': 'Lookalike domain',
+    'SIGNED THREAT FEED': 'Threat blocklist',
+    'RAW IP LINK': 'Raw IP link',
+    'LOOKALIKE CHARS': 'Hidden characters',
+    'HIDDEN DESTINATION': 'Shortened link',
+    'FAKE BRAND DOMAIN': 'Fake brand link',
+    'DOMAIN MISMATCH': 'Domain mismatch',
+    'PANIC TRAP': 'Urgency tactic',
+    'SENSITIVE REQUEST': 'Sensitive request',
+    'REMOTE ACCESS TRAP': 'Remote access',
+    'FAKE HELPLINE / SCAM CALL': 'Fake helpline',
+    'FAKE SUPPORT NUMBER': 'Unofficial number',
+    'ML PHISHING PATTERN': 'Pattern signal',
+    'NEURAL SEMANTICS': 'Context check',
+    'NO KNOWN TRAPS': 'Clean check',
+    'OVERCHARGE / MATH ERROR': 'Math mismatch',
+    'DUPLICATE LINE ITEM': 'Duplicate item',
+    'SERVICE CHARGE': 'Service fee',
+    'MATH VERIFIED': 'Math verified',
+    'NEED CLEARER LINES': 'Need item lines',
+    'AUTO-RENEW TRAP': 'Auto-renewal',
+    'NON-REFUNDABLE': 'Non-refundable',
+    'ARBITRATION / WAIVER': 'Legal waiver',
+    'NO OBVIOUS TRAPS': 'Standard terms',
+    'OTP STEALER RISK': 'OTP risk',
+    'REMOTE TAKEOVER': 'Screen access',
+    'LAB MARKER': 'Lab note',
+    'CARE CAUTION': 'Safety note',
+    'REFILL / VISIT RADAR': 'Refill date',
+    'CARE CHECK': 'Care note',
+  };
+  const direct = map[tag];
+  if (direct) return direct;
+  const clean = tag.replace(/[_/]+/g, ' ').trim().toLowerCase();
+  return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : 'Note';
+}

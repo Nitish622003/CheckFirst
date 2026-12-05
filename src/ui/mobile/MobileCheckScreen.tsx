@@ -38,7 +38,7 @@ import type {
 import { buildBillDisputeDraft, buildBillSplitShareText, buildCareShareText } from '../../core/engines/actionDraftEngine';
 import type { QrInspectionResult } from '../../core/engines/qrGuard';
 import type { AppServices } from '../../core/ports/interfaces';
-import { formatMinorCurrency, formatShortDate } from '../../core/utils/ids';
+import { formatCheckKindLabel, formatFindingTag, formatMinorCurrency, formatShortDate } from '../../core/utils/ids';
 import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { isSpeechSynthesisSupported } from '../../platform/voiceBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
@@ -469,10 +469,10 @@ export function MobileCheckScreen({
                       <div className="min-w-0 flex-1">
                         <div className="text-[13px] font-semibold leading-snug line-clamp-1">{h.headline}</div>
                         <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                          {h.kind.replace('_', ' ')} · {formatShortDate(h.analyzedAtUtc)} · {h.snippet}
+                          {formatCheckKindLabel(h.kind)} · {formatShortDate(h.analyzedAtUtc)} · {h.snippet}
                         </div>
                       </div>
-                      <span className="mono-tabular text-xs font-bold shrink-0 pt-0.5" style={{ color: dotColor }}>
+                      <span className="tabular text-xs font-bold shrink-0 pt-0.5" style={{ color: dotColor }}>
                         {h.score}%
                       </span>
                     </button>
@@ -541,10 +541,10 @@ export function MobileCheckScreen({
                 }}
               >
                 {report.riskLevel === 'low' ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
-                {report.riskLevel === 'high' ? 'HIGH RISK' : report.riskLevel === 'warn' ? 'REVIEW' : 'CLEAR'}
+                {report.riskLevel === 'high' ? 'High Risk' : report.riskLevel === 'warn' ? 'Review' : 'Looks Safe'}
               </span>
-              <span className="mono-tabular text-[11px] uppercase font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {report.kind.replace('_', ' ')}
+              <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                {formatCheckKindLabel(report.kind)}
               </span>
             </div>
 
@@ -693,7 +693,7 @@ export function MobileCheckScreen({
                         />
                         <span className="truncate">{it.label}</span>
                       </span>
-                      <span className="mono-tabular font-semibold shrink-0">
+                      <span className="tabular font-semibold shrink-0">
                         {formatMinorCurrency(it.totalMinor, report.mathSummary?.currency)}
                       </span>
                     </label>
@@ -701,13 +701,13 @@ export function MobileCheckScreen({
                 </div>
               )}
 
-              <div className="pt-2 border-t flex items-center justify-between text-xs" style={{ borderColor: 'var(--border-line)' }}>
+              <div className="pt-2 border-t flex items-center justify-between text-xs tabular" style={{ borderColor: 'var(--border-line)' }}>
                 <span>
-                  Fair: <strong className="mono-tabular text-sm">{formatMinorCurrency(interactiveTotalMinor, report.mathSummary.currency)}</strong>
+                  Fair Total: <strong className="tabular text-sm">{formatMinorCurrency(interactiveTotalMinor, report.mathSummary.currency)}</strong>
                 </span>
                 {splitWays > 1 && (
-                  <strong className="mono-tabular" style={{ color: 'var(--accent)' }}>
-                    {formatMinorCurrency(perPersonMinor, report.mathSummary.currency)} / ea
+                  <strong className="tabular" style={{ color: 'var(--accent)' }}>
+                    {formatMinorCurrency(perPersonMinor, report.mathSummary.currency)} / person
                   </strong>
                 )}
               </div>
@@ -828,8 +828,8 @@ export function MobileCheckScreen({
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
                       <div className="min-w-0">
                         <div className="text-xs font-semibold truncate">{f.title}</div>
-                        <div className="mono-tabular text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                          {f.tag}
+                        <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                          {formatFindingTag(f.tag)}
                         </div>
                       </div>
                     </div>

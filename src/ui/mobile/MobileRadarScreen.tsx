@@ -16,7 +16,15 @@ import type { BillingCycle, DeadlineRecord, DeadlineType } from '../../core/doma
 import { buildDeadlineActionDraft } from '../../core/engines/actionDraftEngine';
 import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
-import { formatCountdownLabel, formatMinorCurrency, formatShortDate, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
+import {
+  formatCountdownLabel,
+  formatDeadlineTypeLabel,
+  formatMinorCurrency,
+  formatShortDate,
+  newId,
+  nowUtc,
+  parseAmountToMinor,
+} from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { DeadlineEditForm } from '../components/DeadlineEditForm';
@@ -337,7 +345,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
 
                 <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
                   {item.amountMinor ? (
-                    <span className="mono-tabular text-[13.5px] font-bold">
+                    <span className="tabular text-[14px] font-bold">
                       {formatMinorCurrency(item.amountMinor, item.currency)}
                     </span>
                   ) : null}
@@ -381,8 +389,8 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
 
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <span className="mono-tabular text-[11px] uppercase font-bold" style={{ color: 'var(--accent)' }}>
-                  {activeSheetItem.deadlineType} · {formatCountdownLabel(activeSheetItem.dueAtUtc).label}
+                <span className="text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>
+                  {formatDeadlineTypeLabel(activeSheetItem.deadlineType)} · {formatCountdownLabel(activeSheetItem.dueAtUtc).label}
                 </span>
                 <h2 className="display-serif text-xl mt-0.5 leading-snug">{activeSheetItem.title}</h2>
                 <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>

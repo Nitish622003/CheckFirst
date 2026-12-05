@@ -29,7 +29,7 @@ export function UpiPaymentCard({ upi }: UpiPaymentCardProps) {
             color: upi.isCollectOrMandate ? '#FFFFFF' : 'var(--warn-fg)',
           }}
         >
-          {upi.isCollectOrMandate ? 'DEBITS ACCOUNT' : upi.isPersonalHandle ? 'Personal ID' : 'Verify Payee'}
+          {upi.isCollectOrMandate ? 'Debits account' : upi.isPersonalHandle ? 'Personal ID' : 'Verify payee'}
         </span>
       </div>
 
@@ -40,7 +40,7 @@ export function UpiPaymentCard({ upi }: UpiPaymentCardProps) {
         </div>
         <div className="surface-subtle px-2.5 py-1.5 rounded-xl min-w-0">
           <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>Amount</div>
-          <div className="mono-tabular font-semibold truncate">
+          <div className="tabular font-semibold truncate">
             {upi.amount ? `₹${upi.amount} (Fixed)` : 'Open / Editable'}
           </div>
         </div>

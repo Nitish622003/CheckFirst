@@ -30,6 +30,7 @@ import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import {
   detectCurrencySymbol,
+  formatCheckKindLabel,
   formatDocTypeLabel,
   formatMinorCurrency,
   formatShortDate,
@@ -380,25 +381,25 @@ export function VaultTab({
 
               <div className="grid grid-cols-3 gap-2">
                 <div className="surface-subtle p-2.5 min-w-0">
-                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                     30d Logged
                   </div>
-                  <div className="mono-tabular text-sm font-bold truncate mt-0.5">
+                  <div className="tabular text-sm font-bold truncate mt-0.5">
                     {formatMinorCurrency(spendPulse.monthSpendMinor, spendPulse.primaryCurrency)}
                   </div>
-                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                     {spendPulse.monthDocCount} docs
                   </div>
                 </div>
 
                 <div className="surface-subtle p-2.5 min-w-0">
-                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                     Recurring / mo
                   </div>
-                  <div className="mono-tabular text-sm font-bold truncate mt-0.5" style={{ color: 'var(--warn-fg)' }}>
+                  <div className="tabular text-sm font-bold truncate mt-0.5" style={{ color: 'var(--warn-fg)' }}>
                     {formatMinorCurrency(spendPulse.monthlyRecurringMinor, spendPulse.primaryCurrency)}
                   </div>
-                  <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[11px] tabular truncate" style={{ color: 'var(--text-muted)' }}>
                     {formatMinorCurrency(spendPulse.annualizedRecurringMinor, spendPulse.primaryCurrency)}/yr
                   </div>
                 </div>
@@ -411,13 +412,13 @@ export function VaultTab({
                   }}
                   className="tactile surface-subtle p-2.5 min-w-0 text-left"
                 >
-                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                     Top Merchant
                   </div>
                   <div className="text-xs font-bold truncate mt-1">
                     {spendPulse.topMerchants[0]?.merchant ?? 'None yet'}
                   </div>
-                  <div className="text-[10px] mono-tabular" style={{ color: 'var(--accent)' }}>
+                  <div className="text-[11px] tabular font-medium" style={{ color: 'var(--accent)' }}>
                     {spendPulse.topMerchants[0]
                       ? `${formatMinorCurrency(spendPulse.topMerchants[0].totalMinor, spendPulse.primaryCurrency)} · Filter`
                       : '—'}
@@ -451,7 +452,7 @@ export function VaultTab({
                           <span className="truncate font-medium">
                             {m.merchant} ({m.count})
                           </span>
-                          <span className="mono-tabular font-semibold shrink-0">
+                          <span className="tabular font-semibold shrink-0">
                             {formatMinorCurrency(m.totalMinor, m.currency)}
                           </span>
                         </div>
@@ -524,7 +525,7 @@ export function VaultTab({
                     <span>
                       <strong>{selectedDocs.length}</strong> selected
                       {bundleTotalLabel ? (
-                        <span className="mono-tabular font-semibold" style={{ color: 'var(--accent)' }}>
+                        <span className="tabular font-semibold" style={{ color: 'var(--accent)' }}>
                           {' '}· {bundleTotalLabel}
                         </span>
                       ) : null}
@@ -694,10 +695,10 @@ export function VaultTab({
                         )}
                         {typeof doc.semanticScore === 'number' && doc.semanticScore > 0.25 && (
                           <span
-                            className="mono-tabular text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1"
+                            className="tabular text-[10.5px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1"
                             style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                           >
-                            <Cpu className="w-2.5 h-2.5" /> {Math.round(doc.semanticScore * 100)}% AI
+                            <Cpu className="w-2.5 h-2.5" /> {Math.round(doc.semanticScore * 100)}% match
                           </span>
                         )}
                       </div>
@@ -711,7 +712,7 @@ export function VaultTab({
                     </div>
 
                     {doc.amountMinor ? (
-                      <span className="mono-tabular text-xs font-bold px-2.5 py-1 surface-subtle shrink-0">
+                      <span className="tabular text-xs font-bold px-2.5 py-1 surface-subtle shrink-0">
                         {formatMinorCurrency(doc.amountMinor, doc.currency)}
                       </span>
                     ) : null}
@@ -821,13 +822,21 @@ export function VaultTab({
           {checkHistory.map((h) => (
             <div
               key={h.id}
+              role="button"
+              tabIndex={0}
               onClick={() => onSendToCheck(h.fullText || h.snippet)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSendToCheck(h.fullText || h.snippet);
+                }
+              }}
               className="card-atelier p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer tactile"
             >
               <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span
-                    className="pill-atelier px-2 py-0.5 text-[10px] font-bold uppercase"
+                    className="pill-atelier px-2.5 py-0.5 text-[11px] font-semibold tabular"
                     style={{
                       backgroundColor:
                         h.riskLevel === 'high' ? 'var(--danger-bg)' : h.riskLevel === 'warn' ? 'var(--warn-bg)' : 'var(--safe-bg)',
@@ -835,13 +844,14 @@ export function VaultTab({
                         h.riskLevel === 'high' ? 'var(--danger-fg)' : h.riskLevel === 'warn' ? 'var(--warn-fg)' : 'var(--safe-fg)',
                     }}
                   >
-                    {h.riskLevel} ({h.score}%)
+                    {h.riskLevel === 'high' ? 'High risk' : h.riskLevel === 'warn' ? 'Review' : 'Safe'} ({h.score}%)
                   </span>
-                  <span className="mono-tabular text-[11px] uppercase" style={{ color: 'var(--text-muted)' }}>
-                    {h.kind.replace('_', ' ')}
+                  <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                    {formatCheckKindLabel(h.kind)}
                   </span>
-                  <span className="mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {new Date(h.analyzedAtUtc).toLocaleDateString()}
+                  <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>·</span>
+                  <span className="tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    {formatShortDate(h.analyzedAtUtc)}
                   </span>
                 </div>
                 <div className="font-semibold text-sm">{h.headline}</div>

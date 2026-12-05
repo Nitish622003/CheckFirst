@@ -236,7 +236,7 @@ export function ProfileSecuritySection({
             const items = THEME_CATALOG.filter((t) => grp.tiers.includes(t.tierLabel));
             return (
               <div key={grp.label} className="space-y-1.5 pt-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                <div className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
                   {grp.label}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">

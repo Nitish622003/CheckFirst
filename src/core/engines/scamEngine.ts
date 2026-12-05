@@ -309,8 +309,8 @@ export function analyzeScamMessage(
       tag: 'ML PHISHING PATTERN',
       source: 'ml',
       severity: mlScore >= 75 ? 'high' : 'warn',
-      title: `Statistical ML classifier flagged high scam similarity (${mlScore}%)`,
-      detail: `High-risk token pattern signals: ${ml.topFeatures.join(', ')}.`,
+      title: `Wording resembles known scams (${mlScore}%)`,
+      detail: `Key signals: ${ml.topFeatures.join(', ')}.`,
     });
   }
 
@@ -324,7 +324,7 @@ export function analyzeScamMessage(
         tag: 'NEURAL SEMANTICS',
         source: 'neural',
         severity: neural.scamSim >= 0.48 ? 'high' : 'warn',
-        title: `MiniLM Neural Network detected deceptive intent (${Math.round(neural.scamSim * 100)}% cosine match)`,
+        title: `Context matches social-engineering phrasing (${Math.round(neural.scamSim * 100)}%)`,
         detail: neural.topConcept,
       });
     }
@@ -344,7 +344,7 @@ export function analyzeScamMessage(
       tag: 'NO KNOWN TRAPS',
       source: 'rule',
       severity: 'low',
-      title: 'No phishing links, panic triggers, or ML scam patterns found',
+      title: 'No scam links or urgency tricks found',
       detail: 'Still verify unexpected payment or login requests inside the official app.',
     });
   }
@@ -356,16 +356,16 @@ export function analyzeScamMessage(
     score: finalScore,
     headline:
       riskLevel === 'high'
-        ? `High Risk — ${findings.length} scam signal${findings.length > 1 ? 's' : ''} detected`
+        ? `High risk — ${findings.length} warning signal${findings.length > 1 ? 's' : ''}`
         : riskLevel === 'warn'
-          ? `Caution — ${findings.length} warning sign${findings.length > 1 ? 's' : ''} found`
-          : 'Looks Clear — Verified by Hybrid Engine',
+          ? `Review carefully — ${findings.length} signal${findings.length > 1 ? 's' : ''} found`
+          : 'Looks safe',
     summary:
       riskLevel === 'high'
-        ? 'Do not tap links or share OTPs/details. Open the official company app directly instead.'
+        ? 'Action: Do not tap links or share OTPs.\nNext step: Open the official app directly to verify.'
         : riskLevel === 'warn'
-          ? 'Verify the sender independently before replying or tapping any link.'
-          : 'Deterministic URL forensics, ML classifier, and semantic checks passed cleanly.',
+          ? 'Verify sender: Confirm details inside the official app before replying or tapping links.'
+          : 'Status: No phishing links, fake support numbers, or urgent triggers found.\nTip: Confirm unexpected payment requests in your official app.',
     findings,
     ensemble: {
       deterministicScore: detClamped,

@@ -85,7 +85,7 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
     const upiHtml = renderToStaticMarkup(<UpiPaymentCard upi={rep.upiSummary!} />);
     expect(upiHtml).toContain('UPI Collect / Auto-Debit Trap');
     expect(upiHtml).toContain('refund@ybl');
-    expect(upiHtml).toContain('DEBITS ACCOUNT');
+    expect(upiHtml).toContain('Debits account');
 
     const textHtml = renderToStaticMarkup(<StructuredText text="Signal: Phishing domain; Action: Ignore link" />);
     expect(textHtml).toContain('<ul');
