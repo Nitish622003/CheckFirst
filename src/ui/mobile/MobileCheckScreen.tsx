@@ -14,12 +14,16 @@ import {
   FolderPlus,
   HeartPulse,
   Link2,
+  Mic,
+  MicOff,
   QrCode,
   Share2,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { isEdgeUnshortenerConfigured, safeUnshortenUrlViaEdge } from '../../adapters/cloud/edgeThreatClient';
@@ -32,7 +36,7 @@ import type {
   MathLineItem,
   NeuralStatus,
 } from '../../core/domain/types';
-import { buildBillDisputeDraft, buildBillSplitShareText } from '../../core/engines/actionDraftEngine';
+import { buildBillDisputeDraft, buildBillSplitShareText, buildCareShareText } from '../../core/engines/actionDraftEngine';
 import { detectVaultAnomalies, type VaultAnomalyAlert } from '../../core/engines/anomalyEngine';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../../core/engines/apkInspector';
 import {
@@ -45,10 +49,18 @@ import type { QrInspectionResult } from '../../core/engines/qrGuard';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, formatShortDate, newId, nowUtc, truncateAtWord } from '../../core/utils/ids';
 import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeShieldBridge';
+import {
+  isSpeechSynthesisSupported,
+  speakTextAloud,
+  startVoiceDictation,
+  stopSpeakingAloud,
+  type SpeechRecognitionController,
+} from '../../platform/voiceBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { EnsembleGauge } from '../components/EnsembleGauge';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { StructuredText } from '../components/StructuredText';
+import { UpiPaymentCard } from '../components/UpiPaymentCard';
 
 const MOBILE_DEMOS: Array<{ id: string; label: string; kind: CheckKind; text: string }> = [
   {
@@ -137,9 +149,54 @@ export function MobileCheckScreen({
   const [vaultAnomalies, setVaultAnomalies] = useState<VaultAnomalyAlert[]>([]);
   const [expandedFindingIdx, setExpandedFindingIdx] = useState<number | null>(null);
   const [showReplyPreview, setShowReplyPreview] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const apkInputRef = useRef<HTMLInputElement>(null);
+  const speechRef = useRef<SpeechRecognitionController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      speechRef.current?.stop();
+      stopSpeakingAloud();
+    };
+  }, []);
+
+  function handleVoiceToggle() {
+    triggerHaptic(8);
+    if (listening) {
+      speechRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    setListening(true);
+    const ctrl = startVoiceDictation({
+      onResult: (transcript) => {
+        setInputText((prev) => (prev.trim() ? `${prev.trim()}\n${transcript}` : transcript));
+        onToast('Voice text added');
+      },
+      onError: (msg) => {
+        setListening(false);
+        onToast(msg);
+      },
+      onEnd: () => setListening(false),
+    });
+    if (!ctrl) setListening(false);
+    else speechRef.current = ctrl;
+  }
+
+  function handleSpeakVerdict() {
+    if (!report) return;
+    if (speaking) {
+      stopSpeakingAloud();
+      setSpeaking(false);
+      return;
+    }
+    const ok = speakTextAloud(`${report.headline}. ${report.summary}`, () => setSpeaking(false));
+    if (ok) setSpeaking(true);
+    else onToast('Read-aloud unavailable on this device');
+  }
 
   async function executeAnalysis(
     text: string,
@@ -607,8 +664,20 @@ export function MobileCheckScreen({
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 placeholder="Paste SMS, UPI/web link, bill items, lease, or Rx..."
-                className="w-full p-3 pr-9 surface-subtle rounded-xl text-sm outline-none resize-none leading-relaxed"
+                className="w-full p-3 pr-16 surface-subtle rounded-xl text-sm outline-none resize-none leading-relaxed"
               />
+              <button
+                type="button"
+                onClick={handleVoiceToggle}
+                aria-label={listening ? 'Stop voice dictation' : 'Voice dictation'}
+                className="tactile absolute top-2.5 right-10 w-6 h-6 rounded-full flex items-center justify-center"
+                style={{
+                  backgroundColor: listening ? 'var(--danger-bg)' : 'var(--bg-card)',
+                  color: listening ? 'var(--danger-fg)' : 'var(--accent)',
+                }}
+              >
+                {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              </button>
               {inputText && (
                 <button
                   type="button"
@@ -732,6 +801,17 @@ export function MobileCheckScreen({
             </button>
 
             <div className="flex items-center gap-1.5">
+              {isSpeechSynthesisSupported() && (
+                <button
+                  type="button"
+                  onClick={handleSpeakVerdict}
+                  aria-label={speaking ? 'Stop reading aloud' : 'Read verdict aloud'}
+                  className="tactile pill-atelier surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+                >
+                  {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />}
+                  <span>{speaking ? 'Stop' : 'Listen'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void handleSaveToVault()}
@@ -798,6 +878,8 @@ export function MobileCheckScreen({
               ))}
             </div>
           )}
+
+          {report.upiSummary && <UpiPaymentCard upi={report.upiSummary} />}
 
           {report.urlXRay.length > 0 && (
             <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
@@ -965,10 +1047,37 @@ export function MobileCheckScreen({
           )}
 
           {report.careSummary && (
-            <div className="card-atelier rounded-2xl p-3.5 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--accent)' }}>
-                <HeartPulse className="w-4 h-4" />
-                {report.careSummary.documentRole === 'lab_report' ? 'Lab Marker Guide' : 'Dosage Decoder'}
+            <div className="card-atelier rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--accent)' }}>
+                  <HeartPulse className="w-4 h-4" />
+                  {report.careSummary.documentRole === 'lab_report' ? 'Lab Marker Guide' : 'Dosage Decoder'}
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!report.careSummary) return;
+                    const shareMsg = buildCareShareText({
+                      care: report.careSummary,
+                      refillDate: report.deadlineHints[0]?.dueAtUtc,
+                      headline: report.headline,
+                    });
+                    if (typeof navigator.share === 'function') {
+                      try {
+                        await navigator.share({ title: 'Family Care Guide', text: shareMsg });
+                        return;
+                      } catch {
+                        // Fallback
+                      }
+                    }
+                    navigator.clipboard?.writeText(shareMsg);
+                    onToast('Care schedule copied for family');
+                  }}
+                  className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  <Share2 className="w-3 h-3" /> Share Family
+                </button>
               </div>
               {report.careSummary.decodedInstructions.map((d, i) => (
                 <div key={i} className="surface-subtle px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2">

@@ -1,4 +1,4 @@
-import type { AnalysisReport, DeadlineRecord, MathLineItem } from '../domain/types';
+import type { AnalysisReport, CareSummary, DeadlineRecord, MathLineItem } from '../domain/types';
 import { formatMinorCurrency } from '../utils/ids';
 
 /** Build an itemized overcharge / billing dispute message from an analyzed receipt or bill. */
@@ -153,4 +153,47 @@ export function buildDeadlineActionDraft(deadline: DeadlineRecord): string {
         'Please share the service center ticket / RMA inspection steps.',
       ].join('\n');
   }
+}
+
+/** Format a clean, caregiver/family-readable medicine & lab summary for WhatsApp or SMS. */
+export function buildCareShareText(params: {
+  care: CareSummary;
+  refillDate?: string;
+  headline?: string;
+}): string {
+  const { care, refillDate, headline } = params;
+  const lines: string[] = [
+    headline ? `CheckFirst Care Guide — ${headline}` : 'CheckFirst Family Care Schedule',
+    '',
+  ];
+
+  if (care.decodedInstructions.length > 0) {
+    lines.push('Daily Medicine Schedule:');
+    for (const item of care.decodedInstructions) {
+      lines.push(`• ${item.context || item.code} -> ${item.meaning}`);
+    }
+    lines.push('');
+  }
+
+  if (care.labHighlights.length > 0) {
+    lines.push('Lab Notes:');
+    for (const lab of care.labHighlights) {
+      lines.push(`• ${lab.marker}: ${lab.summary}`);
+    }
+    lines.push('');
+  }
+
+  if (refillDate) {
+    lines.push(`Refill / Review Reminder: ${refillDate.slice(0, 10)}`);
+    lines.push('');
+  }
+
+  if (care.doctorQuestions.length > 0) {
+    lines.push('Questions for Doctor:');
+    for (const q of care.doctorQuestions) {
+      lines.push(`• ${q}`);
+    }
+  }
+
+  return lines.join('\n').trim();
 }

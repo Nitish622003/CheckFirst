@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { Archive, Clock, Moon, Palette, Search, Shield, ShieldCheck, Sun, UserCircle2 } from 'lucide-react';
 import { getConfiguredThreatFeedUrl, syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
@@ -52,13 +52,19 @@ import { ToastBanner } from './ui/components/ToastBanner';
 import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
 import { CheckTab } from './ui/tabs/CheckTab';
-import { GuardTab } from './ui/tabs/GuardTab';
-import { ProfileTab, type ProfileSection } from './ui/tabs/ProfileTab';
-import { RadarTab } from './ui/tabs/RadarTab';
-import { VaultTab } from './ui/tabs/VaultTab';
+import type { ProfileSection } from './ui/tabs/ProfileTab';
 import { MobileCheckScreen } from './ui/mobile/MobileCheckScreen';
-import { MobileRadarScreen } from './ui/mobile/MobileRadarScreen';
-import { MobileVaultScreen } from './ui/mobile/MobileVaultScreen';
+
+const GuardTab = lazy(() => import('./ui/tabs/GuardTab').then((m) => ({ default: m.GuardTab })));
+const ProfileTab = lazy(() => import('./ui/tabs/ProfileTab').then((m) => ({ default: m.ProfileTab })));
+const RadarTab = lazy(() => import('./ui/tabs/RadarTab').then((m) => ({ default: m.RadarTab })));
+const VaultTab = lazy(() => import('./ui/tabs/VaultTab').then((m) => ({ default: m.VaultTab })));
+const MobileRadarScreen = lazy(() =>
+  import('./ui/mobile/MobileRadarScreen').then((m) => ({ default: m.MobileRadarScreen }))
+);
+const MobileVaultScreen = lazy(() =>
+  import('./ui/mobile/MobileVaultScreen').then((m) => ({ default: m.MobileVaultScreen }))
+);
 
 type ActiveTab = 'check' | 'radar' | 'guard' | 'vault' | 'profile';
 
@@ -107,6 +113,7 @@ export function App() {
   const [nativeApkReport, setNativeApkReport] = useState<AnalysisReport | null>(null);
   const [shortcutTrigger, setShortcutTrigger] = useState<{ id: number; tool: 'qr' | 'paste' } | null>(null);
   const [pinHash, setPinHash] = useState<string>('');
+  const [biometricEnabled, setBiometricEnabled] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
   const [hasSyncPass, setHasSyncPass] = useState(() => hasCloudSyncPassphrase());
   const [pendingExternalIngest, setPendingExternalIngest] = useState<{
@@ -421,10 +428,11 @@ export function App() {
     async function boot() {
       void services.neural.warmUp();
       await services.vault.init();
-      const [savedTheme, savedAutoFile, savedPinHash, uiMigrated] = await Promise.all([
+      const [savedTheme, savedAutoFile, savedPinHash, savedBiometric, uiMigrated] = await Promise.all([
         services.vault.getPreference('theme'),
         services.vault.getPreference('auto_file'),
         services.vault.getPreference('privacy_pin_hash'),
+        services.vault.getPreference('biometric_unlock_enabled'),
         services.vault.getPreference('ui_v2_theme_migrated'),
       ]);
       let resolvedTheme: ThemeId = THEME_CATALOG.some((t) => t.id === savedTheme)
@@ -440,6 +448,7 @@ export function App() {
       setTheme(resolvedTheme);
       applyTheme(resolvedTheme);
       setAutoFileEnabled(savedAutoFile !== 'false');
+      setBiometricEnabled(savedBiometric !== 'false');
       if (savedPinHash && savedPinHash.startsWith('pbkdf2_v2:')) {
         pinHashRef.current = savedPinHash;
         setPinHash(savedPinHash);
@@ -609,6 +618,12 @@ export function App() {
     setPinHash(nextHash);
     await services.vault.setPreference('privacy_pin_hash', nextHash);
     showToast('Privacy PIN enabled');
+  }
+
+  async function handleToggleBiometric(next: boolean) {
+    setBiometricEnabled(next);
+    await services.vault.setPreference('biometric_unlock_enabled', next ? 'true' : 'false');
+    showToast(next ? 'Device lock unlock enabled' : 'PIN-only unlock enabled');
   }
 
   async function handleSetSyncPassphrase(pass: string) {
@@ -934,182 +949,194 @@ export function App() {
             <div className="card-atelier p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
               Loading vault...
             </div>
-          ) : tab === 'check' ? (
-            isMobile ? (
-              <MobileCheckScreen
-                services={services}
-                neuralStatus={neuralStatus}
-                checkHistory={checkHistory}
-                documents={documents}
-                deadlines={deadlines}
-                autoFileEnabled={autoFileEnabled}
-                initialText={checkSeedText}
-                gatekeeperUrl={gatekeeperUrl}
-                nativeApkReport={nativeApkReport}
-                pane={mobileCheckPane}
-                onPaneChange={setMobileCheckPane}
-                shortcutTrigger={shortcutTrigger}
-                onSavedToVault={() => refreshVault()}
-                onSavedToRadar={refreshRadar}
-                onHistoryAdded={() => refreshVault()}
-                onClearHistory={() => handleClearCheckHistory()}
-                onToast={showToast}
-              />
-            ) : (
-              <CheckTab
-                services={services}
-                neuralStatus={neuralStatus}
-                checkHistory={checkHistory}
-                documents={documents}
-                deadlines={deadlines}
-                autoFileEnabled={autoFileEnabled}
-                initialText={checkSeedText}
-                gatekeeperUrl={gatekeeperUrl}
-                nativeApkReport={nativeApkReport}
-                mobilePane={mobileCheckPane}
-                onMobilePaneChange={setMobileCheckPane}
-                shortcutTrigger={shortcutTrigger}
-                onOpenShield={() => setTab('guard')}
-                onSavedToVault={() => refreshVault()}
-                onSavedToRadar={refreshRadar}
-                onHistoryAdded={() => refreshVault()}
-                onClearHistory={() => handleClearCheckHistory()}
-                onToast={showToast}
-              />
-            )
-          ) : tab === 'radar' ? (
-            isMobile ? (
-              <MobileRadarScreen
-                services={services}
-                deadlines={deadlines}
-                onRefresh={refreshRadar}
-                onClearDeadlines={handleClearDeadlines}
-                onToast={showToast}
-              />
-            ) : (
-              <RadarTab
-                services={services}
-                deadlines={deadlines}
-                onRefresh={refreshRadar}
-                onClearDeadlines={handleClearDeadlines}
-                onToast={showToast}
-              />
-            )
-          ) : tab === 'guard' ? (
-            <GuardTab
-              threatFeedInfo={threatFeedInfo}
-              neuralStatus={neuralStatus}
-              autoFileEnabled={autoFileEnabled}
-              onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
-              onScanScreenshotsNow={handleScanScreenshotsNow}
-              onApkSelected={handleInspectApkFromSheet}
-              onRefreshThreatFeed={refreshThreatFeed}
-              onOpenPermissions={() => openProfileHub('permissions')}
-              onToast={showToast}
-            />
-          ) : tab === 'vault' ? (
-            isMobile ? (
-              <MobileVaultScreen
-                services={services}
-                neuralStatus={neuralStatus}
-                documents={documents}
-                deadlines={deadlines}
-                checkHistory={checkHistory}
-                query={vaultQuery}
-                filterType={vaultFilter}
-                pinnedOnly={pinnedOnly}
-                autoFileEnabled={autoFileEnabled}
-                onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
-                onGmailAutoSync={handleGmailAutoSync}
-                onDisconnectGmail={handleDisconnectGmail}
-                onScanScreenshotsNow={handleScanScreenshotsNow}
-                onQueryChange={setVaultQuery}
-                onFilterChange={setVaultFilter}
-                onPinnedOnlyChange={setPinnedOnly}
-                onRefresh={() => refreshVault()}
-                onClearDocuments={handleClearDocuments}
-                onClearHistory={handleClearCheckHistory}
-                onSendToCheck={(txt) => {
-                  setGatekeeperUrl(null);
-                  setNativeApkReport(null);
-                  setCheckSeedText(txt);
-                  setMobileCheckPane('report');
-                  selectMainTab('check');
-                }}
-                onToast={showToast}
-              />
-            ) : (
-              <VaultTab
-                services={services}
-                neuralStatus={neuralStatus}
-                documents={documents}
-                deadlines={deadlines}
-                checkHistory={checkHistory}
-                query={vaultQuery}
-                filterType={vaultFilter}
-                pinnedOnly={pinnedOnly}
-                autoFileEnabled={autoFileEnabled}
-                onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
-                onGmailAutoSync={handleGmailAutoSync}
-                onDisconnectGmail={handleDisconnectGmail}
-                onScanScreenshotsNow={handleScanScreenshotsNow}
-                onQueryChange={setVaultQuery}
-                onFilterChange={setVaultFilter}
-                onPinnedOnlyChange={setPinnedOnly}
-                onRefresh={() => refreshVault()}
-                onClearDocuments={handleClearDocuments}
-                onClearHistory={handleClearCheckHistory}
-                onSendToCheck={(txt) => {
-                  setGatekeeperUrl(null);
-                  setNativeApkReport(null);
-                  setCheckSeedText(txt);
-                  setMobileCheckPane('report');
-                  selectMainTab('check');
-                }}
-                onToast={showToast}
-              />
-            )
           ) : (
-            <ProfileTab
-              section={profileSection}
-              onSectionChange={setProfileSection}
-              onBackFromProfile={() => setTab(lastMainTabRef.current)}
-              services={services}
-              user={user}
-              syncStatus={syncStatus}
-              neuralStatus={neuralStatus}
-              activeTheme={theme}
-              pinEnabled={Boolean(pinHash)}
-              hasSyncPassphrase={hasSyncPass}
-              autoFileEnabled={autoFileEnabled}
-              documents={documents}
-              checkHistory={checkHistory}
-              query={vaultQuery}
-              onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
-              onGmailAutoSync={handleGmailAutoSync}
-              onDisconnectGmail={handleDisconnectGmail}
-              onScanScreenshotsNow={handleScanScreenshotsNow}
-              onQueryChange={setVaultQuery}
-              onRefresh={() => refreshVault()}
-              onClearHistory={handleClearCheckHistory}
-              onSendToCheck={(txt) => {
-                setGatekeeperUrl(null);
-                setNativeApkReport(null);
-                setCheckSeedText(txt);
-                setMobileCheckPane('report');
-                selectMainTab('check');
-              }}
-              onOpenGuard={() => selectMainTab('guard')}
-              onOpenVault={() => selectMainTab('vault')}
-              onSelectTheme={handleThemeChange}
-              onRestored={async () => {
-                await Promise.all([refreshVault(), refreshRadar()]);
-              }}
-              onSyncNow={() => runSync(user)}
-              onSetPin={handleSetPin}
-              onSetSyncPassphrase={handleSetSyncPassphrase}
-              onToast={showToast}
-            />
+            <Suspense
+              fallback={
+                <div className="surface-subtle p-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                  Loading section...
+                </div>
+              }
+            >
+              {tab === 'check' ? (
+                isMobile ? (
+                  <MobileCheckScreen
+                    services={services}
+                    neuralStatus={neuralStatus}
+                    checkHistory={checkHistory}
+                    documents={documents}
+                    deadlines={deadlines}
+                    autoFileEnabled={autoFileEnabled}
+                    initialText={checkSeedText}
+                    gatekeeperUrl={gatekeeperUrl}
+                    nativeApkReport={nativeApkReport}
+                    pane={mobileCheckPane}
+                    onPaneChange={setMobileCheckPane}
+                    shortcutTrigger={shortcutTrigger}
+                    onSavedToVault={() => refreshVault()}
+                    onSavedToRadar={refreshRadar}
+                    onHistoryAdded={() => refreshVault()}
+                    onClearHistory={() => handleClearCheckHistory()}
+                    onToast={showToast}
+                  />
+                ) : (
+                  <CheckTab
+                    services={services}
+                    neuralStatus={neuralStatus}
+                    checkHistory={checkHistory}
+                    documents={documents}
+                    deadlines={deadlines}
+                    autoFileEnabled={autoFileEnabled}
+                    initialText={checkSeedText}
+                    gatekeeperUrl={gatekeeperUrl}
+                    nativeApkReport={nativeApkReport}
+                    mobilePane={mobileCheckPane}
+                    onMobilePaneChange={setMobileCheckPane}
+                    shortcutTrigger={shortcutTrigger}
+                    onOpenShield={() => setTab('guard')}
+                    onSavedToVault={() => refreshVault()}
+                    onSavedToRadar={refreshRadar}
+                    onHistoryAdded={() => refreshVault()}
+                    onClearHistory={() => handleClearCheckHistory()}
+                    onToast={showToast}
+                  />
+                )
+              ) : tab === 'radar' ? (
+                isMobile ? (
+                  <MobileRadarScreen
+                    services={services}
+                    deadlines={deadlines}
+                    onRefresh={refreshRadar}
+                    onClearDeadlines={handleClearDeadlines}
+                    onToast={showToast}
+                  />
+                ) : (
+                  <RadarTab
+                    services={services}
+                    deadlines={deadlines}
+                    onRefresh={refreshRadar}
+                    onClearDeadlines={handleClearDeadlines}
+                    onToast={showToast}
+                  />
+                )
+              ) : tab === 'guard' ? (
+                <GuardTab
+                  threatFeedInfo={threatFeedInfo}
+                  neuralStatus={neuralStatus}
+                  autoFileEnabled={autoFileEnabled}
+                  onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+                  onScanScreenshotsNow={handleScanScreenshotsNow}
+                  onApkSelected={handleInspectApkFromSheet}
+                  onRefreshThreatFeed={refreshThreatFeed}
+                  onOpenPermissions={() => openProfileHub('permissions')}
+                  onToast={showToast}
+                />
+              ) : tab === 'vault' ? (
+                isMobile ? (
+                  <MobileVaultScreen
+                    services={services}
+                    neuralStatus={neuralStatus}
+                    documents={documents}
+                    deadlines={deadlines}
+                    checkHistory={checkHistory}
+                    query={vaultQuery}
+                    filterType={vaultFilter}
+                    pinnedOnly={pinnedOnly}
+                    autoFileEnabled={autoFileEnabled}
+                    onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+                    onGmailAutoSync={handleGmailAutoSync}
+                    onDisconnectGmail={handleDisconnectGmail}
+                    onScanScreenshotsNow={handleScanScreenshotsNow}
+                    onQueryChange={setVaultQuery}
+                    onFilterChange={setVaultFilter}
+                    onPinnedOnlyChange={setPinnedOnly}
+                    onRefresh={() => refreshVault()}
+                    onClearDocuments={handleClearDocuments}
+                    onClearHistory={handleClearCheckHistory}
+                    onSendToCheck={(txt) => {
+                      setGatekeeperUrl(null);
+                      setNativeApkReport(null);
+                      setCheckSeedText(txt);
+                      setMobileCheckPane('report');
+                      selectMainTab('check');
+                    }}
+                    onToast={showToast}
+                  />
+                ) : (
+                  <VaultTab
+                    services={services}
+                    neuralStatus={neuralStatus}
+                    documents={documents}
+                    deadlines={deadlines}
+                    checkHistory={checkHistory}
+                    query={vaultQuery}
+                    filterType={vaultFilter}
+                    pinnedOnly={pinnedOnly}
+                    autoFileEnabled={autoFileEnabled}
+                    onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+                    onGmailAutoSync={handleGmailAutoSync}
+                    onDisconnectGmail={handleDisconnectGmail}
+                    onScanScreenshotsNow={handleScanScreenshotsNow}
+                    onQueryChange={setVaultQuery}
+                    onFilterChange={setVaultFilter}
+                    onPinnedOnlyChange={setPinnedOnly}
+                    onRefresh={() => refreshVault()}
+                    onClearDocuments={handleClearDocuments}
+                    onClearHistory={handleClearCheckHistory}
+                    onSendToCheck={(txt) => {
+                      setGatekeeperUrl(null);
+                      setNativeApkReport(null);
+                      setCheckSeedText(txt);
+                      setMobileCheckPane('report');
+                      selectMainTab('check');
+                    }}
+                    onToast={showToast}
+                  />
+                )
+              ) : (
+                <ProfileTab
+                  section={profileSection}
+                  onSectionChange={setProfileSection}
+                  onBackFromProfile={() => setTab(lastMainTabRef.current)}
+                  services={services}
+                  user={user}
+                  syncStatus={syncStatus}
+                  neuralStatus={neuralStatus}
+                  activeTheme={theme}
+                  pinEnabled={Boolean(pinHash)}
+                  biometricEnabled={biometricEnabled}
+                  hasSyncPassphrase={hasSyncPass}
+                  autoFileEnabled={autoFileEnabled}
+                  documents={documents}
+                  checkHistory={checkHistory}
+                  query={vaultQuery}
+                  onToggleAutoFile={(next) => void handleToggleAutoFile(next)}
+                  onGmailAutoSync={handleGmailAutoSync}
+                  onDisconnectGmail={handleDisconnectGmail}
+                  onScanScreenshotsNow={handleScanScreenshotsNow}
+                  onQueryChange={setVaultQuery}
+                  onRefresh={() => refreshVault()}
+                  onClearHistory={handleClearCheckHistory}
+                  onSendToCheck={(txt) => {
+                    setGatekeeperUrl(null);
+                    setNativeApkReport(null);
+                    setCheckSeedText(txt);
+                    setMobileCheckPane('report');
+                    selectMainTab('check');
+                  }}
+                  onOpenGuard={() => selectMainTab('guard')}
+                  onOpenVault={() => selectMainTab('vault')}
+                  onSelectTheme={handleThemeChange}
+                  onRestored={async () => {
+                    await Promise.all([refreshVault(), refreshRadar()]);
+                  }}
+                  onSyncNow={() => runSync(user)}
+                  onSetPin={handleSetPin}
+                  onToggleBiometric={handleToggleBiometric}
+                  onSetSyncPassphrase={handleSetSyncPassphrase}
+                  onToast={showToast}
+                />
+              )}
+            </Suspense>
           )}
         </main>
       </div>
@@ -1180,6 +1207,7 @@ export function App() {
       <PrivacyLockOverlay
         locked={ready && isLocked && Boolean(pinHash)}
         pinHash={pinHash}
+        biometricEnabled={biometricEnabled}
         onUnlock={() => setIsLocked(false)}
       />
 

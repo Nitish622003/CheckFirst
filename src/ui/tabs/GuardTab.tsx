@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   BellRing,
   Camera,
+  CheckCircle2,
   ChevronRight,
   Chrome,
   Cpu,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   Smartphone,
   Wifi,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -71,6 +73,13 @@ export function GuardTab({
     feedUrl: '',
   });
   const [feedUrlInput, setFeedUrlInput] = useState(() => getConfiguredThreatFeedUrl() ?? '');
+  const [setupDismissed, setSetupDismissed] = useState(() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem('checkfirst_shield_setup_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     void fetchNativeShieldStatus().then((status) => {
@@ -136,6 +145,86 @@ export function GuardTab({
           Permissions
         </button>
       </div>
+
+      {/* GUIDED 3-STEP PROTECTION SETUP */}
+      {!setupDismissed &&
+        !(
+          nativeStatus.isDefaultBrowserRole &&
+          nativeStatus.notificationAccessGranted &&
+          nativeStatus.dnsShieldActive
+        ) && (() => {
+          const steps = [
+            {
+              done: nativeStatus.isDefaultBrowserRole,
+              label: 'Set Default Link App',
+              onClick: () =>
+                nativeStatus.isNativeAndroid
+                  ? void openAndroidLinkHandlerSettings()
+                  : onToast('Available in Android APK settings'),
+            },
+            {
+              done: nativeStatus.notificationAccessGranted,
+              label: 'Allow Alert Guard',
+              onClick: () =>
+                nativeStatus.isNativeAndroid
+                  ? void openAndroidNotificationListenerSettings()
+                  : onToast('Available in Android Notification Access'),
+            },
+            {
+              done: nativeStatus.dnsShieldActive,
+              label: 'Enable DNS Shield',
+              onClick: () => void handleToggleDns(),
+            },
+          ];
+          const doneCount = steps.filter((s) => s.done).length;
+          return (
+            <div className="card-atelier p-4 rounded-2xl space-y-3" style={{ borderColor: 'var(--accent-soft)' }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+                  <span className="text-xs font-bold">Protection Setup · {doneCount}/3</span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Dismiss setup checklist"
+                  onClick={() => {
+                    setSetupDismissed(true);
+                    try {
+                      localStorage.setItem('checkfirst_shield_setup_dismissed', '1');
+                    } catch {
+                      // Ignore
+                    }
+                  }}
+                  className="p-1 rounded-full surface-subtle"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {steps.map((step, i) => (
+                  <button
+                    key={step.label}
+                    type="button"
+                    onClick={step.onClick}
+                    className="tactile surface-subtle px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold"
+                    style={
+                      step.done
+                        ? { backgroundColor: 'var(--safe-bg)', color: 'var(--safe-fg)', borderColor: 'var(--safe-border)' }
+                        : undefined
+                    }
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ opacity: step.done ? 1 : 0.35 }} />
+                      <span className="truncate">{i + 1}. {step.label}</span>
+                    </span>
+                    {!step.done && <ChevronRight className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
       {/* INTERACTIVE 3-COL CONTROL STRIP */}
       <div className="card-atelier grid grid-cols-3 divide-x overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>

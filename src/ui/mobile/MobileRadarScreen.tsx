@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   FileUp,
+  Pencil,
   Plus,
   RotateCcw,
   Share2,
@@ -18,6 +19,7 @@ import type { AppServices } from '../../core/ports/interfaces';
 import { formatCountdownLabel, formatMinorCurrency, formatShortDate, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
+import { DeadlineEditForm } from '../components/DeadlineEditForm';
 import { Portal } from '../components/Portal';
 
 const ACTION_CHECKLISTS: Record<DeadlineType, string[]> = {
@@ -53,12 +55,13 @@ interface MobileRadarScreenProps {
   deadlines: DeadlineRecord[];
   onRefresh: () => Promise<void>;
   onClearDeadlines: (ids?: string[]) => Promise<void>;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, undoAction?: () => Promise<void>) => void;
 }
 
 export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadlines, onToast }: MobileRadarScreenProps) {
   const [filter, setFilter] = useState<'all' | 'urgent' | 'subs' | 'returns' | 'refill'>('all');
   const [activeSheetItem, setActiveSheetItem] = useState<DeadlineRecord | null>(null);
+  const [editingSheetItem, setEditingSheetItem] = useState(false);
   const [showAddSheet, setShowAddSheet] = useState(false);
 
   const [title, setTitle] = useState('');
@@ -306,6 +309,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                 key={item.id}
                 onClick={() => {
                   triggerHaptic(5);
+                  setEditingSheetItem(false);
                   setActiveSheetItem(item);
                 }}
                 className={`tactile px-4 py-4 flex items-start justify-between gap-3.5 cursor-pointer ${isDone ? 'opacity-50' : ''}`}
@@ -386,15 +390,39 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                   {activeSheetItem.amountMinor ? ` · ${formatMinorCurrency(activeSheetItem.amountMinor, activeSheetItem.currency)}` : ''}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveSheetItem(null)}
-                className="p-2 rounded-full surface-subtle"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEditingSheetItem((v) => !v)}
+                  className="p-2 rounded-full surface-subtle"
+                  aria-label="Edit reminder"
+                >
+                  <Pencil className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSheetItem(null)}
+                  className="p-2 rounded-full surface-subtle"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
+
+            {editingSheetItem && (
+              <DeadlineEditForm
+                deadline={activeSheetItem}
+                onCancel={() => setEditingSheetItem(false)}
+                onSave={async (updated) => {
+                  await services.vault.saveDeadline(updated);
+                  setActiveSheetItem(updated);
+                  setEditingSheetItem(false);
+                  await onRefresh();
+                  onToast('Reminder updated');
+                }}
+              />
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -492,10 +520,14 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
               <button
                 type="button"
                 onClick={async () => {
-                  await services.vault.deleteDeadline(activeSheetItem.id);
+                  const deletedId = activeSheetItem.id;
+                  await services.vault.deleteDeadline(deletedId);
                   await onRefresh();
                   setActiveSheetItem(null);
-                  onToast('Deleted.');
+                  onToast('Removed from Radar', async () => {
+                    await services.vault.restoreDeleted({ deadlineIds: [deletedId] });
+                    await onRefresh();
+                  });
                 }}
                 className="tactile surface-subtle py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
                 style={{ color: 'var(--danger-fg)' }}

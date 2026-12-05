@@ -129,6 +129,18 @@ export interface BillMathSummary {
   items: MathLineItem[];
 }
 
+export interface UpiPayDetails {
+  payeeVpa: string;
+  payeeName?: string;
+  amount?: string;
+  minimumAmount?: string;
+  mode?: string;
+  note?: string;
+  isCollectOrMandate: boolean;
+  isPersonalHandle: boolean;
+  amountEditable: boolean;
+}
+
 export interface UrlXRayReport {
   rawUrl: string;
   cleanUrl: string;
@@ -143,6 +155,7 @@ export interface UrlXRayReport {
   hasAuthoritySpoof?: boolean;
   spoofedBrand?: string;
   isUpiCollect?: boolean;
+  upiDetails?: UpiPayDetails;
   risk: RiskLevel;
   reasons: string[];
 }
@@ -192,6 +205,7 @@ export interface AnalysisReport {
   findings: FindingItem[];
   ensemble: EnsembleBreakdown;
   urlXRay: UrlXRayReport[];
+  upiSummary?: UpiPayDetails;
   mathSummary?: BillMathSummary;
   careSummary?: CareSummary;
   suggestedReply?: string;

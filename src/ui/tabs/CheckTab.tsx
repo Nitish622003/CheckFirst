@@ -13,6 +13,8 @@ import {
   HeartPulse,
   History,
   Link2,
+  Mic,
+  MicOff,
   QrCode,
   RefreshCw,
   Share2,
@@ -20,6 +22,8 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { isEdgeUnshortenerConfigured, safeUnshortenUrlViaEdge } from '../../adapters/cloud/edgeThreatClient';
@@ -32,7 +36,7 @@ import type {
   MathLineItem,
   NeuralStatus,
 } from '../../core/domain/types';
-import { buildBillDisputeDraft, buildBillSplitShareText } from '../../core/engines/actionDraftEngine';
+import { buildBillDisputeDraft, buildBillSplitShareText, buildCareShareText } from '../../core/engines/actionDraftEngine';
 import { detectVaultAnomalies, type VaultAnomalyAlert } from '../../core/engines/anomalyEngine';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../../core/engines/apkInspector';
 import {
@@ -46,10 +50,18 @@ import { detectCheckKind } from '../../core/engines/unifiedAnalyzer';
 import type { AppServices } from '../../core/ports/interfaces';
 import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc, truncateAtWord } from '../../core/utils/ids';
 import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeShieldBridge';
+import {
+  isSpeechSynthesisSupported,
+  speakTextAloud,
+  startVoiceDictation,
+  stopSpeakingAloud,
+  type SpeechRecognitionController,
+} from '../../platform/voiceBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { EnsembleGauge } from '../components/EnsembleGauge';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { StructuredText } from '../components/StructuredText';
+import { UpiPaymentCard } from '../components/UpiPaymentCard';
 
 const DEMO_SAMPLES: Array<{ id: string; label: string; kind?: CheckKind; text: string }> = [
   {
@@ -144,8 +156,53 @@ export function CheckTab({
   const [splitWays, setSplitWays] = useState(1);
   const [qrOpen, setQrOpen] = useState(false);
   const [vaultAnomalies, setVaultAnomalies] = useState<VaultAnomalyAlert[]>([]);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
   const verdictRef = useRef<HTMLDivElement>(null);
+  const speechRef = useRef<SpeechRecognitionController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      speechRef.current?.stop();
+      stopSpeakingAloud();
+    };
+  }, []);
+
+  function handleVoiceToggle() {
+    triggerHaptic(8);
+    if (listening) {
+      speechRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    setListening(true);
+    const ctrl = startVoiceDictation({
+      onResult: (transcript) => {
+        setInputText((prev) => (prev.trim() ? `${prev.trim()}\n${transcript}` : transcript));
+        onToast('Voice text added');
+      },
+      onError: (msg) => {
+        setListening(false);
+        onToast(msg);
+      },
+      onEnd: () => setListening(false),
+    });
+    if (!ctrl) setListening(false);
+    else speechRef.current = ctrl;
+  }
+
+  function handleSpeakVerdict() {
+    if (!report) return;
+    if (speaking) {
+      stopSpeakingAloud();
+      setSpeaking(false);
+      return;
+    }
+    const ok = speakTextAloud(`${report.headline}. ${report.summary}`, () => setSpeaking(false));
+    if (ok) setSpeaking(true);
+    else onToast('Read-aloud unavailable on this browser');
+  }
 
   useEffect(() => {
     void enhanceContrast;
@@ -601,8 +658,20 @@ export function CheckTab({
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 placeholder="Paste an SMS, UPI or web link, restaurant bill, lease clause, or prescription..."
-                className="w-full p-3.5 pr-9 surface-subtle text-sm outline-none resize-y leading-relaxed"
+                className="w-full p-3.5 pr-16 surface-subtle text-sm outline-none resize-y leading-relaxed"
               />
+              <button
+                type="button"
+                onClick={handleVoiceToggle}
+                aria-label={listening ? 'Stop voice dictation' : 'Voice dictation'}
+                className="tactile absolute top-2.5 right-10 w-6 h-6 rounded-full flex items-center justify-center"
+                style={{
+                  backgroundColor: listening ? 'var(--danger-bg)' : 'var(--bg-card)',
+                  color: listening ? 'var(--danger-fg)' : 'var(--accent)',
+                }}
+              >
+                {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              </button>
               {inputText && (
                 <button
                   type="button"
@@ -820,6 +889,16 @@ export function CheckTab({
                 </span>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {isSpeechSynthesisSupported() && (
+                    <button
+                      type="button"
+                      onClick={handleSpeakVerdict}
+                      className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+                    >
+                      {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />}
+                      {speaking ? 'Stop' : 'Listen'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleSaveToVault()}
@@ -905,6 +984,8 @@ export function CheckTab({
                   ))}
                 </div>
               )}
+
+              {report.upiSummary && <UpiPaymentCard upi={report.upiSummary} />}
 
               {report.urlXRay.length > 0 && (
                 <div className="space-y-1.5">
@@ -1097,6 +1178,31 @@ export function CheckTab({
                       <HeartPulse className="w-3.5 h-3.5" />
                       {report.careSummary.documentRole === 'lab_report' ? 'Plain-English Lab Guide' : 'Prescription & Dose Guide'}
                     </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!report.careSummary) return;
+                        const shareMsg = buildCareShareText({
+                          care: report.careSummary,
+                          refillDate: report.deadlineHints[0]?.dueAtUtc,
+                          headline: report.headline,
+                        });
+                        if (typeof navigator.share === 'function') {
+                          try {
+                            await navigator.share({ title: 'Family Care Guide', text: shareMsg });
+                            return;
+                          } catch {
+                            // Fallback
+                          }
+                        }
+                        navigator.clipboard?.writeText(shareMsg);
+                        onToast('Care schedule copied for family');
+                      }}
+                      className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1"
+                      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                    >
+                      <Share2 className="w-3 h-3" /> Share Family
+                    </button>
                   </div>
 
                   {report.careSummary.decodedInstructions.length > 0 && (

@@ -56,6 +56,7 @@ ios/App/build/
 # Bundled Offline AI Assets (auto-populated via npm install / prebuild)
 public/models/
 public/ort-wasm/
+public/ocr/
 
 # OS & Editor Files
 .DS_Store

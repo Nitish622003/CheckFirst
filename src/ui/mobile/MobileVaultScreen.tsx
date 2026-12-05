@@ -7,6 +7,7 @@ import {
   FileUp,
   Lock,
   Mail,
+  Pencil,
   Pin,
   Search,
   ShieldAlert,
@@ -35,6 +36,7 @@ import {
 } from '../../core/utils/ids';
 import { exportOrShareTextFile, isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
+import { DocumentEditForm } from '../components/DocumentEditForm';
 import { NativeSwitch } from '../components/NativeSwitch';
 import { Portal } from '../components/Portal';
 
@@ -59,7 +61,7 @@ interface MobileVaultScreenProps {
   onClearDocuments: (ids?: string[]) => Promise<void>;
   onClearHistory: (ids?: string[]) => Promise<void>;
   onSendToCheck: (text: string) => void;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, undoAction?: () => Promise<void>) => void;
   embeddedSubView?: 'docs' | 'history';
 }
 
@@ -100,6 +102,7 @@ export function MobileVaultScreen({
   const activeSubView = embeddedSubView ?? subView;
   void neuralStatus;
   const [detailDoc, setDetailDoc] = useState<DocumentRecord | null>(null);
+  const [editingDoc, setEditingDoc] = useState(false);
   const [pulseSheetOpen, setPulseSheetOpen] = useState(false);
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
   const [gmailBusy, setGmailBusy] = useState(false);
@@ -480,7 +483,10 @@ export function MobileVaultScreen({
                     onClick={() => {
                       triggerHaptic(5);
                       if (selectMode) toggleDoc(doc.id);
-                      else setDetailDoc(doc);
+                      else {
+                        setEditingDoc(false);
+                        setDetailDoc(doc);
+                      }
                     }}
                     className="tactile px-4 py-4 flex items-start justify-between gap-3.5 cursor-pointer"
                   >
@@ -598,10 +604,34 @@ export function MobileVaultScreen({
                   {detailDoc.amountMinor ? ` · ${formatMinorCurrency(detailDoc.amountMinor, detailDoc.currency)}` : ''}
                 </div>
               </div>
-              <button type="button" onClick={() => setDetailDoc(null)} className="p-2 rounded-full surface-subtle">
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEditingDoc((v) => !v)}
+                  aria-label="Edit document"
+                  className="p-2 rounded-full surface-subtle"
+                >
+                  <Pencil className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                </button>
+                <button type="button" onClick={() => setDetailDoc(null)} className="p-2 rounded-full surface-subtle">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
+
+            {editingDoc && (
+              <DocumentEditForm
+                doc={detailDoc}
+                onCancel={() => setEditingDoc(false)}
+                onSave={async (updated) => {
+                  await services.vault.saveDocument(updated);
+                  setDetailDoc(updated);
+                  setEditingDoc(false);
+                  await onRefresh();
+                  onToast('Document updated');
+                }}
+              />
+            )}
 
             {detailDoc.imagePreviewDataUrl && (
               <img
@@ -642,10 +672,14 @@ export function MobileVaultScreen({
               <button
                 type="button"
                 onClick={async () => {
-                  await services.vault.deleteDocument(detailDoc.id);
+                  const deletedId = detailDoc.id;
+                  await services.vault.deleteDocument(deletedId);
                   await onRefresh();
                   setDetailDoc(null);
-                  onToast('Deleted.');
+                  onToast('Removed from Vault', async () => {
+                    await services.vault.restoreDeleted({ documentIds: [deletedId] });
+                    await onRefresh();
+                  });
                 }}
                 className="tactile surface-subtle py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
                 style={{ color: 'var(--danger-fg)' }}

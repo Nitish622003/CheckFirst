@@ -360,6 +360,7 @@ export function analyzeScamMessage(
       finalScore,
     },
     urlXRay,
+    upiSummary: urlXRay.find((u) => u.upiDetails)?.upiDetails,
     suggestedReply:
       riskLevel === 'high'
         ? hasRemoteOrHelplineTrap

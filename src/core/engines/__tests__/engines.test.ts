@@ -17,8 +17,16 @@ import { isPrivateOrBlockedHost } from '../../../../workers/edge-api/src/index';
 import {
   buildBillDisputeDraft,
   buildBillSplitShareText,
+  buildCareShareText,
   buildDeadlineActionDraft,
 } from '../actionDraftEngine';
+import {
+  formatDocTypeLabel,
+  formatShortDate,
+  resolveCleanDocTitle,
+  truncateAtWord,
+} from '../../utils/ids';
+import { splitStructuredLines } from '../../../ui/components/StructuredText';
 import { detectVaultAnomalies } from '../anomalyEngine';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../apkInspector';
 import { buildAutoDeadlines, buildAutoVaultDocument, hasMatchingDocument, shouldAutoFileAnalysis } from '../autoFilingEngine';
@@ -689,5 +697,42 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     const syncSnap = await vault.exportSyncSnapshot();
     expect(syncSnap.documents.every((d) => Boolean(d.deletedAtUtc))).toBe(true);
     expect(syncSnap.deadlines.every((dl) => Boolean(dl.deletedAtUtc))).toBe(true);
+  });
+
+  it('extracts full UPI anatomy & collect traps, formats family care shares, and fixes mid-word titles', () => {
+    const upiReport = analyzeScamMessage(
+      'Claim cashback now via upi://collect?pa=cashback-desk@ybl&pn=Reward%20Claim&am=2500&mode=02&tn=Verify%20PIN'
+    );
+    expect(upiReport.riskLevel).toBe('high');
+    expect(upiReport.upiSummary?.payeeVpa).toBe('cashback-desk@ybl');
+    expect(upiReport.upiSummary?.amount).toBe('2500');
+    expect(upiReport.upiSummary?.isCollectOrMandate).toBe(true);
+    expect(upiReport.upiSummary?.amountEditable).toBe(false);
+
+    const openAmountUpi = inspectUrlsXRay('upi://pay?pa=merchant@okaxis&pn=CoffeeShop')[0];
+    expect(openAmountUpi?.upiDetails?.amountEditable).toBe(true);
+    expect(openAmountUpi?.upiDetails?.isPersonalHandle).toBe(true);
+
+    const care = analyzeCareDocument('Tab Metformin 500mg BD PC\nLab: HbA1c 6.8%\nRefill for 30 days');
+    const careShare = buildCareShareText({
+      care: care.careSummary!,
+      refillDate: care.deadlineHints[0]?.dueAtUtc,
+      headline: care.headline,
+    });
+    expect(careShare).toContain('Daily Medicine Schedule');
+    expect(careShare).toContain('HbA1c');
+
+    expect(truncateAtWord('URGENT: Your HDFC Bank account will be blocked in 2 hrs', 48)).toBe(
+      'URGENT: Your HDFC Bank account will be blocked…'
+    );
+    expect(
+      resolveCleanDocTitle(
+        'URGENT: Your HDFC Bank account will be blocked i',
+        'URGENT: Your HDFC Bank account will be blocked in 2 hrs'
+      )
+    ).toBe('URGENT: Your HDFC Bank account will be blocked in 2…');
+    expect(formatDocTypeLabel('contract')).toBe('Contract');
+    expect(formatShortDate('2026-11-24T06:10:00.000Z')).toContain('2026');
+    expect(splitStructuredLines('Signal one: suspicious domain; Next step: verify in app')).toHaveLength(2);
   });
 });

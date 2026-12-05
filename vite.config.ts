@@ -12,5 +12,14 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'lucide-react', 'gsap'],
+          'vendor-pdf': ['pdfjs-dist'],
+          'vendor-ocr': ['tesseract.js'],
+        },
+      },
+    },
   },
 });

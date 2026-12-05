@@ -10,6 +10,7 @@ import {
   History,
   Lock,
   Mail,
+  Pencil,
   Pin,
   Search,
   ShieldAlert,
@@ -38,6 +39,7 @@ import {
 } from '../../core/utils/ids';
 import { exportOrShareTextFile, isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
+import { DocumentEditForm } from '../components/DocumentEditForm';
 import { NativeSwitch } from '../components/NativeSwitch';
 
 interface VaultTabProps {
@@ -61,7 +63,7 @@ interface VaultTabProps {
   onClearDocuments: (ids?: string[]) => Promise<void>;
   onClearHistory: (ids?: string[]) => Promise<void>;
   onSendToCheck: (text: string) => void;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, undoAction?: () => Promise<void>) => void;
   embeddedSubView?: 'docs' | 'history';
 }
 
@@ -105,6 +107,7 @@ export function VaultTab({
   const [gmailBusy, setGmailBusy] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [editingDocId, setEditingDocId] = useState<string | null>(null);
   const [showPassphraseBox, setShowPassphraseBox] = useState(false);
   const [bundlePassphrase, setBundlePassphrase] = useState('');
   const [bundleBusy, setBundleBusy] = useState(false);
@@ -729,7 +732,13 @@ export function VaultTab({
                           className="tactile control-atelier px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
                           style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                         >
-                          <ShieldAlert className="w-3.5 h-3.5" /> Check (#7)
+                          <ShieldAlert className="w-3.5 h-3.5" /> Check
+                        </button>
+                        <button
+                          onClick={() => setEditingDocId((curr) => (curr === doc.id ? null : doc.id))}
+                          className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Edit
                         </button>
                         <button
                           onClick={async () => {
@@ -743,10 +752,15 @@ export function VaultTab({
                       </div>
                       <button
                         onClick={async () => {
-                          await services.vault.deleteDocument(doc.id);
+                          const deletedId = doc.id;
+                          await services.vault.deleteDocument(deletedId);
                           setSelectedDocId(null);
+                          setEditingDocId(null);
                           await onRefresh();
-                          onToast('Removed from Vault.');
+                          onToast('Removed from Vault', async () => {
+                            await services.vault.restoreDeleted({ documentIds: [deletedId] });
+                            await onRefresh();
+                          });
                         }}
                         className="tactile surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
                         style={{ color: 'var(--danger-fg)' }}
@@ -754,6 +768,19 @@ export function VaultTab({
                         <Trash2 className="w-3.5 h-3.5" /> Delete
                       </button>
                     </div>
+                  )}
+
+                  {expanded && editingDocId === doc.id && (
+                    <DocumentEditForm
+                      doc={doc}
+                      onCancel={() => setEditingDocId(null)}
+                      onSave={async (updated) => {
+                        await services.vault.saveDocument(updated);
+                        setEditingDocId(null);
+                        await onRefresh();
+                        onToast('Document updated');
+                      }}
+                    />
                   )}
                 </div>
               );

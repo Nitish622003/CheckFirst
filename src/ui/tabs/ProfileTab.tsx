@@ -11,12 +11,14 @@ import {
   EyeOff,
   FileText,
   FileUp,
+  Fingerprint,
   History,
   KeyRound,
   Lock,
   LogOut,
   Mail,
   Palette,
+  Pencil,
   Pin,
   RefreshCw,
   Search,
@@ -68,6 +70,7 @@ import {
 } from '../../platform/nativeShieldBridge';
 import { THEME_CATALOG } from '../../themes/themes';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
+import { DocumentEditForm } from '../components/DocumentEditForm';
 import { NativeSwitch } from '../components/NativeSwitch';
 import { Portal } from '../components/Portal';
 
@@ -83,6 +86,7 @@ interface ProfileTabProps {
   neuralStatus: NeuralStatus;
   activeTheme: ThemeId;
   pinEnabled: boolean;
+  biometricEnabled: boolean;
   hasSyncPassphrase: boolean;
   autoFileEnabled: boolean;
   documents: Array<DocumentRecord & { semanticScore?: number }>;
@@ -102,8 +106,9 @@ interface ProfileTabProps {
   onRestored: () => Promise<void>;
   onSyncNow: () => Promise<void>;
   onSetPin: (pin: string | null) => Promise<void>;
+  onToggleBiometric: (next: boolean) => Promise<void>;
   onSetSyncPassphrase: (pass: string) => Promise<void>;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, undoAction?: () => Promise<void>) => void;
 }
 
 export function ProfileTab({
@@ -116,6 +121,7 @@ export function ProfileTab({
   neuralStatus,
   activeTheme,
   pinEnabled,
+  biometricEnabled,
   hasSyncPassphrase,
   autoFileEnabled,
   documents,
@@ -135,6 +141,7 @@ export function ProfileTab({
   onRestored,
   onSyncNow,
   onSetPin,
+  onToggleBiometric,
   onSetSyncPassphrase,
   onToast,
 }: ProfileTabProps) {
@@ -153,6 +160,7 @@ export function ProfileTab({
   });
   const [gmailBusy, setGmailBusy] = useState(false);
   const [detailDoc, setDetailDoc] = useState<DocumentRecord | null>(null);
+  const [editingDoc, setEditingDoc] = useState(false);
 
   // Settings / Account state
   const [authMode, setAuthMode] = useState<'signup' | 'signin' | 'reset'>('signup');
@@ -620,7 +628,10 @@ export function ProfileTab({
                 <button
                   key={doc.id}
                   type="button"
-                  onClick={() => setDetailDoc(doc)}
+                  onClick={() => {
+                    setEditingDoc(false);
+                    setDetailDoc(doc);
+                  }}
                   className="tactile w-full px-4 py-4 flex items-start justify-between gap-3.5 text-left"
                 >
                   <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -689,10 +700,34 @@ export function ProfileTab({
                       {formatShortDate(detailDoc.docDateUtc ?? detailDoc.createdAtUtc)}
                     </div>
                   </div>
-                  <button type="button" onClick={() => setDetailDoc(null)} className="p-2 rounded-full surface-subtle">
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setEditingDoc((v) => !v)}
+                      aria-label="Edit document"
+                      className="p-2 rounded-full surface-subtle"
+                    >
+                      <Pencil className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                    </button>
+                    <button type="button" onClick={() => setDetailDoc(null)} className="p-2 rounded-full surface-subtle">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
+
+                {editingDoc && (
+                  <DocumentEditForm
+                    doc={detailDoc}
+                    onCancel={() => setEditingDoc(false)}
+                    onSave={async (updated) => {
+                      await services.vault.saveDocument(updated);
+                      setDetailDoc(updated);
+                      setEditingDoc(false);
+                      await onRefresh();
+                      onToast('Document updated');
+                    }}
+                  />
+                )}
 
                 {detailDoc.imagePreviewDataUrl && (
                   <img
@@ -733,10 +768,14 @@ export function ProfileTab({
                   <button
                     type="button"
                     onClick={async () => {
-                      await services.vault.deleteDocument(detailDoc.id);
+                      const deletedId = detailDoc.id;
+                      await services.vault.deleteDocument(deletedId);
                       await onRefresh();
                       setDetailDoc(null);
-                      onToast('Removed from Library.');
+                      onToast('Removed from Library', async () => {
+                        await services.vault.restoreDeleted({ documentIds: [deletedId] });
+                        await onRefresh();
+                      });
                     }}
                     className="tactile surface-subtle py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1"
                     style={{ color: 'var(--danger-fg)' }}
@@ -1342,6 +1381,25 @@ export function ProfileTab({
             </button>
           )}
         </div>
+
+        {pinEnabled && (
+          <div className="surface-subtle px-3 py-2.5 rounded-xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Fingerprint className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold">Biometric / Device Lock Unlock</div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Use Android fingerprint or screen lock
+                </div>
+              </div>
+            </div>
+            <NativeSwitch
+              checked={biometricEnabled}
+              ariaLabel="Toggle Biometric Unlock"
+              onChange={(next) => void onToggleBiometric(next)}
+            />
+          </div>
+        )}
 
         <div className="flex items-center gap-2">
           <div className="relative flex-1">

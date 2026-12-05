@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react';
-import { Bell, Calendar, CheckCircle2, ChevronDown, ChevronUp, Copy, FileUp, Plus, RotateCcw, Share2, Trash2 } from 'lucide-react';
+import { Bell, Calendar, CheckCircle2, ChevronDown, ChevronUp, Copy, FileUp, Pencil, Plus, RotateCcw, Share2, Trash2 } from 'lucide-react';
 import type { BillingCycle, DeadlineRecord, DeadlineType } from '../../core/domain/types';
 import { buildDeadlineActionDraft } from '../../core/engines/actionDraftEngine';
 import { extractDeadlineHints } from '../../core/engines/radarEngine';
@@ -7,6 +7,7 @@ import type { AppServices } from '../../core/ports/interfaces';
 import { formatCountdownLabel, formatMinorCurrency, formatShortDate, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
+import { DeadlineEditForm } from '../components/DeadlineEditForm';
 
 const ACTION_CHECKLISTS: Record<DeadlineType, string[]> = {
   trial: [
@@ -41,13 +42,14 @@ interface RadarTabProps {
   deadlines: DeadlineRecord[];
   onRefresh: () => Promise<void>;
   onClearDeadlines: (ids?: string[]) => Promise<void>;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, undoAction?: () => Promise<void>) => void;
 }
 
 export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onToast }: RadarTabProps) {
   const [filter, setFilter] = useState<'all' | 'urgent' | 'subs' | 'returns' | 'refill'>('all');
   const [showAdd, setShowAdd] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [merchant, setMerchant] = useState('');
   const [type, setType] = useState<DeadlineType>('trial');
@@ -441,10 +443,22 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                     {isDone ? 'Undo' : 'Done'}
                   </button>
                   <button
+                    onClick={() => setEditingId((curr) => (curr === item.id ? null : item.id))}
+                    title="Edit"
+                    aria-label="Edit"
+                    className="tactile surface-subtle p-1.5"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
                     onClick={async () => {
-                      await services.vault.deleteDeadline(item.id);
+                      const deletedId = item.id;
+                      await services.vault.deleteDeadline(deletedId);
                       await onRefresh();
-                      onToast('Removed from Radar.');
+                      onToast('Removed from Radar', async () => {
+                        await services.vault.restoreDeleted({ deadlineIds: [deletedId] });
+                        await onRefresh();
+                      });
                     }}
                     aria-label="Delete"
                     className="tactile surface-subtle p-1.5"
@@ -454,6 +468,19 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                   </button>
                 </div>
               </div>
+
+              {editingId === item.id && (
+                <DeadlineEditForm
+                  deadline={item}
+                  onCancel={() => setEditingId(null)}
+                  onSave={async (updated) => {
+                    await services.vault.saveDeadline(updated);
+                    setEditingId(null);
+                    await onRefresh();
+                    onToast('Reminder updated');
+                  }}
+                />
+              )}
 
               {expanded && (
                 <div className="surface-subtle p-3 space-y-2.5 text-xs">

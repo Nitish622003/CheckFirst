@@ -31,11 +31,17 @@ public class CheckFirstNotificationListenerService extends NotificationListenerS
         "com.whatsapp.w4b",
         "com.google.android.apps.messaging",
         "com.android.mms",
+        "com.android.mms.service",
         "com.samsung.android.messaging",
         "org.telegram.messenger",
         "org.telegram.messenger.web",
         "com.oneplus.mms",
-        "com.miui.mms"
+        "com.miui.mms",
+        "com.coloros.mms",
+        "com.oplus.mms",
+        "com.google.android.gm",
+        "com.microsoft.office.outlook",
+        "com.truecaller"
     ));
 
     private final Map<Integer, Long> recentAlerts = Collections.synchronizedMap(

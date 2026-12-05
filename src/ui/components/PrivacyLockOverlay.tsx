@@ -6,10 +6,16 @@ import { authenticateDeviceLock, isNativeAndroidApp } from '../../platform/nativ
 interface PrivacyLockOverlayProps {
   locked: boolean;
   pinHash: string;
+  biometricEnabled?: boolean;
   onUnlock: () => void;
 }
 
-export function PrivacyLockOverlay({ locked, pinHash, onUnlock }: PrivacyLockOverlayProps) {
+export function PrivacyLockOverlay({
+  locked,
+  pinHash,
+  biometricEnabled = true,
+  onUnlock,
+}: PrivacyLockOverlayProps) {
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -107,7 +113,7 @@ export function PrivacyLockOverlay({ locked, pinHash, onUnlock }: PrivacyLockOve
           </button>
         </form>
 
-        {isNativeAndroidApp() && (
+        {isNativeAndroidApp() && biometricEnabled && (
           <button
             type="button"
             disabled={busy}

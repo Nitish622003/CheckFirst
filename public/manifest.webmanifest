@@ -1,0 +1,9 @@
+{
+  "name": "CheckFirst",
+  "short_name": "CheckFirst",
+  "description": "Private offline bill, link scam, fine print & deadline guard.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F7FA",
+  "theme_color": "#009966"
+}

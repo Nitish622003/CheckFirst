@@ -93,14 +93,47 @@ export function inspectUrlsXRay(text: string): UrlXRayReport[] {
   for (const rawUrl of unique) {
     if (/^upi:\/\//i.test(rawUrl)) {
       let pa = 'unknown payee';
-      let am = '';
+      let pn: string | undefined;
+      let am: string | undefined;
+      let mam: string | undefined;
+      let tn: string | undefined;
+      let mc: string | undefined;
+      let mode: string | undefined;
       try {
-        const u = new URL(rawUrl);
-        pa = u.searchParams.get('pa') || pa;
-        am = u.searchParams.get('am') || '';
+        const normalizedUpi = rawUrl
+          .replace(/^upi:\/\/(collect|mandate)/i, 'https://upi.local/$1')
+          .replace(/^upi:\/\/pay/i, 'https://upi.local/pay');
+        const u = new URL(normalizedUpi);
+        pa = u.searchParams.get('pa')?.trim() || pa;
+        pn = u.searchParams.get('pn')?.trim() || undefined;
+        am = u.searchParams.get('am')?.trim() || undefined;
+        mam = u.searchParams.get('mam')?.trim() || undefined;
+        tn = u.searchParams.get('tn')?.trim() || undefined;
+        mc = u.searchParams.get('mc')?.trim() || undefined;
+        mode = u.searchParams.get('mode')?.trim() || undefined;
       } catch {
-        // keep defaults
+        const paMatch = rawUrl.match(/[?&]pa=([^&]+)/i);
+        if (paMatch) pa = decodeURIComponent(paMatch[1]);
       }
+
+      const lower = rawUrl.toLowerCase();
+      const isCollectOrMandate =
+        lower.startsWith('upi://collect') ||
+        lower.startsWith('upi://mandate') ||
+        lower.includes('orgid=') ||
+        mode === '02';
+      const isPersonalHandle =
+        /^(?:\d{10}|[a-z0-9._-]+@(?:okicici|okaxis|oksbi|okhdfcbank|ybl|ibl|axl|paytm|apl))$/i.test(pa) && !mc;
+
+      const reasons: string[] = [
+        isCollectOrMandate
+          ? `Collect / auto-debit mandate to "${pa}"${am ? ` for ₹${am}` : ''} — approving sends money OUT`
+          : `UPI payment link to "${pa}"${am ? ` for ₹${am}` : ' (editable amount)'}`,
+      ];
+      if (isPersonalHandle) {
+        reasons.push('Personal UPI ID without merchant code');
+      }
+
       reports.push({
         rawUrl,
         cleanUrl: rawUrl,
@@ -113,10 +146,19 @@ export function inspectUrlsXRay(text: string): UrlXRayReport[] {
         isRawIp: false,
         isShortener: false,
         isUpiCollect: true,
+        upiDetails: {
+          payeeVpa: pa,
+          payeeName: pn,
+          amount: am,
+          minimumAmount: mam,
+          mode,
+          note: tn,
+          isCollectOrMandate,
+          isPersonalHandle,
+          amountEditable: !am,
+        },
         risk: 'high',
-        reasons: [
-          `UPI payment link to "${pa}"${am ? ` for ₹${am}` : ''} — approving a UPI request DEBITS your account`,
-        ],
+        reasons,
       });
       continue;
     }
