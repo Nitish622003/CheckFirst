@@ -28,9 +28,9 @@ html[data-theme="atelier-ivory"] {
   --bg-canvas: #F5F7FA;
   --bg-rail: #FFFFFF;
   --bg-card: #FFFFFF;
-  --bg-subtle: #EEF2F6;
+  --bg-subtle: #F0F3F7;
   --bg-nav: rgba(255, 255, 255, 0.94);
-  --border-line: #E4E8F0;
+  --border-line: #E8ECF3;
   --text-main: #0F172A;
   --text-muted: #5B6779;
   --accent: #009966;
@@ -42,7 +42,7 @@ html[data-theme="atelier-ivory"] {
   --radius-card: 16px;
   --radius-control: 12px;
   --radius-pill: 9999px;
-  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 12px rgba(15, 23, 42, 0.025);
   --grain-opacity: 0;
 }
 
@@ -276,6 +276,19 @@ html[data-theme="clarity-max"] {
   --type-scale: 1.12;
   --radius-card: 14px;
   --radius-control: 10px;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border-line);
+  }
+}
+
+.divide-y > :not(:last-child),
+.divide-x > :not(:last-child) {
+  border-color: var(--border-line);
 }
 
 html {

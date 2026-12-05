@@ -92,6 +92,7 @@ export function VaultTab({
 }: VaultTabProps) {
   const [subView, setSubView] = useState<'docs' | 'history'>('docs');
   const activeSubView = embeddedSubView ?? subView;
+  void neuralStatus;
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [gmailBusy, setGmailBusy] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
@@ -451,11 +452,7 @@ export function VaultTab({
                 type="text"
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
-                placeholder={
-                  neuralStatus.state === 'error'
-                    ? 'Search bills, PNR, lease...'
-                    : 'Semantic AI search: "train", "rent deposit"...'
-                }
+                placeholder="Search bills, receipts, tickets, leases..."
                 className="w-full pl-10 pr-4 py-2.5 sm:py-3 rounded-full sm:rounded-[var(--radius-card)] card-atelier text-sm outline-none"
               />
             </div>

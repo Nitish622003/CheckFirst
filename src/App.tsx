@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
-import { Archive, Clock, Moon, Search, Shield, ShieldCheck, Sun, UserCircle2 } from 'lucide-react';
+import { Archive, Clock, Moon, Palette, Search, Shield, ShieldCheck, Sun, UserCircle2 } from 'lucide-react';
 import { getConfiguredThreatFeedUrl, syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
 import { createAppServices } from './adapters/registry';
 import {
@@ -47,6 +47,7 @@ import {
 } from './platform/nativeShieldBridge';
 import { applyTheme, THEME_CATALOG } from './themes/themes';
 import { ProfilePopover } from './ui/components/ProfilePopover';
+import { ThemePopover } from './ui/components/ThemePopover';
 import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
 import { CheckTab } from './ui/tabs/CheckTab';
@@ -83,6 +84,7 @@ export function App() {
   const lastMainTabRef = useRef<'check' | 'radar' | 'guard' | 'vault'>('check');
   const [profileSection, setProfileSection] = useState<ProfileSection>('overview');
   const [profilePopoverOpen, setProfilePopoverOpen] = useState(false);
+  const [themePopoverOpen, setThemePopoverOpen] = useState(false);
   const [mobileCheckPane, setMobileCheckPane] = useState<'input' | 'report'>('input');
   const [theme, setTheme] = useState<ThemeId>('atelier-ivory');
   const [toast, setToast] = useState<{ msg: string; undo?: () => Promise<void> } | null>(null);
@@ -486,19 +488,20 @@ export function App() {
 
   const backStateRef = useRef({
     profilePopoverOpen: false,
+    themePopoverOpen: false,
     tab: 'check' as ActiveTab,
     mobileCheckPane: 'input' as 'input' | 'report',
   });
   useEffect(() => {
     const syncCanGoBack = () => {
       void setNativeCanGoBack(
-        Boolean(profilePopoverOpen || hasOpenPortal() || tab !== 'check' || mobileCheckPane === 'report')
+        Boolean(profilePopoverOpen || themePopoverOpen || hasOpenPortal() || tab !== 'check' || mobileCheckPane === 'report')
       );
     };
-    backStateRef.current = { profilePopoverOpen, tab, mobileCheckPane };
+    backStateRef.current = { profilePopoverOpen, themePopoverOpen, tab, mobileCheckPane };
     syncCanGoBack();
     return subscribePortalCount(syncCanGoBack);
-  }, [profilePopoverOpen, tab, mobileCheckPane]);
+  }, [profilePopoverOpen, themePopoverOpen, tab, mobileCheckPane]);
 
   useEffect(() => {
     let removeBackListener: () => void = () => {};
@@ -507,6 +510,8 @@ export function App() {
       const s = backStateRef.current;
       if (s.profilePopoverOpen) {
         setProfilePopoverOpen(false);
+      } else if (s.themePopoverOpen) {
+        setThemePopoverOpen(false);
       } else if (s.tab === 'profile') {
         if (profileSection !== 'overview') {
           setProfileSection('overview');
@@ -790,7 +795,23 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setProfilePopoverOpen((v) => !v)}
+              onClick={() => {
+                setProfilePopoverOpen(false);
+                setThemePopoverOpen((v) => !v);
+              }}
+              aria-label="Choose theme"
+              className="tactile w-9 h-9 rounded-full surface-subtle flex items-center justify-center"
+              style={{ color: 'var(--accent)' }}
+            >
+              <Palette className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setThemePopoverOpen(false);
+                setProfilePopoverOpen((v) => !v);
+              }}
               className="tactile w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
               style={{
                 backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
@@ -831,22 +852,39 @@ export function App() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic(6);
-              setProfilePopoverOpen((v) => !v);
-            }}
-            className="tactile relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
-            style={{
-              backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
-              color: user ? 'var(--accent-ink)' : 'var(--text-main)',
-              border: 'var(--border-w) solid var(--border-line)',
-            }}
-            aria-label="Profile quick menu"
-          >
-            {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setProfilePopoverOpen(false);
+                setThemePopoverOpen((v) => !v);
+              }}
+              className="tactile w-9 h-9 rounded-full surface-subtle flex items-center justify-center shrink-0"
+              style={{ color: 'var(--accent)' }}
+              aria-label="Choose theme"
+            >
+              <Palette className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setThemePopoverOpen(false);
+                setProfilePopoverOpen((v) => !v);
+              }}
+              className="tactile relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
+              style={{
+                backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
+                color: user ? 'var(--accent-ink)' : 'var(--text-main)',
+                border: 'var(--border-w) solid var(--border-line)',
+              }}
+              aria-label="Profile quick menu"
+            >
+              {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1123,6 +1161,13 @@ export function App() {
           })}
         </div>
       </nav>
+
+      <ThemePopover
+        open={themePopoverOpen}
+        activeTheme={theme}
+        onSelectTheme={handleThemeChange}
+        onClose={() => setThemePopoverOpen(false)}
+      />
 
       <ProfilePopover
         open={profilePopoverOpen}

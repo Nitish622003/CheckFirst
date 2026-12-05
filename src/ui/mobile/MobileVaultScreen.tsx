@@ -90,6 +90,7 @@ export function MobileVaultScreen({
 }: MobileVaultScreenProps) {
   const [subView, setSubView] = useState<'docs' | 'history'>('docs');
   const activeSubView = embeddedSubView ?? subView;
+  void neuralStatus;
   const [detailDoc, setDetailDoc] = useState<DocumentRecord | null>(null);
   const [pulseSheetOpen, setPulseSheetOpen] = useState(false);
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
@@ -204,7 +205,7 @@ export function MobileVaultScreen({
                 type="text"
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
-                placeholder={neuralStatus.state === 'error' ? 'Search library...' : 'Search library naturally...'}
+                placeholder="Search bills, receipts, tickets..."
                 className="w-full pl-9 pr-3 py-2.5 rounded-full card-atelier text-sm outline-none"
               />
             </div>
