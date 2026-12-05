@@ -45,7 +45,15 @@ import type {
 } from '../../core/domain/types';
 import { SEED_THREAT_DOMAINS_LIST } from '../../core/engines/threatSeedList';
 import type { AppServices } from '../../core/ports/interfaces';
-import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
+import {
+  detectCurrencySymbol,
+  formatDocTypeLabel,
+  formatMinorCurrency,
+  formatShortDate,
+  newId,
+  nowUtc,
+  resolveCleanDocTitle,
+} from '../../core/utils/ids';
 import { createEncryptedBackup, decryptBackupPackage } from '../../core/utils/vaultBackupCrypto';
 import {
   configureNativeAutomation,
@@ -605,40 +613,57 @@ export function ProfileTab({
           </div>
         ) : (
           <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
-            {documents.map((doc) => (
-              <button
-                key={doc.id}
-                type="button"
-                onClick={() => setDetailDoc(doc)}
-                className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                  >
-                    <FileText className="w-4.5 h-4.5" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold leading-snug line-clamp-2 flex items-center gap-1.5">
-                      <span>{doc.title}</span>
-                      {doc.pinned && <Pin className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />}
-                    </div>
-                    <div className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--text-muted)' }}>
-                      {doc.docType} · {doc.merchant ? `${doc.merchant} · ` : ''}
-                      {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
+            {documents.map((doc) => {
+              const displayTitle = resolveCleanDocTitle(doc.title, doc.rawText);
+              const dateLabel = formatShortDate(doc.docDateUtc ?? doc.createdAtUtc);
+              return (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => setDetailDoc(doc)}
+                  className="tactile w-full px-4 py-4 flex items-start justify-between gap-3.5 text-left"
+                >
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <span
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                    >
+                      <FileText className="w-4.5 h-4.5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[14px] font-semibold leading-snug line-clamp-2">
+                        {displayTitle}
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold surface-subtle" style={{ color: 'var(--text-main)' }}>
+                          {formatDocTypeLabel(doc.docType)}
+                        </span>
+                        {doc.merchant && <span>{doc.merchant}</span>}
+                        {doc.merchant && dateLabel && <span aria-hidden="true">·</span>}
+                        {dateLabel && <span className="tabular">{dateLabel}</span>}
+                      </div>
                     </div>
                   </div>
-                </div>
-                {doc.amountMinor ? (
-                  <span className="tabular text-xs font-bold shrink-0">
-                    {formatMinorCurrency(doc.amountMinor, doc.currency)}
-                  </span>
-                ) : (
-                  <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
-                )}
-              </button>
-            ))}
+                  <div className="shrink-0 flex flex-col items-end gap-1.5 pt-0.5">
+                    {doc.amountMinor ? (
+                      <span className="mono-tabular text-[13.5px] font-bold">
+                        {formatMinorCurrency(doc.amountMinor, doc.currency)}
+                      </span>
+                    ) : (
+                      <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                    )}
+                    {doc.pinned && (
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold"
+                        style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                      >
+                        <Pin className="w-2.5 h-2.5" /> Pinned
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -656,12 +681,12 @@ export function ProfileTab({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <span className="text-[11px] uppercase font-bold" style={{ color: 'var(--accent)' }}>
-                      {detailDoc.docType}
+                      {formatDocTypeLabel(detailDoc.docType)}
                     </span>
-                    <h2 className="text-lg font-bold mt-0.5 leading-snug">{detailDoc.title}</h2>
-                    <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <h2 className="text-lg font-bold mt-0.5 leading-snug">{resolveCleanDocTitle(detailDoc.title, detailDoc.rawText)}</h2>
+                    <div className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                       {detailDoc.merchant ? `${detailDoc.merchant} · ` : ''}
-                      {new Date(detailDoc.docDateUtc ?? detailDoc.createdAtUtc).toLocaleDateString()}
+                      {formatShortDate(detailDoc.docDateUtc ?? detailDoc.createdAtUtc)}
                     </div>
                   </div>
                   <button type="button" onClick={() => setDetailDoc(null)} className="p-2 rounded-full surface-subtle">
@@ -758,15 +783,19 @@ export function ProfileTab({
                   onClick={() => onSendToCheck(h.fullText || h.snippet)}
                   className="tactile w-full p-4 flex items-center justify-between gap-3 text-left"
                 >
-                  <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
                     <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-sm font-semibold leading-snug line-clamp-2">{h.headline}</div>
-                      <div className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--text-muted)' }}>
+                      <div className="text-xs mt-1 line-clamp-1" style={{ color: 'var(--text-muted)' }}>
                         {h.snippet}
                       </div>
-                      <div className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                        {h.kind.replace('_', ' ')} · {new Date(h.analyzedAtUtc).toLocaleDateString()}
+                      <div className="mt-2 flex items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold capitalize surface-subtle" style={{ color: 'var(--text-main)' }}>
+                          {h.kind.replace('_', ' ')}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular">{formatShortDate(h.analyzedAtUtc)}</span>
                       </div>
                     </div>
                   </div>

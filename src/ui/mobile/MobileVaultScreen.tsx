@@ -24,7 +24,15 @@ import {
 } from '../../core/engines/claimBundleEngine';
 import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
 import type { AppServices } from '../../core/ports/interfaces';
-import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
+import {
+  detectCurrencySymbol,
+  formatDocTypeLabel,
+  formatMinorCurrency,
+  formatShortDate,
+  newId,
+  nowUtc,
+  resolveCleanDocTitle,
+} from '../../core/utils/ids';
 import { exportOrShareTextFile, isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { NativeSwitch } from '../components/NativeSwitch';
@@ -186,7 +194,7 @@ export function MobileVaultScreen({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <input
         ref={addFileRef}
         type="file"
@@ -308,17 +316,17 @@ export function MobileVaultScreen({
 
       {/* COMPACT 2-PILL LAUNCHER STRIP (REPLACES GIANT INLINE BOXES) */}
       {activeSubView === 'docs' && (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
             onClick={() => {
               triggerHaptic(6);
               setPulseSheetOpen(true);
             }}
-            className="tactile card-atelier rounded-2xl p-3 flex items-center gap-2.5 text-left"
+            className="tactile card-atelier rounded-2xl p-3.5 flex items-center gap-3 text-left"
           >
             <span
-              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
             >
               <TrendingUp className="w-4 h-4" />
@@ -327,7 +335,7 @@ export function MobileVaultScreen({
               <div className="mono-tabular text-xs font-bold">
                 {formatMinorCurrency(spendPulse.monthSpendMinor, spendPulse.primaryCurrency)}
               </div>
-              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 30d Spend
               </div>
             </div>
@@ -339,17 +347,17 @@ export function MobileVaultScreen({
               triggerHaptic(6);
               setSyncSheetOpen(true);
             }}
-            className="tactile card-atelier rounded-2xl p-3 flex items-center gap-2.5 text-left"
+            className="tactile card-atelier rounded-2xl p-3.5 flex items-center gap-3 text-left"
           >
             <span
-              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
             >
               <Mail className="w-4 h-4" />
             </span>
             <div className="min-w-0">
               <div className="text-xs font-bold">Auto Inbox</div>
-              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 Gmail &amp; Photos
               </div>
             </div>
@@ -444,8 +452,8 @@ export function MobileVaultScreen({
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between px-0.5">
-              <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+            <div className="flex items-center justify-between px-1 pt-0.5">
+              <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                 {documents.length} item{documents.length === 1 ? '' : 's'}
                 {filterType !== 'all' || pinnedOnly || query.trim() ? ' (filtered)' : ''}
               </span>
@@ -464,6 +472,8 @@ export function MobileVaultScreen({
             <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
               {documents.map((doc) => {
                 const checked = selectedIds.has(doc.id);
+                const displayTitle = resolveCleanDocTitle(doc.title, doc.rawText);
+                const dateLabel = formatShortDate(doc.docDateUtc ?? doc.createdAtUtc);
                 return (
                   <div
                     key={doc.id}
@@ -472,38 +482,53 @@ export function MobileVaultScreen({
                       if (selectMode) toggleDoc(doc.id);
                       else setDetailDoc(doc);
                     }}
-                    className="p-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                    className="tactile px-4 py-4 flex items-start justify-between gap-3.5 cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
                       {selectMode ? (
-                        <span style={{ color: checked ? 'var(--accent)' : 'var(--text-muted)' }}>
+                        <span className="mt-1 shrink-0" style={{ color: checked ? 'var(--accent)' : 'var(--text-muted)' }}>
                           {checked ? <CheckSquare className="w-4.5 h-4.5" /> : <Square className="w-4.5 h-4.5" />}
                         </span>
                       ) : (
                         <span
-                          className="w-9 h-9 rounded-xl surface-subtle flex items-center justify-center shrink-0"
+                          className="w-10 h-10 rounded-xl surface-subtle flex items-center justify-center shrink-0 mt-0.5"
                           style={{ color: 'var(--accent)' }}
                         >
                           <FileText className="w-4 h-4" />
                         </span>
                       )}
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold leading-snug line-clamp-2 flex items-start gap-1.5">
-                          <span>{doc.title}</span>
-                          {doc.pinned && <Pin className="w-3 h-3 shrink-0 mt-1" style={{ color: 'var(--accent)' }} />}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[14px] font-semibold leading-snug line-clamp-2">
+                          {displayTitle}
                         </div>
-                        <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                          {doc.docType} · {doc.merchant ? `${doc.merchant} · ` : ''}
-                          {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
+                        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                          <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold surface-subtle" style={{ color: 'var(--text-main)' }}>
+                            {formatDocTypeLabel(doc.docType)}
+                          </span>
+                          {doc.merchant && <span>{doc.merchant}</span>}
+                          {doc.merchant && dateLabel && <span aria-hidden="true">·</span>}
+                          {dateLabel && <span className="tabular">{dateLabel}</span>}
                         </div>
                       </div>
                     </div>
 
-                    {doc.amountMinor ? (
-                      <span className="mono-tabular text-xs font-bold shrink-0">
-                        {formatMinorCurrency(doc.amountMinor, doc.currency)}
-                      </span>
-                    ) : null}
+                    {(doc.amountMinor || doc.pinned) && (
+                      <div className="shrink-0 flex flex-col items-end gap-1.5 pt-0.5">
+                        {doc.amountMinor ? (
+                          <span className="mono-tabular text-[13.5px] font-bold">
+                            {formatMinorCurrency(doc.amountMinor, doc.currency)}
+                          </span>
+                        ) : null}
+                        {doc.pinned && (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold"
+                            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          >
+                            <Pin className="w-2.5 h-2.5" /> Pinned
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -530,18 +555,18 @@ export function MobileVaultScreen({
               <div
                 key={h.id}
                 onClick={() => onSendToCheck(h.fullText || h.snippet)}
-                className="p-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                className="tactile px-4 py-4 flex items-start justify-between gap-3 cursor-pointer"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold leading-snug line-clamp-2">{h.headline}</div>
-                    <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold leading-snug line-clamp-2">{h.headline}</div>
+                    <div className="text-xs line-clamp-1 mt-1" style={{ color: 'var(--text-muted)' }}>
                       {h.snippet}
                     </div>
                   </div>
                 </div>
-                <span className="mono-tabular text-xs font-bold shrink-0">{h.score}%</span>
+                <span className="mono-tabular text-xs font-bold shrink-0 pt-0.5" style={{ color: dotColor }}>{h.score}%</span>
               </div>
             );
           })}
@@ -564,12 +589,12 @@ export function MobileVaultScreen({
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <span className="mono-tabular text-[11px] uppercase font-bold" style={{ color: 'var(--accent)' }}>
-                  {detailDoc.docType}
+                  {formatDocTypeLabel(detailDoc.docType)}
                 </span>
-                <h2 className="display-serif text-xl mt-0.5 leading-snug">{detailDoc.title}</h2>
-                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                <h2 className="display-serif text-xl mt-0.5 leading-snug">{resolveCleanDocTitle(detailDoc.title, detailDoc.rawText)}</h2>
+                <div className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                   {detailDoc.merchant ? `${detailDoc.merchant} · ` : ''}
-                  {new Date(detailDoc.docDateUtc ?? detailDoc.createdAtUtc).toLocaleDateString()}
+                  {formatShortDate(detailDoc.docDateUtc ?? detailDoc.createdAtUtc)}
                   {detailDoc.amountMinor ? ` · ${formatMinorCurrency(detailDoc.amountMinor, detailDoc.currency)}` : ''}
                 </div>
               </div>

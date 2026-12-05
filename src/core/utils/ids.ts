@@ -82,3 +82,52 @@ export function formatCountdownLabel(isoUtc: string): { label: string; urgent: b
   if (days <= 4) return { label: `${days} days left`, urgent: true };
   return { label: `${days} days left`, urgent: false };
 }
+
+export function formatShortDate(isoUtc: string): string {
+  const d = new Date(isoUtc);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function truncateAtWord(raw: string, maxLen = 52): string {
+  const clean = raw.trim().replace(/\s+/g, ' ');
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(maxLen * 0.55) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[,:;.\-]+$/, '')}…`;
+}
+
+/**
+ * Normalizes stored document titles, repairing legacy mid-word slices (e.g. "...blocked i")
+ * by snapping cleanly using rawText when available.
+ */
+export function resolveCleanDocTitle(title: string, rawText?: string): string {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return rawText ? truncateAtWord(rawText, 52) : 'Saved Item';
+  if (rawText && cleanTitle.length >= 44 && rawText.trim().startsWith(cleanTitle) && rawText.trim().length > cleanTitle.length) {
+    const nextChar = rawText.trim()[cleanTitle.length];
+    if (nextChar && /[a-zA-Z0-9]/.test(nextChar)) {
+      return truncateAtWord(rawText.split(/\r?\n/)[0] ?? cleanTitle, 52);
+    }
+  }
+  return cleanTitle;
+}
+
+export function formatDocTypeLabel(docType: string): string {
+  switch (docType) {
+    case 'receipt':
+      return 'Receipt';
+    case 'bill':
+      return 'Bill';
+    case 'ticket':
+      return 'Ticket';
+    case 'contract':
+      return 'Contract';
+    case 'message':
+      return 'Message';
+    case 'other':
+    default:
+      return 'Note';
+  }
+}

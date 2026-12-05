@@ -44,7 +44,7 @@ import {
 import type { QrInspectionResult } from '../../core/engines/qrGuard';
 import { detectCheckKind } from '../../core/engines/unifiedAnalyzer';
 import type { AppServices } from '../../core/ports/interfaces';
-import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
+import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc, truncateAtWord } from '../../core/utils/ids';
 import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { EnsembleGauge } from '../components/EnsembleGauge';
@@ -377,12 +377,12 @@ export function CheckTab({
           : report?.kind === 'care'
             ? 'other'
             : 'message';
-    const firstLine =
+    const rawFirstLine =
       inputText
         .split(/\r?\n/)
         .map((s) => s.trim())
-        .find((s) => s.length >= 4)
-        ?.slice(0, 48) ?? 'Checked Item';
+        .find((s) => s.length >= 4) ?? 'Checked Item';
+    const firstLine = truncateAtWord(rawFirstLine, 52);
 
     const vec = await services.neural.embed(inputText);
     const embedding: number[] | undefined = vec ?? undefined;

@@ -15,7 +15,7 @@ import type { BillingCycle, DeadlineRecord, DeadlineType } from '../../core/doma
 import { buildDeadlineActionDraft } from '../../core/engines/actionDraftEngine';
 import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
-import { formatCountdownLabel, formatMinorCurrency, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
+import { formatCountdownLabel, formatMinorCurrency, formatShortDate, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { Portal } from '../components/Portal';
@@ -161,7 +161,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       <input
         ref={scanFileRef}
         type="file"
@@ -308,21 +308,32 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                   triggerHaptic(5);
                   setActiveSheetItem(item);
                 }}
-                className={`p-3.5 flex items-center justify-between gap-3 cursor-pointer ${isDone ? 'opacity-50' : ''}`}
+                className={`tactile px-4 py-4 flex items-start justify-between gap-3.5 cursor-pointer ${isDone ? 'opacity-50' : ''}`}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm leading-snug line-clamp-2">{item.title}</div>
-                    <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                      {isDone ? 'Completed' : cd.label} · {item.merchant ?? item.deadlineType} · {new Date(item.dueAtUtc).toLocaleDateString()}
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-[14px] leading-snug line-clamp-2">{item.title}</div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      <span
+                        className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold"
+                        style={{
+                          backgroundColor: isDone ? 'var(--bg-subtle)' : cd.urgent ? 'var(--danger-bg)' : 'var(--safe-bg)',
+                          color: isDone ? 'var(--text-muted)' : cd.urgent ? 'var(--danger-fg)' : 'var(--safe-fg)',
+                        }}
+                      >
+                        {isDone ? 'Completed' : cd.label}
+                      </span>
+                      <span>{item.merchant ?? item.deadlineType}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular">{formatShortDate(item.dueAtUtc)}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
                   {item.amountMinor ? (
-                    <span className="mono-tabular text-xs font-bold">
+                    <span className="mono-tabular text-[13.5px] font-bold">
                       {formatMinorCurrency(item.amountMinor, item.currency)}
                     </span>
                   ) : null}

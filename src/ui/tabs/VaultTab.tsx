@@ -27,7 +27,15 @@ import {
 } from '../../core/engines/claimBundleEngine';
 import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
 import type { AppServices } from '../../core/ports/interfaces';
-import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
+import {
+  detectCurrencySymbol,
+  formatDocTypeLabel,
+  formatMinorCurrency,
+  formatShortDate,
+  newId,
+  nowUtc,
+  resolveCleanDocTitle,
+} from '../../core/utils/ids';
 import { exportOrShareTextFile, isNativeAndroidApp, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { NativeSwitch } from '../components/NativeSwitch';
@@ -661,14 +669,14 @@ export function VaultTab({
                           </span>
                         )}
                         <span
-                          className="mono-tabular text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
-                          style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                          className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md surface-subtle"
+                          style={{ color: 'var(--text-main)' }}
                         >
-                          {doc.docType}
+                          {formatDocTypeLabel(doc.docType)}
                         </span>
                         {doc.pinned && (
-                          <span className="text-[10px] font-bold flex items-center gap-0.5" style={{ color: 'var(--accent)' }}>
-                            <Pin className="w-3 h-3" /> PINNED
+                          <span className="text-[10px] font-semibold inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                            <Pin className="w-2.5 h-2.5" /> Pinned
                           </span>
                         )}
                         {typeof doc.semanticScore === 'number' && doc.semanticScore > 0.25 && (
@@ -676,14 +684,16 @@ export function VaultTab({
                             className="mono-tabular text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1"
                             style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                           >
-                            <Cpu className="w-2.5 h-2.5" /> {Math.round(doc.semanticScore * 100)}% Neural
+                            <Cpu className="w-2.5 h-2.5" /> {Math.round(doc.semanticScore * 100)}% AI
                           </span>
                         )}
                       </div>
-                      <h3 className="font-semibold text-base mt-1.5 truncate">{doc.title}</h3>
-                      <div className="text-[11px] tabular" style={{ color: 'var(--text-muted)' }}>
-                        {doc.merchant ? `${doc.merchant} • ` : ''}
-                        {new Date(doc.docDateUtc ?? doc.createdAtUtc).toLocaleDateString()}
+                      <h3 className="font-semibold text-[15px] leading-snug line-clamp-2 mt-2">
+                        {resolveCleanDocTitle(doc.title, doc.rawText)}
+                      </h3>
+                      <div className="text-xs tabular mt-1" style={{ color: 'var(--text-muted)' }}>
+                        {doc.merchant ? `${doc.merchant} · ` : ''}
+                        {formatShortDate(doc.docDateUtc ?? doc.createdAtUtc)}
                       </div>
                     </div>
 

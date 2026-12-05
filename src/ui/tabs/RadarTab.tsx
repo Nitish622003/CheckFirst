@@ -4,35 +4,35 @@ import type { BillingCycle, DeadlineRecord, DeadlineType } from '../../core/doma
 import { buildDeadlineActionDraft } from '../../core/engines/actionDraftEngine';
 import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
-import { formatCountdownLabel, formatMinorCurrency, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
+import { formatCountdownLabel, formatMinorCurrency, formatShortDate, newId, nowUtc, parseAmountToMinor } from '../../core/utils/ids';
 import { triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 
 const ACTION_CHECKLISTS: Record<DeadlineType, string[]> = {
   trial: [
-    'Open the service account or Play/App Store Subscriptions page',
-    'Cancel at least 24 hours before renewal to avoid time-zone auto-billing',
-    'Save or screenshot your cancellation confirmation ID',
+    'Open the app or store Subscriptions page',
+    'Cancel 24 hours before auto-charge',
+    'Save your cancellation reference ID',
   ],
   return: [
-    'Keep original box, tags, invoice, and accessories intact',
-    'Request return/pickup inside the seller order page before midnight cutoff',
-    'Record quick unboxing/packing video if item is high-value electronics',
+    'Keep box, tags, and invoice ready',
+    'Request pickup before midnight cutoff',
+    'Record a quick packing video',
   ],
   warranty: [
-    'Inspect device for any battery, speaker, or display issues before warranty closes',
-    'Keep original PDF/photo invoice ready in CheckFirst Vault',
-    'Contact authorized service center before expiry date',
+    'Check battery, speakers, and screen first',
+    'Keep original invoice copy in Vault',
+    'Book authorized service before expiry',
   ],
   subscription: [
-    'Ask: Did you actively use this in the last 30 days?',
-    'Check if a cheaper annual/family plan or free alternative fits better',
-    'Mark Done here once renewed or cancelled',
+    'Check if used in the last 30 days',
+    'Compare annual plans before renewing',
+    'Mark Done here after taking action',
   ],
   refill: [
-    'Check remaining tablets or supply 2-3 days before running out',
-    'Keep the scanned prescription ready inside CheckFirst Vault',
-    'Confirm whether the course continues or needs a doctor review',
+    'Check remaining doses 2-3 days ahead',
+    'Keep prescription saved in Vault',
+    'Confirm refill with your doctor',
   ],
 };
 
@@ -391,7 +391,7 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                       {item.deadlineType}
                     </span>
                     <span className="mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {new Date(item.dueAtUtc).toLocaleDateString()}
+                      {formatShortDate(item.dueAtUtc)}
                     </span>
                   </div>
                   <div className="font-semibold text-base">{item.title}</div>

@@ -43,7 +43,7 @@ import {
 } from '../../core/engines/autoFilingEngine';
 import type { QrInspectionResult } from '../../core/engines/qrGuard';
 import type { AppServices } from '../../core/ports/interfaces';
-import { detectCurrencySymbol, formatMinorCurrency, newId, nowUtc } from '../../core/utils/ids';
+import { detectCurrencySymbol, formatMinorCurrency, formatShortDate, newId, nowUtc, truncateAtWord } from '../../core/utils/ids';
 import { forwardSafeLinkToBrowser, triggerHaptic } from '../../platform/nativeShieldBridge';
 import { ConfirmClearButton } from '../components/ConfirmClearButton';
 import { EnsembleGauge } from '../components/EnsembleGauge';
@@ -361,12 +361,12 @@ export function MobileCheckScreen({
           : report?.kind === 'care'
             ? 'other'
             : 'message';
-    const firstLine =
+    const rawFirstLine =
       inputText
         .split(/\r?\n/)
         .map((s) => s.trim())
-        .find((s) => s.length >= 3)
-        ?.slice(0, 48) ?? 'Checked Item';
+        .find((s) => s.length >= 3) ?? 'Checked Item';
+    const firstLine = truncateAtWord(rawFirstLine, 52);
 
     const vec = await services.neural.embed(inputText);
     const embedding: number[] | undefined = vec ?? undefined;
@@ -697,11 +697,16 @@ export function MobileCheckScreen({
                         void executeAnalysis(txt, h.kind, false);
                         onPaneChange('report');
                       }}
-                      className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left"
+                      className="tactile w-full px-4 py-3.5 flex items-start justify-between gap-3 text-left"
                     >
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
-                      <span className="text-xs font-medium truncate flex-1">{h.snippet}</span>
-                      <span className="mono-tabular text-[11px] font-semibold shrink-0" style={{ color: 'var(--text-muted)' }}>
+                      <span className="w-2 h-2 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] font-semibold leading-snug line-clamp-1">{h.headline}</div>
+                        <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          {h.kind.replace('_', ' ')} · {formatShortDate(h.analyzedAtUtc)} · {h.snippet}
+                        </div>
+                      </div>
+                      <span className="mono-tabular text-xs font-bold shrink-0 pt-0.5" style={{ color: dotColor }}>
                         {h.score}%
                       </span>
                     </button>

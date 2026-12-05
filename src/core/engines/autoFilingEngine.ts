@@ -1,5 +1,5 @@
 import type { AnalysisReport, CheckHistoryRecord, DeadlineRecord, DocType, DocumentRecord } from '../domain/types';
-import { detectCurrencySymbol, newId, nowUtc } from '../utils/ids';
+import { detectCurrencySymbol, newId, nowUtc, truncateAtWord } from '../utils/ids';
 import { extractDeadlineHints } from './radarEngine';
 
 export interface AutoFileDecision {
@@ -37,7 +37,7 @@ export function extractSmartTitle(text: string, fallback = 'Captured Item'): str
     .split(/\r?\n/)
     .map((s) => s.trim().replace(/^Subject:\s*/i, ''))
     .find((s) => s.length >= 4 && !/^https?:\/\//i.test(s));
-  return (line ?? fallback).slice(0, 64);
+  return truncateAtWord(line ?? fallback, 56);
 }
 
 export function shouldAutoFileAnalysis(text: string, report: AnalysisReport): AutoFileDecision {
