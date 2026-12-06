@@ -301,7 +301,7 @@ export function VaultTab({
                 </p>
               </div>
               <div className="flex lg:hidden items-center gap-1.5 shrink-0">
-                <span className="text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>Auto</span>
+                <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>Auto</span>
                 <NativeSwitch
                   checked={autoFileEnabled}
                   ariaLabel="Toggle Auto-File Inbox Items"
@@ -683,26 +683,26 @@ export function VaultTab({
                           </span>
                         )}
                         <span
-                          className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md surface-subtle"
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-md surface-subtle"
                           style={{ color: 'var(--text-main)' }}
                         >
                           {formatDocTypeLabel(doc.docType)}
                         </span>
                         {doc.pinned && (
-                          <span className="text-[10px] font-semibold inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                          <span className="text-[11px] font-semibold inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
                             <Pin className="w-2.5 h-2.5" /> Pinned
                           </span>
                         )}
                         {typeof doc.semanticScore === 'number' && doc.semanticScore > 0.25 && (
                           <span
-                            className="tabular text-[10.5px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1"
+                            className="tabular text-[11px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1"
                             style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                           >
                             <Cpu className="w-2.5 h-2.5" /> {Math.round(doc.semanticScore * 100)}% match
                           </span>
                         )}
                       </div>
-                      <h3 className="font-semibold text-[15px] leading-snug line-clamp-2 mt-2">
+                      <h3 className="font-semibold text-sm leading-snug line-clamp-2 mt-2">
                         {resolveCleanDocTitle(doc.title, doc.rawText)}
                       </h3>
                       <div className="text-xs tabular mt-1" style={{ color: 'var(--text-muted)' }}>

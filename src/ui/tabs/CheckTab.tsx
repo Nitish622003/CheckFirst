@@ -244,7 +244,7 @@ export function CheckTab({
                 >
                   <FileUp className="w-5 h-5" />
                 </span>
-                <span className="text-[11.5px] font-semibold">Photo / PDF</span>
+                <span className="text-xs font-semibold">Photo / PDF</span>
                 <input
                   type="file"
                   accept="image/*,.pdf,.txt,.eml,.apk,application/vnd.android.package-archive"
@@ -267,7 +267,7 @@ export function CheckTab({
                 >
                   <QrCode className="w-5 h-5" />
                 </span>
-                <span className="text-[11.5px] font-semibold">Scan QR</span>
+                <span className="text-xs font-semibold">Scan QR</span>
               </button>
 
               <button
@@ -281,7 +281,7 @@ export function CheckTab({
                 >
                   <ClipboardPaste className="w-5 h-5" />
                 </span>
-                <span className="text-[11.5px] font-semibold">Paste</span>
+                <span className="text-xs font-semibold">Paste</span>
               </button>
 
               <label className="tactile flex flex-col items-center gap-1.5 cursor-pointer">
@@ -291,7 +291,7 @@ export function CheckTab({
                 >
                   <FileWarning className="w-5 h-5" />
                 </span>
-                <span className="text-[11.5px] font-semibold">APK Scan</span>
+                <span className="text-xs font-semibold">APK Scan</span>
                 <input
                   type="file"
                   accept=".apk,application/vnd.android.package-archive"
@@ -630,13 +630,13 @@ export function CheckTab({
                   <div className="text-xs font-bold mt-0.5">{formatCheckKindLabel(report.kind)}</div>
                 </div>
                 <div className="px-3 py-2">
-                  <div className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>Signals Found</div>
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Signals Found</div>
                   <div className="text-xs font-bold tabular mt-0.5">
                     {report.findings.length} {report.findings.length === 1 ? 'point' : 'points'}
                   </div>
                 </div>
                 <div className="px-3 py-2">
-                  <div className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>Links / Dates</div>
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Links / Dates</div>
                   <div className="text-xs font-bold tabular mt-0.5">
                     {report.urlXRay.length} URL · {report.deadlineHints.length} Date
                   </div>
@@ -915,7 +915,7 @@ export function CheckTab({
                             <span className="mono-tabular" style={{ color: 'var(--accent)' }}>{d.code}</span> — {d.meaning}
                           </div>
                           {d.context && (
-                            <div className="text-[10px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                            <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
                               {d.context}
                             </div>
                           )}
@@ -935,7 +935,7 @@ export function CheckTab({
                     </div>
                   )}
 
-                  <div className="text-[10px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                     {report.careSummary.disclaimer}
                   </div>
                 </div>

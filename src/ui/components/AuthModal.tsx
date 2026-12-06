@@ -290,7 +290,7 @@ export function AuthModal({
               <Shield className="w-4 h-4" style={{ color: 'var(--accent)' }} />
               App Privacy PIN &amp; Zero-Knowledge Sync
             </span>
-            <span className="mono-tabular text-[10px] uppercase" style={{ color: pinEnabled ? 'var(--safe-fg)' : 'var(--text-muted)' }}>
+            <span className="text-[11px] font-semibold" style={{ color: pinEnabled ? 'var(--safe-fg)' : 'var(--text-muted)' }}>
               {pinEnabled ? 'PIN Active' : 'No PIN'}
             </span>
           </div>

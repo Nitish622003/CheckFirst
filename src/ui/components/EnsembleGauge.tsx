@@ -76,7 +76,7 @@ export function EnsembleGauge({ ensemble, riskLevel }: EnsembleGaugeProps) {
           <span ref={numRef} className="text-base font-bold leading-none">
             {ensemble.finalScore}
           </span>
-          <span className="text-[10.5px] font-medium mt-0.5" style={{ color: 'var(--text-muted)' }}>
+          <span className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--text-muted)' }}>
             Risk
           </span>
         </div>

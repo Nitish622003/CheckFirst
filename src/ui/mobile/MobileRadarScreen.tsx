@@ -325,10 +325,10 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                 <div className="flex items-start gap-3 min-w-0 flex-1">
                   <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
                   <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-[14px] leading-snug line-clamp-2">{item.title}</div>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    <div className="font-semibold text-sm leading-snug line-clamp-2">{item.title}</div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                       <span
-                        className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold"
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold"
                         style={{
                           backgroundColor: isDone ? 'var(--bg-subtle)' : cd.urgent ? 'var(--danger-bg)' : 'var(--safe-bg)',
                           color: isDone ? 'var(--text-muted)' : cd.urgent ? 'var(--danger-fg)' : 'var(--safe-fg)',
@@ -345,7 +345,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
 
                 <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
                   {item.amountMinor ? (
-                    <span className="tabular text-[14px] font-bold">
+                    <span className="tabular text-sm font-bold leading-snug">
                       {formatMinorCurrency(item.amountMinor, item.currency)}
                     </span>
                   ) : null}

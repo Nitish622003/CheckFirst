@@ -313,7 +313,7 @@ export function QrScannerModal({ open, onClose, onInspectInCheck, onToast }: QrS
 
               {inspection.upiDetails && (
                 <div className="surface-subtle p-3 space-y-1.5 text-xs">
-                  <div className="font-semibold uppercase tracking-wider text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  <div className="font-semibold text-xs" style={{ color: 'var(--text-muted)' }}>
                     Decoded UPI Payment Details
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mono-tabular text-[11px]">

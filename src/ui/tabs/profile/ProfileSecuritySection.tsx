@@ -261,7 +261,7 @@ export function ProfileSecuritySection({
                           </div>
                           <div className="min-w-0">
                             <div className="font-semibold text-xs truncate">{t.name}</div>
-                            <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>{t.era}</div>
+                            <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>{t.era}</div>
                           </div>
                         </div>
                         {selected && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}

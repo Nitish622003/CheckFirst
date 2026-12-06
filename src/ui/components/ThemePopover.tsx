@@ -56,7 +56,7 @@ export function ThemePopover({ open, activeTheme, onSelectTheme, onClose }: Them
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs font-semibold truncate">{t.name}</div>
-                    <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                       {t.era}
                     </div>
                   </div>

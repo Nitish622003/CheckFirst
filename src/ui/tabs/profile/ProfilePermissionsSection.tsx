@@ -152,7 +152,7 @@ export function ProfilePermissionsSection({
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold">DNS Shield</span>
                 <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                   style={{
                     backgroundColor: nativeStatus.dnsShieldActive ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                     color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-muted)',
@@ -185,7 +185,7 @@ export function ProfilePermissionsSection({
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold">Auto-Save Bills</span>
                 <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                   style={{
                     backgroundColor: autoFileEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                     color: autoFileEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
@@ -207,7 +207,7 @@ export function ProfilePermissionsSection({
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold">Screen Privacy Lock</span>
                 <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                   style={{
                     backgroundColor: nativeStatus.flagSecureEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                     color: nativeStatus.flagSecureEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',

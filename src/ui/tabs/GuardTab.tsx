@@ -271,15 +271,17 @@ export function GuardTab({
             triggerHaptic(6);
             void onRefreshThreatFeed();
           }}
-          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1 hover:bg-black/5"
+          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1.5 hover:bg-black/5"
         >
-          <div className="flex items-center justify-between gap-1 w-full">
-            <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Blocklist</span>
+          <div className="flex items-center justify-between gap-1 w-full h-4">
+            <span className="text-[11px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>Blocklist</span>
             <RefreshCw className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
           </div>
-          <div className="text-base sm:text-lg font-bold tabular">{threatFeedInfo.domains || 12} Sites</div>
-          <div className="flex items-center gap-1 text-[11px] font-semibold" style={{ color: 'var(--safe-fg)' }}>
-            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--safe-fg)' }} />
+          <div className="h-7 flex items-center text-base sm:text-lg font-bold leading-none tabular">
+            {threatFeedInfo.domains || 12} Sites
+          </div>
+          <div className="h-4 flex items-center gap-1.5 text-[11px] font-semibold leading-none" style={{ color: 'var(--safe-fg)' }}>
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--safe-fg)' }} />
             <span>{threatFeedInfo.verified ? 'Verified' : 'Ready'}</span>
           </div>
         </button>
@@ -293,11 +295,11 @@ export function GuardTab({
             triggerHaptic(8);
             void handleToggleDns();
           }}
-          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1"
+          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1.5"
           style={nativeStatus.dnsShieldActive ? { backgroundColor: 'var(--safe-bg)' } : undefined}
         >
-          <div className="flex items-center justify-between gap-1 w-full">
-            <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>DNS Shield</span>
+          <div className="flex items-center justify-between gap-1 w-full h-4">
+            <span className="text-[11px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>DNS Shield</span>
             <span
               className="w-7 h-4 rounded-full p-0.5 flex items-center transition-colors shrink-0"
               style={{
@@ -313,12 +315,12 @@ export function GuardTab({
             </span>
           </div>
           <div
-            className="text-base sm:text-lg font-bold"
+            className="h-7 flex items-center text-base sm:text-lg font-bold leading-none"
             style={{ color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-main)' }}
           >
             {nativeStatus.dnsShieldActive ? 'On' : 'Off'}
           </div>
-          <div className="text-[11px]" style={{ color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-muted)' }}>
+          <div className="h-4 flex items-center text-[11px] leading-none" style={{ color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-muted)' }}>
             {nativeStatus.dnsShieldActive ? (nativeStatus.isNativeAndroid ? 'VPN Active' : 'Web Filter') : 'Tap to toggle'}
           </div>
         </button>
@@ -329,13 +331,13 @@ export function GuardTab({
             triggerHaptic(6);
             onOpenPermissions();
           }}
-          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1 hover:bg-black/5"
+          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1.5 hover:bg-black/5"
         >
-          <div className="flex items-center justify-between gap-1 w-full">
-            <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Smart AI</span>
+          <div className="flex items-center justify-between gap-1 w-full h-4">
+            <span className="text-[11px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>Smart AI</span>
             <ChevronRight className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
           </div>
-          <div className="text-base sm:text-lg font-bold flex items-center gap-1.5">
+          <div className="h-7 flex items-center gap-1.5 text-base sm:text-lg font-bold leading-none">
             <Cpu className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
             <span>
               {neuralStatus.state === 'ready'
@@ -345,7 +347,7 @@ export function GuardTab({
                   : `${neuralStatus.progressPct || 15}%`}
             </span>
           </div>
-          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+          <div className="h-4 flex items-center text-[11px] leading-none" style={{ color: 'var(--text-muted)' }}>
             100% offline
           </div>
         </button>
@@ -420,7 +422,7 @@ export function GuardTab({
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-semibold">DNS Scam Blocker</span>
                 <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                   style={{
                     backgroundColor: nativeStatus.dnsShieldActive ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                     color: nativeStatus.dnsShieldActive ? 'var(--safe-fg)' : 'var(--text-muted)',
@@ -451,7 +453,7 @@ export function GuardTab({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs font-semibold">Safe-Link Relay</span>
                   <span
-                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                     style={{
                       backgroundColor: nativeStatus.silentPassEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                       color: nativeStatus.silentPassEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
@@ -502,7 +504,7 @@ export function GuardTab({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs font-semibold">Notification Guard</span>
                   <span
-                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                     style={{
                       backgroundColor: nativeStatus.notifScannerEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                       color: nativeStatus.notifScannerEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
@@ -555,7 +557,7 @@ export function GuardTab({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs font-semibold">Screenshot Auto-Scan</span>
                   <span
-                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                     style={{
                       backgroundColor: nativeStatus.screenshotWatcherEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                       color: nativeStatus.screenshotWatcherEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
@@ -599,7 +601,7 @@ export function GuardTab({
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-semibold">Auto-Save Bills &amp; Dates</span>
                 <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                   style={{
                     backgroundColor: autoFileEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                     color: autoFileEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
@@ -629,7 +631,7 @@ export function GuardTab({
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-semibold">Screen Privacy Lock</span>
                 <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                  className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                   style={{
                     backgroundColor: nativeStatus.flagSecureEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                     color: nativeStatus.flagSecureEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',
@@ -665,7 +667,7 @@ export function GuardTab({
               Override false alarms or block custom scam domains &amp; UPI IDs
             </p>
           </div>
-          <span className="pill-atelier px-2 py-0.5 text-[10.5px] font-semibold surface-subtle tabular">
+          <span className="pill-atelier px-2.5 py-0.5 text-[11px] font-semibold surface-subtle tabular">
             {trustLists.allowlist.length + trustLists.blocklist.length} Rules
           </span>
         </div>

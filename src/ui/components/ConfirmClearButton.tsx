@@ -49,7 +49,7 @@ export function ConfirmClearButton({
         void onConfirm();
       }}
       className={`tactile pill-atelier font-semibold flex items-center gap-1 shrink-0 disabled:opacity-45 ${
-        compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]'
+        compact ? 'px-2.5 py-0.5 text-[11px]' : 'px-3 py-1 text-xs'
       }`}
       style={{
         backgroundColor: armed ? 'var(--danger-fg)' : 'var(--danger-bg)',

@@ -514,13 +514,21 @@ export function MobileVaultScreen({
                         </span>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="text-[14px] font-semibold leading-snug line-clamp-2">
+                        <div className="text-sm font-semibold leading-snug line-clamp-2">
                           {displayTitle}
                         </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                          <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold surface-subtle" style={{ color: 'var(--text-main)' }}>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold surface-subtle" style={{ color: 'var(--text-main)' }}>
                             {formatDocTypeLabel(doc.docType)}
                           </span>
+                          {doc.pinned && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold"
+                              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                            >
+                              <Pin className="w-2.5 h-2.5" /> Pinned
+                            </span>
+                          )}
                           {doc.merchant && <span>{doc.merchant}</span>}
                           {doc.merchant && dateLabel && <span aria-hidden="true">·</span>}
                           {dateLabel && <span className="tabular">{dateLabel}</span>}
@@ -528,23 +536,13 @@ export function MobileVaultScreen({
                       </div>
                     </div>
 
-                    {(doc.amountMinor || doc.pinned) && (
-                      <div className="shrink-0 flex flex-col items-end gap-1.5 pt-0.5">
-                        {doc.amountMinor ? (
-                          <span className="tabular text-[14px] font-bold">
-                            {formatMinorCurrency(doc.amountMinor, doc.currency)}
-                          </span>
-                        ) : null}
-                        {doc.pinned && (
-                          <span
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold"
-                            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                          >
-                            <Pin className="w-2.5 h-2.5" /> Pinned
-                          </span>
-                        )}
+                    {doc.amountMinor ? (
+                      <div className="shrink-0 pt-0.5 text-right">
+                        <span className="tabular text-sm font-bold leading-snug">
+                          {formatMinorCurrency(doc.amountMinor, doc.currency)}
+                        </span>
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 );
               })}

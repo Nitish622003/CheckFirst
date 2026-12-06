@@ -166,7 +166,7 @@ export function ProfileOverviewSection({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <span
-                className="pill-atelier px-2 py-0.5 text-[10px] font-semibold"
+                className="pill-atelier px-2 py-0.5 text-[11px] font-semibold"
                 style={{
                   backgroundColor: neuralStatus.state === 'error' ? 'var(--warn-bg)' : 'var(--safe-bg)',
                   color: neuralStatus.state === 'error' ? 'var(--warn-fg)' : 'var(--safe-fg)',
@@ -202,7 +202,7 @@ export function ProfileOverviewSection({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <span
-                className="pill-atelier px-2 py-0.5 text-[10px] font-semibold"
+                className="pill-atelier px-2 py-0.5 text-[11px] font-semibold"
                 style={{
                   backgroundColor: pinEnabled ? 'var(--safe-bg)' : 'var(--bg-subtle)',
                   color: pinEnabled ? 'var(--safe-fg)' : 'var(--text-muted)',

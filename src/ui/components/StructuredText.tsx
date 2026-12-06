@@ -66,9 +66,13 @@ export function StructuredText({
 
   if (parts.length === 1) {
     return (
-      <p className={className} style={textStyle}>
-        {renderPoint(parts[0])}
-      </p>
+      <div className={`flex items-start gap-2 ${className}`} style={textStyle}>
+        <span
+          className="w-1.5 h-1.5 rounded-full shrink-0 mt-[0.42rem]"
+          style={{ backgroundColor: dotColor }}
+        />
+        <span className="min-w-0 flex-1">{renderPoint(parts[0])}</span>
+      </div>
     );
   }
 

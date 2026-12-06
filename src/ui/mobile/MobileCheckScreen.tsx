@@ -223,7 +223,7 @@ export function MobileCheckScreen({
         <>
           <div className="flex items-center justify-between gap-2 px-0.5">
             <div>
-              <h1 className="text-[22px] font-bold tracking-tight leading-tight">Check before you act</h1>
+              <h1 className="text-xl font-bold tracking-tight leading-tight">Check before you act</h1>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Paste text, links, bills, or scan QR</p>
             </div>
             <span
@@ -467,7 +467,7 @@ export function MobileCheckScreen({
                     >
                       <span className="w-2 h-2 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
                       <div className="min-w-0 flex-1">
-                        <div className="text-[13px] font-semibold leading-snug line-clamp-1">{h.headline}</div>
+                        <div className="text-sm font-semibold leading-snug line-clamp-1">{h.headline}</div>
                         <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
                           {formatCheckKindLabel(h.kind)} · {formatShortDate(h.analyzedAtUtc)} · {h.snippet}
                         </div>
@@ -839,7 +839,7 @@ export function MobileCheckScreen({
                     <div className="pt-2 pl-4 space-y-1.5 text-xs">
                       <StructuredText text={f.detail} compact className="text-xs leading-relaxed" dotColor={dotColor} />
                       {f.excerpt && (
-                        <div className="mono-tabular text-[10px] surface-subtle px-2.5 py-1.5 rounded-lg break-words">
+                        <div className="mono-tabular text-[11px] surface-subtle px-2.5 py-1.5 rounded-lg break-words">
                           {f.excerpt}
                         </div>
                       )}
