@@ -47,12 +47,49 @@ import {
 } from './platform/nativeShieldBridge';
 import { applyTheme, THEME_CATALOG } from './themes/themes';
 import { ProfilePopover } from './ui/components/ProfilePopover';
+import { OnboardingModal, hasCompletedOnboarding } from './ui/components/OnboardingModal';
+import { SkeletonCards } from './ui/components/SkeletonLoader';
 import { ThemePopover } from './ui/components/ThemePopover';
 import { ToastBanner } from './ui/components/ToastBanner';
 import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import type { ProfileSection } from './ui/tabs/ProfileTab';
+
+const SAMPLE_TOUR_CHECK_TEXT =
+  'URGENT: Your HDFC Bank account will be blocked in 2 hrs. Update your PAN & KYC at http://hdfc-kyc-verify.xyz/login?utm_source=sms or share OTP.';
+
+export function parsePwaLaunchIntent(search: string): PendingShieldPayload | null {
+  if (!search) return null;
+  const params = new URLSearchParams(search);
+  const sharedTitle = params.get('title')?.trim() ?? '';
+  const sharedText = params.get('text')?.trim() ?? '';
+  const sharedUrl = params.get('url')?.trim() ?? '';
+  const sharedParts = Array.from(new Set([sharedTitle, sharedText, sharedUrl].filter(Boolean)));
+  if (sharedParts.length > 0) {
+    return { kind: 'text', text: sharedParts.join('\n') };
+  }
+
+  const tabParam = params.get('tab');
+  const toolParam = params.get('tool');
+  if (tabParam === 'check' || tabParam === 'radar' || tabParam === 'vault' || tabParam === 'guard' || tabParam === 'shield') {
+    return {
+      kind: 'shortcut',
+      shortcutTab: tabParam === 'guard' ? 'shield' : tabParam,
+      ...(toolParam === 'qr' || toolParam === 'paste' ? { shortcutTool: toolParam } : {}),
+    };
+  }
+  return null;
+}
+
+function decodeBase64ToFile(base64Data: string, fileName: string, mimeType: string): File {
+  const binary = atob(base64Data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new File([bytes], fileName, { type: mimeType || 'application/octet-stream' });
+}
 
 const CheckTab = lazy(() => import('./ui/tabs/CheckTab').then((m) => ({ default: m.CheckTab })));
 const MobileCheckScreen = lazy(() =>
@@ -114,7 +151,11 @@ export function App() {
   const [checkSeedText, setCheckSeedText] = useState<string | undefined>(undefined);
   const [gatekeeperUrl, setGatekeeperUrl] = useState<string | null>(null);
   const [nativeApkReport, setNativeApkReport] = useState<AnalysisReport | null>(null);
+  const [sharedCheckFile, setSharedCheckFile] = useState<{ id: number; file: File } | null>(null);
   const [shortcutTrigger, setShortcutTrigger] = useState<{ id: number; tool: 'qr' | 'paste' } | null>(null);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [ptrRefreshing, setPtrRefreshing] = useState(false);
   const [pinHash, setPinHash] = useState<string>('');
   const [biometricEnabled, setBiometricEnabled] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
@@ -127,6 +168,8 @@ export function App() {
 
   const stageRef = useRef<HTMLElement>(null);
   const mobileScrollRef = useRef<HTMLDivElement>(null);
+  const pullStartYRef = useRef<number | null>(null);
+  const pwaQueryHandledRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
   const bgHiddenAtRef = useRef<number | null>(null);
   const pinHashRef = useRef<string>('');
@@ -362,6 +405,17 @@ export function App() {
         setNativeApkReport(rep);
         setMobileCheckPane('report');
         setTab('check');
+      } else if (pendingIntent.kind === 'file' && pendingIntent.base64Data) {
+        const sharedFile = decodeBase64ToFile(
+          pendingIntent.base64Data,
+          pendingIntent.fileName ?? 'shared-document',
+          pendingIntent.mimeType ?? 'application/octet-stream'
+        );
+        setGatekeeperUrl(null);
+        setNativeApkReport(null);
+        setSharedCheckFile({ id: Date.now(), file: sharedFile });
+        setMobileCheckPane('report');
+        setTab('check');
       } else if (pendingIntent.kind === 'shortcut') {
         if (pendingIntent.shortcutTab === 'shield') {
           setTab('guard');
@@ -418,6 +472,12 @@ export function App() {
             openInCheck: c.kind === 'scam_alert',
           }))
         );
+      }
+      const pwaIntent = !pwaQueryHandledRef.current ? parsePwaLaunchIntent(window.location.search) : null;
+      if (pwaIntent) {
+        pwaQueryHandledRef.current = true;
+        window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
+        await applyPendingIntent(pwaIntent);
       }
       const extItem = parseAutoIngestFromUrlHash();
       if (extItem) {
@@ -494,6 +554,9 @@ export function App() {
       await Promise.all([refreshVault('', 'all', false), refreshRadar()]);
       if (session) {
         await services.sync.syncNow(session, services.vault);
+      }
+      if (!hasCompletedOnboarding()) {
+        setOnboardingOpen(true);
       }
       setReady(true);
     }
@@ -710,8 +773,27 @@ export function App() {
   ];
 
   function selectMainTab(next: 'check' | 'radar' | 'guard' | 'vault') {
+    if (tab === next) {
+      mobileScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      if (next === 'check') {
+        setMobileCheckPane('input');
+      }
+      return;
+    }
     lastMainTabRef.current = next;
     setTab(next);
+  }
+
+  async function runPullToRefresh() {
+    if (ptrRefreshing) return;
+    setPtrRefreshing(true);
+    triggerHaptic(10);
+    try {
+      await Promise.all([refreshVault(), refreshRadar(), refreshThreatFeed()]);
+      showToast('Updated on-device Vault & Radar');
+    } finally {
+      setPtrRefreshing(false);
+    }
   }
 
   function openProfileHub(nextSection: ProfileSection = 'overview') {
@@ -926,8 +1008,53 @@ export function App() {
 
       <div
         ref={mobileScrollRef}
+        onTouchStart={(e) => {
+          if (!isMobile || ptrRefreshing) return;
+          if ((mobileScrollRef.current?.scrollTop ?? 0) <= 2) {
+            pullStartYRef.current = e.touches[0]?.clientY ?? null;
+          } else {
+            pullStartYRef.current = null;
+          }
+        }}
+        onTouchMove={(e) => {
+          if (!isMobile || pullStartYRef.current === null || ptrRefreshing) return;
+          if ((mobileScrollRef.current?.scrollTop ?? 0) > 2) {
+            pullStartYRef.current = null;
+            setPullDistance(0);
+            return;
+          }
+          const delta = (e.touches[0]?.clientY ?? pullStartYRef.current) - pullStartYRef.current;
+          if (delta > 0) {
+            setPullDistance(Math.min(76, Math.round(delta * 0.48)));
+          } else {
+            setPullDistance(0);
+          }
+        }}
+        onTouchEnd={() => {
+          if (pullStartYRef.current === null) return;
+          pullStartYRef.current = null;
+          const shouldRefresh = pullDistance >= 52;
+          setPullDistance(0);
+          if (shouldRefresh) {
+            void runPullToRefresh();
+          }
+        }}
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain lg:overflow-visible flex flex-col min-w-0"
       >
+        {(pullDistance > 14 || ptrRefreshing) && (
+          <div className="lg:hidden flex justify-center pt-2 pb-1 shrink-0">
+            <span
+              className="pill-atelier px-3 py-1 text-[11px] font-semibold"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              {ptrRefreshing
+                ? 'Refreshing...'
+                : pullDistance >= 52
+                  ? 'Release to refresh'
+                  : 'Pull to refresh'}
+            </span>
+          </div>
+        )}
         <main ref={stageRef} className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 lg:py-6">
           {ready && pendingExternalIngest && (
             <div
@@ -966,18 +1093,10 @@ export function App() {
             </div>
           )}
           {!ready ? (
-            <div className="card-atelier p-6 text-sm" style={{ color: 'var(--text-muted)' }}>
-              Loading vault...
-            </div>
+            <SkeletonCards count={4} />
           ) : (
             <ErrorBoundary key={tab} scope={`${tab.charAt(0).toUpperCase()}${tab.slice(1)} screen`}>
-              <Suspense
-                fallback={
-                  <div className="surface-subtle p-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                    Loading section...
-                  </div>
-                }
-              >
+              <Suspense fallback={<SkeletonCards count={3} />}>
               {tab === 'check' ? (
                 isMobile ? (
                   <MobileCheckScreen
@@ -990,6 +1109,7 @@ export function App() {
                     initialText={checkSeedText}
                     gatekeeperUrl={gatekeeperUrl}
                     nativeApkReport={nativeApkReport}
+                    sharedFile={sharedCheckFile}
                     pane={mobileCheckPane}
                     onPaneChange={setMobileCheckPane}
                     shortcutTrigger={shortcutTrigger}
@@ -1010,6 +1130,7 @@ export function App() {
                     initialText={checkSeedText}
                     gatekeeperUrl={gatekeeperUrl}
                     nativeApkReport={nativeApkReport}
+                    sharedFile={sharedCheckFile}
                     mobilePane={mobileCheckPane}
                     onMobilePaneChange={setMobileCheckPane}
                     shortcutTrigger={shortcutTrigger}
@@ -1154,6 +1275,7 @@ export function App() {
                   onSetPin={handleSetPin}
                   onToggleBiometric={handleToggleBiometric}
                   onSetSyncPassphrase={handleSetSyncPassphrase}
+                  onStartTour={() => setOnboardingOpen(true)}
                   onToast={showToast}
                 />
               )}
@@ -1234,6 +1356,18 @@ export function App() {
       />
 
       <ToastBanner toast={toast} activeTheme={theme} onDismiss={() => setToast(null)} />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+        onTrySampleScan={() => {
+          setGatekeeperUrl(null);
+          setNativeApkReport(null);
+          setCheckSeedText(SAMPLE_TOUR_CHECK_TEXT);
+          setMobileCheckPane('report');
+          setTab('check');
+        }}
+      />
     </div>
   );
 }

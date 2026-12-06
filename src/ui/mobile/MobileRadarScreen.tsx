@@ -298,8 +298,42 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
       )}
 
       {visibleDeadlines.length === 0 ? (
-        <div className="card-atelier rounded-2xl p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-          No deadlines in this filter. Tap + Add or scan a receipt.
+        <div className="card-atelier rounded-2xl p-6 text-center space-y-3">
+          <div
+            className="w-11 h-11 rounded-2xl mx-auto flex items-center justify-center"
+            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+          >
+            <Bell className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-sm font-bold">No deadlines in this filter</div>
+            <p className="text-xs leading-relaxed max-w-xs mx-auto" style={{ color: 'var(--text-muted)' }}>
+              Track free trials, return windows, warranties, and recurring bills before they auto-renew.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setShowAddSheet(true);
+              }}
+              className="tactile control-atelier px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Deadline
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                scanFileRef.current?.click();
+              }}
+              className="tactile control-atelier surface-subtle px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5"
+            >
+              <FileUp className="w-3.5 h-3.5" /> Scan Receipt
+            </button>
+          </div>
         </div>
       ) : (
         <div className="card-atelier rounded-2xl divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>

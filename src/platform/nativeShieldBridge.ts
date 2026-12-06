@@ -5,6 +5,8 @@ export interface PendingShieldPayload {
   url?: string;
   text?: string;
   fileName?: string;
+  mimeType?: string;
+  base64Data?: string;
   permissions?: string[];
   packageName?: string;
   signerSha256?: string;
@@ -60,6 +62,7 @@ interface CheckFirstShieldPlugin {
   openNotificationListenerSettings(): Promise<void>;
   setSystemBarTheme(options: { bgHex: string; isDark: boolean }): Promise<void>;
   setCanGoBack(options: { canGoBack: boolean }): Promise<void>;
+  performHaptic(options: { style?: 'light' | 'medium' | 'heavy' }): Promise<void>;
   requestCameraPermission(): Promise<{ granted: boolean }>;
   exportAndShareFile(options: {
     filename: string;
@@ -313,6 +316,10 @@ export async function addAndroidBackListener(cb: () => void): Promise<() => void
 }
 
 export function triggerHaptic(durationMs = 8): void {
+  if (isNativeAndroidApp()) {
+    const style = durationMs >= 14 ? 'heavy' : durationMs >= 9 ? 'medium' : 'light';
+    void NativeShield.performHaptic({ style }).catch(() => {});
+  }
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     try {
       navigator.vibrate(durationMs);

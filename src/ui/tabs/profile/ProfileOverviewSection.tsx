@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, FileText, History, Settings, Shield, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ChevronRight, FileText, History, Settings, Shield, ShieldCheck, Sparkles } from 'lucide-react';
 import type { NeuralStatus, UserSession } from '../../../core/domain/types';
 import { triggerHaptic } from '../../../platform/nativeShieldBridge';
 import type { ProfileSection } from '../ProfileTab';
@@ -12,6 +12,7 @@ interface ProfileOverviewSectionProps {
   onBackFromProfile: () => void;
   onSectionChange: (next: ProfileSection) => void;
   onOpenGuard: () => void;
+  onStartTour?: () => void;
 }
 
 export function ProfileOverviewSection({
@@ -23,6 +24,7 @@ export function ProfileOverviewSection({
   onBackFromProfile,
   onSectionChange,
   onOpenGuard,
+  onStartTour,
 }: ProfileOverviewSectionProps) {
   return (
     <div className="max-w-2xl mx-auto space-y-5 page-enter">
@@ -34,6 +36,19 @@ export function ProfileOverviewSection({
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Back
         </button>
+        {onStartTour && (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(6);
+              onStartTour();
+            }}
+            className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+          >
+            <Sparkles className="w-3.5 h-3.5" /> App Tour
+          </button>
+        )}
       </div>
 
       {/* CLEAN PROFILE CARD */}

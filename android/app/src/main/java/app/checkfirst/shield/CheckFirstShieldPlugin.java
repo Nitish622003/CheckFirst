@@ -11,12 +11,19 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.database.Cursor;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
+import android.os.CancellationSignal;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.util.Base64;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 import androidx.activity.result.ActivityResult;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -28,6 +35,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -51,6 +59,7 @@ import java.util.zip.ZipInputStream;
     }
 )
 public class CheckFirstShieldPlugin extends Plugin {
+    private static final int MAX_SHARED_FILE_BYTES = 12 * 1024 * 1024;
     private static JSObject pendingAction = null;
     private static WeakReference<CheckFirstShieldPlugin> activeInstance = new WeakReference<>(null);
     private static volatile boolean jsCanConsumeBack = false;
@@ -114,6 +123,17 @@ public class CheckFirstShieldPlugin extends Plugin {
             }
         }
 
+        if (Intent.ACTION_PROCESS_TEXT.equals(action)) {
+            CharSequence selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+            if (selected != null && selected.toString().trim().length() > 0) {
+                JSObject obj = new JSObject();
+                obj.put("kind", "text");
+                obj.put("text", selected.toString().trim());
+                pendingAction = obj;
+                return true;
+            }
+        }
+
         if (Intent.ACTION_SEND.equals(action)) {
             if ("text/plain".equalsIgnoreCase(type)) {
                 String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
@@ -135,9 +155,42 @@ public class CheckFirstShieldPlugin extends Plugin {
                     pendingAction = inspectApkUri(activity, stream);
                     return true;
                 }
+                String resolvedMime = type != null ? type : activity.getContentResolver().getType(stream);
+                if (resolvedMime != null && (resolvedMime.startsWith("image/") || "application/pdf".equalsIgnoreCase(resolvedMime))) {
+                    JSObject fileObj = readSharedFilePayload(activity, stream, name, resolvedMime);
+                    if (fileObj != null) {
+                        pendingAction = fileObj;
+                        return true;
+                    }
+                }
             }
         }
         return false;
+    }
+
+    private static JSObject readSharedFilePayload(Activity activity, Uri uri, String fileName, String mimeType) {
+        try (InputStream is = activity.getContentResolver().openInputStream(uri)) {
+            if (is == null) return null;
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[16384];
+            int total = 0;
+            int read;
+            while ((read = is.read(chunk)) != -1) {
+                total += read;
+                if (total > MAX_SHARED_FILE_BYTES) {
+                    return null;
+                }
+                buffer.write(chunk, 0, read);
+            }
+            JSObject obj = new JSObject();
+            obj.put("kind", "file");
+            obj.put("fileName", fileName != null && !fileName.isEmpty() ? fileName : "shared-document");
+            obj.put("mimeType", mimeType);
+            obj.put("base64Data", Base64.encodeToString(buffer.toByteArray(), Base64.NO_WRAP));
+            return obj;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private static String resolveFileName(Activity activity, Uri uri) {
@@ -435,6 +488,7 @@ public class CheckFirstShieldPlugin extends Plugin {
     @PluginMethod
     public void authenticateDeviceLock(PluginCall call) {
         Context ctx = getContext();
+        Activity activity = getActivity();
         KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
         if (km == null || !km.isDeviceSecure()) {
             JSObject out = new JSObject();
@@ -444,6 +498,58 @@ public class CheckFirstShieldPlugin extends Plugin {
             return;
         }
         String reason = call.getString("reason", "Unlock CheckFirst Privacy Vault");
+
+        if (activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            activity.runOnUiThread(() -> {
+                try {
+                    BiometricPrompt.Builder builder = new BiometricPrompt.Builder(activity)
+                        .setTitle("CheckFirst Vault")
+                        .setSubtitle(reason);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        builder.setAllowedAuthenticators(
+                            BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                | BiometricManager.Authenticators.BIOMETRIC_WEAK
+                                | BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                        );
+                    } else {
+                        builder.setDeviceCredentialAllowed(true);
+                    }
+                    BiometricPrompt prompt = builder.build();
+                    prompt.authenticate(
+                        new CancellationSignal(),
+                        ContextCompat.getMainExecutor(activity),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                                JSObject out = new JSObject();
+                                out.put("authenticated", true);
+                                call.resolve(out);
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                                JSObject out = new JSObject();
+                                out.put("authenticated", false);
+                                out.put("reason", errString != null ? errString.toString() : "Unlock cancelled.");
+                                call.resolve(out);
+                            }
+                        }
+                    );
+                } catch (Exception ex) {
+                    Intent confirmIntent = km.createConfirmDeviceCredentialIntent("CheckFirst Vault", reason);
+                    if (confirmIntent == null) {
+                        JSObject out = new JSObject();
+                        out.put("authenticated", false);
+                        out.put("reason", "Biometric prompt unavailable.");
+                        call.resolve(out);
+                        return;
+                    }
+                    startActivityForResult(call, confirmIntent, "onDeviceLockResult");
+                }
+            });
+            return;
+        }
+
         Intent confirmIntent = km.createConfirmDeviceCredentialIntent("CheckFirst Vault", reason);
         if (confirmIntent == null) {
             JSObject out = new JSObject();
@@ -558,9 +664,32 @@ public class CheckFirstShieldPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void performHaptic(PluginCall call) {
+        String style = call.getString("style", "light");
+        Activity activity = getActivity();
+        if (activity != null && activity.getWindow() != null) {
+            activity.runOnUiThread(() -> {
+                View decor = activity.getWindow().getDecorView();
+                int code = "heavy".equals(style) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ? HapticFeedbackConstants.REJECT
+                    : "medium".equals(style) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                        ? HapticFeedbackConstants.CONTEXT_CLICK
+                        : HapticFeedbackConstants.KEYBOARD_TAP;
+                decor.performHapticFeedback(code, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+            });
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void setSystemBarTheme(PluginCall call) {
-        String bgHex = call.getString("bgHex", "#F6F3EC");
+        String bgHex = call.getString("bgHex", "#F5F7FA");
         boolean isDark = Boolean.TRUE.equals(call.getBoolean("isDark", false));
+        NativeUrlFastGuard.prefs(getContext())
+            .edit()
+            .putString(NativeUrlFastGuard.KEY_THEME_BG_HEX, bgHex)
+            .putBoolean(NativeUrlFastGuard.KEY_THEME_IS_DARK, isDark)
+            .apply();
         if (getActivity() != null) {
             getActivity().runOnUiThread(() -> MainActivity.applySystemBars(getActivity(), bgHex, isDark));
         }

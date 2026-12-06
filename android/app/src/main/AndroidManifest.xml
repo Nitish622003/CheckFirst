@@ -45,6 +45,21 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
+            <!-- Photos / WhatsApp / Files Image & PDF OCR Share Sheet -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
+            <!-- Android Text Selection Toolbar ("CheckFirst") -->
+            <intent-filter android:label="CheckFirst">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
             <!-- Long-press App Shortcuts & Quick Tile Deep Links -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

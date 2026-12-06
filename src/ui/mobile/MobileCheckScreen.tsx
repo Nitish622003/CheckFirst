@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -94,6 +94,7 @@ interface MobileCheckScreenProps {
   initialText?: string;
   gatekeeperUrl?: string | null;
   nativeApkReport?: AnalysisReport | null;
+  sharedFile?: { id: number; file: File } | null;
   pane: 'input' | 'report';
   onPaneChange: (pane: 'input' | 'report') => void;
   shortcutTrigger?: { id: number; tool: 'qr' | 'paste' } | null;
@@ -114,6 +115,7 @@ export function MobileCheckScreen({
   initialText,
   gatekeeperUrl,
   nativeApkReport,
+  sharedFile,
   pane,
   onPaneChange,
   shortcutTrigger,
@@ -125,6 +127,7 @@ export function MobileCheckScreen({
 }: MobileCheckScreenProps) {
   const [expandedFindingIdx, setExpandedFindingIdx] = useState<number | null>(null);
   const [showReplyPreview, setShowReplyPreview] = useState(false);
+  const [clipboardPeek, setClipboardPeek] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const apkInputRef = useRef<HTMLInputElement>(null);
@@ -169,6 +172,7 @@ export function MobileCheckScreen({
     initialText,
     gatekeeperUrl,
     nativeApkReport,
+    sharedFile,
     shortcutTrigger,
     shouldSwitchOnSeed: pane === 'report',
     onSwitchToReport: () => onPaneChange('report'),
@@ -181,6 +185,32 @@ export function MobileCheckScreen({
     onHistoryAdded,
     onToast,
   });
+
+  useEffect(() => {
+    let active = true;
+    async function peekGrantedClipboard() {
+      try {
+        if (!navigator.permissions?.query || !navigator.clipboard?.readText) return;
+        const status = await navigator.permissions.query({ name: 'clipboard-read' as PermissionName });
+        if (status.state !== 'granted') return;
+        const clip = (await navigator.clipboard.readText()).trim();
+        if (!active || clip.length < 8 || clip === inputText.trim()) {
+          if (active) setClipboardPeek(null);
+          return;
+        }
+        setClipboardPeek(clip);
+      } catch {
+        // Ignore when browser restricts passive clipboard read
+      }
+    }
+    void peekGrantedClipboard();
+    const onFocus = () => void peekGrantedClipboard();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [inputText]);
 
   return (
     <div className="space-y-4">
@@ -312,6 +342,31 @@ export function MobileCheckScreen({
               <span className="text-[11px] font-medium">.APK Guard</span>
             </button>
           </div>
+
+          {clipboardPeek && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(8);
+                setInputText(clipboardPeek);
+                setClipboardPeek(null);
+                void executeAnalysis(clipboardPeek, preferredMode, true, true);
+                onPaneChange('report');
+              }}
+              className="tactile w-full card-atelier rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left"
+              style={{ backgroundColor: 'var(--accent-soft)' }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <ClipboardPaste className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+                <span className="text-xs font-medium truncate" style={{ color: 'var(--text-main)' }}>
+                  Check copied snippet: {clipboardPeek.slice(0, 56)}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold shrink-0" style={{ color: 'var(--accent)' }}>
+                Analyze
+              </span>
+            </button>
+          )}
 
           {ocrProgress && (
             <div className="surface-subtle p-3 rounded-2xl space-y-1.5">

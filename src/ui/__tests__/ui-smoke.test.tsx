@@ -12,7 +12,10 @@ import { DocumentEditForm } from '../components/DocumentEditForm';
 import { DeadlineEditForm } from '../components/DeadlineEditForm';
 import { PrivacyLockOverlay } from '../components/PrivacyLockOverlay';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { SkeletonCards } from '../components/SkeletonLoader';
+import { hasCompletedOnboarding, OnboardingModal } from '../components/OnboardingModal';
 import { hasOpenPortal, Portal, tryCloseTopPortal } from '../components/Portal';
+import { parsePwaLaunchIntent } from '../../App';
 import { CheckTab } from '../tabs/CheckTab';
 import { GuardTab } from '../tabs/GuardTab';
 import { RadarTab } from '../tabs/RadarTab';
@@ -348,5 +351,108 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
       />
     );
     expect(guardRulesHtml).toContain('My Allow &amp; Block Rules');
+
+    const skeletonHtml = renderToStaticMarkup(<SkeletonCards count={2} />);
+    expect(skeletonHtml).toContain('aria-busy="true"');
+    expect((skeletonHtml.match(/card-atelier/g) ?? []).length).toBe(2);
+
+    expect(hasCompletedOnboarding()).toBe(false);
+    expect(
+      renderToStaticMarkup(<OnboardingModal open={false} onClose={noop} onTrySampleScan={noop} />)
+    ).toBe('');
+
+    expect(parsePwaLaunchIntent('?tab=check&tool=qr')).toEqual({
+      kind: 'shortcut',
+      shortcutTab: 'check',
+      shortcutTool: 'qr',
+    });
+    expect(parsePwaLaunchIntent('?tab=radar')).toEqual({
+      kind: 'shortcut',
+      shortcutTab: 'radar',
+    });
+    expect(parsePwaLaunchIntent('?title=Alert&text=Check+this&url=https://example.com')).toEqual({
+      kind: 'text',
+      text: 'Alert\nCheck this\nhttps://example.com',
+    });
+    expect(parsePwaLaunchIntent('')).toBeNull();
+
+    const emptyVaultHtml = renderToStaticMarkup(
+      <MobileVaultScreen
+        services={services}
+        neuralStatus={{ state: 'ready', progressPct: 100, detail: 'Active', modelName: 'MiniLM' }}
+        documents={[]}
+        deadlines={[]}
+        checkHistory={[]}
+        query=""
+        filterType="all"
+        pinnedOnly={false}
+        autoFileEnabled={true}
+        onToggleAutoFile={noop}
+        onGmailAutoSync={noopAsync}
+        onDisconnectGmail={noop}
+        onScanScreenshotsNow={noopAsync}
+        onQueryChange={noop}
+        onFilterChange={noop}
+        onPinnedOnlyChange={noop}
+        onRefresh={noopAsync}
+        onClearDocuments={noopAsync}
+        onClearHistory={noopAsync}
+        onSendToCheck={noop}
+        onToast={noop}
+      />
+    );
+    expect(emptyVaultHtml).toContain('Your Vault is ready');
+    expect(emptyVaultHtml).toContain('Scan Document');
+
+    const emptyRadarHtml = renderToStaticMarkup(
+      <MobileRadarScreen
+        services={services}
+        deadlines={[]}
+        onRefresh={noopAsync}
+        onClearDeadlines={noopAsync}
+        onToast={noop}
+      />
+    );
+    expect(emptyRadarHtml).toContain('No deadlines in this filter');
+    expect(emptyRadarHtml).toContain('Add Deadline');
+
+    const profileTourHtml = renderToStaticMarkup(
+      <ProfileTab
+        section="overview"
+        onSectionChange={noop}
+        onBackFromProfile={noop}
+        services={services}
+        user={null}
+        syncStatus={services.sync.getStatus()}
+        neuralStatus={{ state: 'ready', progressPct: 100, detail: 'Active', modelName: 'MiniLM' }}
+        activeTheme="atelier-ivory"
+        pinEnabled={false}
+        biometricEnabled={true}
+        hasSyncPassphrase={false}
+        autoFileEnabled={true}
+        documents={[]}
+        checkHistory={[]}
+        query=""
+        onToggleAutoFile={noop}
+        onGmailAutoSync={noopAsync}
+        onDisconnectGmail={noop}
+        onScanScreenshotsNow={noopAsync}
+        onQueryChange={noop}
+        onRefresh={noopAsync}
+        onClearHistory={noopAsync}
+        onSendToCheck={noop}
+        onOpenGuard={noop}
+        onOpenVault={noop}
+        onSelectTheme={noopAsync}
+        onRestored={noopAsync}
+        onSyncNow={noopAsync}
+        onSetPin={noopAsync}
+        onToggleBiometric={noopAsync}
+        onSetSyncPassphrase={noopAsync}
+        onStartTour={noop}
+        onToast={noop}
+      />
+    );
+    expect(profileTourHtml).toContain('App Tour');
   });
 });

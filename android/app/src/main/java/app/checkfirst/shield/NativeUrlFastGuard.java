@@ -41,6 +41,8 @@ public final class NativeUrlFastGuard {
     public static final String KEY_BLOOM_B64 = "threat_bloom_b64";
     public static final String KEY_BLOOM_BITS = "threat_bloom_bits";
     public static final String KEY_BLOOM_HASHES = "threat_bloom_hashes";
+    public static final String KEY_THEME_BG_HEX = "theme_bg_hex";
+    public static final String KEY_THEME_IS_DARK = "theme_is_dark";
 
     // Matches src/core/engines/threatFeedKey.ts (Ed25519 SPKI DER Base64)
     public static final String THREAT_FEED_PUBLIC_KEY_B64 =

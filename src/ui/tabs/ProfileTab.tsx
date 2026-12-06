@@ -48,6 +48,7 @@ interface ProfileTabProps {
   onSetPin: (pin: string | null) => Promise<void>;
   onToggleBiometric: (next: boolean) => Promise<void>;
   onSetSyncPassphrase: (pass: string) => Promise<void>;
+  onStartTour?: () => void;
   onToast: (msg: string, undoAction?: () => Promise<void>) => void;
 }
 
@@ -83,6 +84,7 @@ export function ProfileTab({
   onSetPin,
   onToggleBiometric,
   onSetSyncPassphrase,
+  onStartTour,
   onToast,
 }: ProfileTabProps) {
   const [nativeStatus, setNativeStatus] = useState<ShieldStatusNative>({
@@ -116,6 +118,7 @@ export function ProfileTab({
         onBackFromProfile={onBackFromProfile}
         onSectionChange={onSectionChange}
         onOpenGuard={onOpenGuard}
+        onStartTour={onStartTour}
       />
     );
   }

@@ -35,6 +35,7 @@ export interface UseCheckWorkbenchOptions {
   initialText?: string;
   gatekeeperUrl?: string | null;
   nativeApkReport?: AnalysisReport | null;
+  sharedFile?: { id: number; file: File } | null;
   shortcutTrigger?: { id: number; tool: 'qr' | 'paste' } | null;
   shouldSwitchOnSeed?: boolean;
   onSwitchToReport?: () => void;
@@ -58,6 +59,7 @@ export function useCheckWorkbench({
   initialText,
   gatekeeperUrl,
   nativeApkReport,
+  sharedFile,
   shortcutTrigger,
   shouldSwitchOnSeed = false,
   onSwitchToReport,
@@ -247,6 +249,12 @@ export function useCheckWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shortcutTrigger?.id]);
 
+  useEffect(() => {
+    if (!sharedFile) return;
+    void processFile(sharedFile.file);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedFile?.id]);
+
   async function inspectApkFile(file: File) {
     setOcrProgress({ pct: 35, label: `Inspecting APK permissions in ${file.name}...` });
     try {
@@ -300,11 +308,7 @@ export function useCheckWorkbench({
     }
   }
 
-  async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
+  async function processFile(file: File) {
     if (/\.apk$/i.test(file.name) || file.type === 'application/vnd.android.package-archive') {
       await inspectApkFile(file);
       return;
@@ -329,6 +333,13 @@ export function useCheckWorkbench({
     } finally {
       setOcrProgress(null);
     }
+  }
+
+  async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processFile(file);
   }
 
   async function handleEdgeUnshorten(rawUrl: string) {

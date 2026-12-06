@@ -22,7 +22,9 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         applySecurityFlags(this);
         hardenWebView();
-        applySystemBars(this, "#F6F3EC", false);
+        String savedBg = NativeUrlFastGuard.prefs(this).getString(NativeUrlFastGuard.KEY_THEME_BG_HEX, "#F5F7FA");
+        boolean savedDark = NativeUrlFastGuard.prefs(this).getBoolean(NativeUrlFastGuard.KEY_THEME_IS_DARK, false);
+        applySystemBars(this, savedBg, savedDark);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override

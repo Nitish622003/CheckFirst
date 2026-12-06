@@ -94,6 +94,7 @@ interface CheckTabProps {
   initialText?: string;
   gatekeeperUrl?: string | null;
   nativeApkReport?: AnalysisReport | null;
+  sharedFile?: { id: number; file: File } | null;
   mobilePane?: 'input' | 'report';
   onMobilePaneChange?: (pane: 'input' | 'report') => void;
   shortcutTrigger?: { id: number; tool: 'qr' | 'paste' } | null;
@@ -115,6 +116,7 @@ export function CheckTab({
   initialText,
   gatekeeperUrl,
   nativeApkReport,
+  sharedFile,
   mobilePane,
   onMobilePaneChange,
   shortcutTrigger,
@@ -179,6 +181,7 @@ export function CheckTab({
     initialText,
     gatekeeperUrl,
     nativeApkReport,
+    sharedFile,
     shortcutTrigger,
     onSwitchToReport: () => setActiveMobilePane('report'),
     onSavedToVault,

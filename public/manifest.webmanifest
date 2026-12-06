@@ -6,6 +6,38 @@
   "display": "standalone",
   "background_color": "#F5F7FA",
   "theme_color": "#009966",
+  "shortcuts": [
+    {
+      "name": "Scan QR Safety",
+      "short_name": "Scan QR",
+      "description": "Inspect UPI or website QR codes before paying",
+      "url": "/?tab=check&tool=qr",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Paste & Check",
+      "short_name": "Paste Check",
+      "description": "Verify copied link, SMS, or bill immediately",
+      "url": "/?tab=check&tool=paste",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Deadline Radar",
+      "short_name": "Radar",
+      "description": "View upcoming free trial and refund cutoffs",
+      "url": "/?tab=radar",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "icons": [
     {
       "src": "/icons/icon-192.png",
