@@ -35,6 +35,10 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci --ignore-scripts
+      - name: Sync Capacitor Android project
+        run: |
+          mkdir -p dist
+          npx cap sync android
       - uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
