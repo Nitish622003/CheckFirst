@@ -92,6 +92,7 @@ interface MobileCheckScreenProps {
   deadlines: DeadlineRecord[];
   autoFileEnabled: boolean;
   initialText?: string;
+  seedVersion?: number;
   gatekeeperUrl?: string | null;
   nativeApkReport?: AnalysisReport | null;
   sharedFile?: { id: number; file: File } | null;
@@ -113,6 +114,7 @@ export function MobileCheckScreen({
   deadlines,
   autoFileEnabled,
   initialText,
+  seedVersion,
   gatekeeperUrl,
   nativeApkReport,
   sharedFile,
@@ -170,6 +172,7 @@ export function MobileCheckScreen({
     deadlines,
     autoFileEnabled,
     initialText,
+    seedVersion,
     gatekeeperUrl,
     nativeApkReport,
     sharedFile,

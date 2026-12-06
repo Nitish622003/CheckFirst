@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Cloud, KeyRound, Lock, LogOut, Mail, RefreshCw, Shield, ShieldCheck, User, X } from 'lucide-react';
 import type { SyncStatus, UserSession } from '../../core/domain/types';
 import type { IAuthProvider } from '../../core/ports/interfaces';
+import { AUTH_RESET_SCOPE, AUTH_SIGNIN_SCOPE } from '../../core/utils/authRateLimiter';
+import { useRateLimitState } from '../hooks/useRateLimitState';
 import { Portal } from './Portal';
 
 interface AuthModalProps {
@@ -40,11 +42,17 @@ export function AuthModal({
   const [pinInput, setPinInput] = useState('');
   const [syncPassInput, setSyncPassInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const authRateLimit = useRateLimitState(mode === 'reset' ? AUTH_RESET_SCOPE : AUTH_SIGNIN_SCOPE);
+  const isRateLimited = mode !== 'signup' && authRateLimit.locked;
 
   if (!open) return null;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (isRateLimited) {
+      onToast(`Too many attempts. Wait ${authRateLimit.cooldownLabel} before trying again.`);
+      return;
+    }
     setBusy(true);
     try {
       if (mode === 'reset') {
@@ -71,6 +79,7 @@ export function AuthModal({
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Authentication error.');
     } finally {
+      authRateLimit.refresh();
       setBusy(false);
     }
   }
@@ -244,19 +253,30 @@ export function AuthModal({
                 </div>
               )}
 
+              {isRateLimited && (
+                <div
+                  className="p-2.5 rounded-xl text-xs font-medium"
+                  style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)' }}
+                >
+                  Too many failed attempts. Cooldown active for {authRateLimit.cooldownLabel}.
+                </div>
+              )}
+
               <button
-                disabled={busy}
+                disabled={busy || isRateLimited}
                 type="submit"
-                className="tactile w-full py-2.5 control-atelier text-sm font-semibold"
+                className="tactile w-full py-2.5 control-atelier text-sm font-semibold disabled:opacity-50"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
               >
                 {busy
                   ? 'Working...'
-                  : mode === 'signup'
-                    ? 'Create Free Account & Link Vault'
-                    : mode === 'signin'
-                      ? 'Sign In & Restore Vault'
-                      : 'Send Password Reset Link'}
+                  : isRateLimited
+                    ? `Cooldown (${authRateLimit.cooldownLabel})`
+                    : mode === 'signup'
+                      ? 'Create Free Account & Link Vault'
+                      : mode === 'signin'
+                        ? 'Sign In & Restore Vault'
+                        : 'Send Password Reset Link'}
               </button>
             </form>
 

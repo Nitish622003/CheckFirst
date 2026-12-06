@@ -92,6 +92,7 @@ interface CheckTabProps {
   deadlines: DeadlineRecord[];
   autoFileEnabled: boolean;
   initialText?: string;
+  seedVersion?: number;
   gatekeeperUrl?: string | null;
   nativeApkReport?: AnalysisReport | null;
   sharedFile?: { id: number; file: File } | null;
@@ -114,6 +115,7 @@ export function CheckTab({
   deadlines,
   autoFileEnabled,
   initialText,
+  seedVersion,
   gatekeeperUrl,
   nativeApkReport,
   sharedFile,
@@ -179,6 +181,7 @@ export function CheckTab({
     deadlines,
     autoFileEnabled,
     initialText,
+    seedVersion,
     gatekeeperUrl,
     nativeApkReport,
     sharedFile,

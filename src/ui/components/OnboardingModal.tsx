@@ -72,6 +72,7 @@ export function OnboardingModal({ open, onClose, onTrySampleScan }: OnboardingMo
 
   function handleDismiss() {
     markOnboardingCompleted();
+    setStep(0);
     onClose();
   }
 
@@ -165,7 +166,9 @@ export function OnboardingModal({ open, onClose, onTrySampleScan }: OnboardingMo
                   onClick={() => {
                     triggerHaptic(8);
                     markOnboardingCompleted();
+                    setStep(0);
                     onTrySampleScan();
+                    onClose();
                   }}
                   className="tactile px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
                   style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}

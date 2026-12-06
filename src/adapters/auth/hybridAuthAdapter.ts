@@ -3,6 +3,15 @@ import type { UserSession } from '../../core/domain/types';
 import type { IAuthProvider } from '../../core/ports/interfaces';
 import { newId, nowUtc } from '../../core/utils/ids';
 import { hashSecretPbkdf2, verifySecretPbkdf2 } from '../../core/utils/vaultBackupCrypto';
+import {
+  AUTH_RESET_SCOPE,
+  AUTH_SIGNIN_SCOPE,
+  buildAttemptFailureMessage,
+  formatCooldownDuration,
+  getRateLimitState,
+  recordFailedAttempt,
+  resetRateLimit,
+} from '../../core/utils/authRateLimiter';
 
 const LOCAL_ACCOUNTS_KEY = 'checkfirst.auth.local.accounts.v1';
 const LOCAL_SESSION_KEY = 'checkfirst.auth.local.session.v1';
@@ -154,9 +163,20 @@ export class HybridAuthAdapter implements IAuthProvider {
 
   async signIn(email: string, password: string) {
     const cleanEmail = email.trim().toLowerCase();
+    const lockState = getRateLimitState(AUTH_SIGNIN_SCOPE);
+    if (lockState.locked) {
+      throw new Error(
+        `Too many login attempts. Please wait ${formatCooldownDuration(lockState.remainingMs)} before trying again.`
+      );
+    }
+
     if (this.client) {
       const { data, error } = await this.client.auth.signInWithPassword({ email: cleanEmail, password });
-      if (error) throw new Error(error.message);
+      if (error) {
+        const nextLock = recordFailedAttempt(AUTH_SIGNIN_SCOPE);
+        throw new Error(buildAttemptFailureMessage(error.message, nextLock));
+      }
+      resetRateLimit(AUTH_SIGNIN_SCOPE);
       const u = data.user;
       const session: UserSession = {
         id: u.id,
@@ -172,7 +192,8 @@ export class HybridAuthAdapter implements IAuthProvider {
     const accounts: LocalAccountRecord[] = accountsRaw ? JSON.parse(accountsRaw) : [];
     const found = accounts.find((a) => a.email === cleanEmail);
     if (!found) {
-      throw new Error('Invalid email or password.');
+      const nextLock = recordFailedAttempt(AUTH_SIGNIN_SCOPE);
+      throw new Error(buildAttemptFailureMessage('Invalid email or password.', nextLock));
     }
 
     let verified = false;
@@ -189,8 +210,10 @@ export class HybridAuthAdapter implements IAuthProvider {
     }
 
     if (!verified) {
-      throw new Error('Invalid email or password.');
+      const nextLock = recordFailedAttempt(AUTH_SIGNIN_SCOPE);
+      throw new Error(buildAttemptFailureMessage('Invalid email or password.', nextLock));
     }
+    resetRateLimit(AUTH_SIGNIN_SCOPE);
     const session: UserSession = {
       id: found.id,
       email: found.email,
@@ -219,10 +242,17 @@ export class HybridAuthAdapter implements IAuthProvider {
   }
 
   async resetPassword(email: string): Promise<string> {
+    const lockState = getRateLimitState(AUTH_RESET_SCOPE);
+    if (lockState.locked) {
+      throw new Error(
+        `Too many reset requests. Please wait ${formatCooldownDuration(lockState.remainingMs)} before trying again.`
+      );
+    }
     const cleanEmail = email.trim().toLowerCase();
     if (!this.client) {
       return 'Password reset emails require Supabase cloud keys in .env.';
     }
+    recordFailedAttempt(AUTH_RESET_SCOPE);
     const { error } = await this.client.auth.resetPasswordForEmail(cleanEmail, {
       redirectTo: window.location.origin,
     });

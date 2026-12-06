@@ -28,6 +28,13 @@ import {
 } from '../../utils/ids';
 import { splitStructuredLines } from '../../../ui/components/StructuredText';
 import { detectVaultAnomalies } from '../anomalyEngine';
+import {
+  buildAttemptFailureMessage,
+  formatCooldownDuration,
+  getRateLimitState,
+  recordFailedAttempt,
+  resetRateLimit,
+} from '../../utils/authRateLimiter';
 import { buildApkRiskReport, extractPermissionsFromApkBuffer } from '../apkInspector';
 import { buildAutoDeadlines, buildAutoVaultDocument, hasMatchingDocument, shouldAutoFileAnalysis } from '../autoFilingEngine';
 import { analyzeBillMath } from '../billMathEngine';
@@ -773,6 +780,55 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
       expect(getUserTrustLists().allowlist).toHaveLength(0);
     } finally {
       clearUserTrustLists();
+    }
+  });
+
+  it('enforces 5-attempt brute-force lockout with escalating cooldown and clean reset', () => {
+    const scope = 'test:auth:lockout';
+    resetRateLimit(scope);
+    try {
+      const t0 = 1_700_000_000_000;
+      for (let i = 1; i <= 4; i += 1) {
+        const s = recordFailedAttempt(scope, 5, 60_000, t0 + i * 100);
+        expect(s.locked).toBe(false);
+        expect(s.failedCount).toBe(i);
+        expect(s.remainingAttempts).toBe(5 - i);
+      }
+
+      const warnMsg = buildAttemptFailureMessage(
+        'Invalid email or password.',
+        getRateLimitState(scope, 5, t0 + 500)
+      );
+      expect(warnMsg).toContain('1 attempt left before cooldown');
+
+      // 5th failed attempt triggers 60s cooldown
+      const locked1 = recordFailedAttempt(scope, 5, 60_000, t0 + 600);
+      expect(locked1.locked).toBe(true);
+      expect(locked1.remainingMs).toBe(60_000);
+      expect(locked1.lockoutTier).toBe(1);
+      expect(formatCooldownDuration(locked1.remainingMs)).toBe('1m');
+      expect(buildAttemptFailureMessage('Invalid PIN.', locked1)).toContain('Locked for 1m.');
+
+      // Still locked 30s later
+      const mid = getRateLimitState(scope, 5, t0 + 30_600);
+      expect(mid.locked).toBe(true);
+      expect(mid.remainingMs).toBe(30_000);
+      expect(formatCooldownDuration(mid.remainingMs)).toBe('30s');
+
+      // After cooldown expires, next failure escalates to 2m (exponential backoff)
+      const locked2 = recordFailedAttempt(scope, 5, 60_000, t0 + 61_000);
+      expect(locked2.locked).toBe(true);
+      expect(locked2.remainingMs).toBe(120_000);
+      expect(locked2.lockoutTier).toBe(2);
+
+      // Successful login / unlock resets counter and tier
+      resetRateLimit(scope);
+      const clean = getRateLimitState(scope, 5, t0 + 61_500);
+      expect(clean.locked).toBe(false);
+      expect(clean.failedCount).toBe(0);
+      expect(clean.remainingAttempts).toBe(5);
+    } finally {
+      resetRateLimit(scope);
     }
   });
 });

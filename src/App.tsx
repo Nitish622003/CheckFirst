@@ -149,6 +149,7 @@ export function App() {
   const [vaultFilter, setVaultFilter] = useState<DocType | 'all'>('all');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [checkSeedText, setCheckSeedText] = useState<string | undefined>(undefined);
+  const [checkSeedVersion, setCheckSeedVersion] = useState(0);
   const [gatekeeperUrl, setGatekeeperUrl] = useState<string | null>(null);
   const [nativeApkReport, setNativeApkReport] = useState<AnalysisReport | null>(null);
   const [sharedCheckFile, setSharedCheckFile] = useState<{ id: number; file: File } | null>(null);
@@ -1107,6 +1108,7 @@ export function App() {
                     deadlines={deadlines}
                     autoFileEnabled={autoFileEnabled}
                     initialText={checkSeedText}
+                    seedVersion={checkSeedVersion}
                     gatekeeperUrl={gatekeeperUrl}
                     nativeApkReport={nativeApkReport}
                     sharedFile={sharedCheckFile}
@@ -1128,6 +1130,7 @@ export function App() {
                     deadlines={deadlines}
                     autoFileEnabled={autoFileEnabled}
                     initialText={checkSeedText}
+                    seedVersion={checkSeedVersion}
                     gatekeeperUrl={gatekeeperUrl}
                     nativeApkReport={nativeApkReport}
                     sharedFile={sharedCheckFile}
@@ -1364,6 +1367,7 @@ export function App() {
           setGatekeeperUrl(null);
           setNativeApkReport(null);
           setCheckSeedText(SAMPLE_TOUR_CHECK_TEXT);
+          setCheckSeedVersion((v) => v + 1);
           setMobileCheckPane('report');
           setTab('check');
         }}

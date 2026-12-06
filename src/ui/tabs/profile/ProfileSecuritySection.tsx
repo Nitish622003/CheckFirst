@@ -18,10 +18,12 @@ import {
 } from 'lucide-react';
 import type { SyncStatus, ThemeId, UserSession, VaultBackupPackage } from '../../../core/domain/types';
 import type { AppServices } from '../../../core/ports/interfaces';
+import { AUTH_RESET_SCOPE, AUTH_SIGNIN_SCOPE } from '../../../core/utils/authRateLimiter';
 import { createEncryptedBackup, decryptBackupPackage } from '../../../core/utils/vaultBackupCrypto';
 import { exportOrShareTextFile } from '../../../platform/nativeShieldBridge';
 import { THEME_CATALOG } from '../../../themes/themes';
 import { NativeSwitch } from '../../components/NativeSwitch';
+import { useRateLimitState } from '../../hooks/useRateLimitState';
 import { ProfileSubViewHeader } from './ProfileSubViewHeader';
 
 const THEME_GROUPS: Array<{ label: string; tiers: Array<'Modern UI' | 'Ultra-Luxury' | 'Signature' | 'Accessible'> }> = [
@@ -75,9 +77,15 @@ export function ProfileSecuritySection({
   const [busy, setBusy] = useState(false);
   const [showAllThemes, setShowAllThemes] = useState(false);
   const [driveConnected, setDriveConnected] = useState(services.driveBackup.isConnected);
+  const authRateLimit = useRateLimitState(authMode === 'reset' ? AUTH_RESET_SCOPE : AUTH_SIGNIN_SCOPE);
+  const isAuthRateLimited = authMode !== 'signup' && authRateLimit.locked;
 
   async function handleAuthSubmit(e: FormEvent) {
     e.preventDefault();
+    if (isAuthRateLimited) {
+      onToast(`Too many attempts. Wait ${authRateLimit.cooldownLabel} before trying again.`);
+      return;
+    }
     setBusy(true);
     try {
       if (authMode === 'reset') {
@@ -95,6 +103,7 @@ export function ProfileSecuritySection({
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Authentication error.');
     } finally {
+      authRateLimit.refresh();
       setBusy(false);
     }
   }
@@ -384,19 +393,29 @@ export function ProfileSecuritySection({
                   />
                 </div>
               )}
+              {isAuthRateLimited && (
+                <div
+                  className="p-2.5 rounded-xl text-xs font-medium"
+                  style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)' }}
+                >
+                  Too many failed attempts. Cooldown active for {authRateLimit.cooldownLabel}.
+                </div>
+              )}
               <button
-                disabled={busy}
+                disabled={busy || isAuthRateLimited}
                 type="submit"
-                className="tactile w-full py-2.5 rounded-xl text-xs font-semibold"
+                className="tactile w-full py-2.5 rounded-xl text-xs font-semibold disabled:opacity-50"
                 style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
               >
                 {busy
                   ? 'Working...'
-                  : authMode === 'signup'
-                    ? 'Create Account & Sync'
-                    : authMode === 'signin'
-                      ? 'Sign In'
-                      : 'Send Reset Link'}
+                  : isAuthRateLimited
+                    ? `Cooldown (${authRateLimit.cooldownLabel})`
+                    : authMode === 'signup'
+                      ? 'Create Account & Sync'
+                      : authMode === 'signin'
+                        ? 'Sign In'
+                        : 'Send Reset Link'}
               </button>
             </form>
 

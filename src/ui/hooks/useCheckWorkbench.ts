@@ -33,6 +33,7 @@ export interface UseCheckWorkbenchOptions {
   deadlines: DeadlineRecord[];
   autoFileEnabled: boolean;
   initialText?: string;
+  seedVersion?: number;
   gatekeeperUrl?: string | null;
   nativeApkReport?: AnalysisReport | null;
   sharedFile?: { id: number; file: File } | null;
@@ -57,6 +58,7 @@ export function useCheckWorkbench({
   deadlines,
   autoFileEnabled,
   initialText,
+  seedVersion,
   gatekeeperUrl,
   nativeApkReport,
   sharedFile,
@@ -237,7 +239,7 @@ export function useCheckWorkbench({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialText, gatekeeperUrl]);
+  }, [initialText, gatekeeperUrl, seedVersion]);
 
   useEffect(() => {
     if (!shortcutTrigger) return;

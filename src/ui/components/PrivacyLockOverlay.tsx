@@ -1,7 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { Fingerprint, KeyRound, ShieldCheck } from 'lucide-react';
+import {
+  buildAttemptFailureMessage,
+  recordFailedAttempt,
+  resetRateLimit,
+  VAULT_PIN_SCOPE,
+} from '../../core/utils/authRateLimiter';
 import { verifySecretPbkdf2 } from '../../core/utils/vaultBackupCrypto';
 import { authenticateDeviceLock, isNativeAndroidApp } from '../../platform/nativeShieldBridge';
+import { useRateLimitState } from '../hooks/useRateLimitState';
 
 interface PrivacyLockOverlayProps {
   locked: boolean;
@@ -19,21 +26,27 @@ export function PrivacyLockOverlay({
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const pinRateLimit = useRateLimitState(VAULT_PIN_SCOPE);
 
   if (!locked) return null;
 
   async function handlePinSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!pin.trim() || busy) return;
+    if (!pin.trim() || busy || pinRateLimit.locked) return;
     setBusy(true);
     setErrorMsg('');
     try {
       const ok = await verifySecretPbkdf2(pin.trim(), pinHash);
       if (ok) {
+        resetRateLimit(VAULT_PIN_SCOPE);
+        pinRateLimit.refresh();
         setPin('');
         onUnlock();
       } else {
-        setErrorMsg('Incorrect Privacy PIN. Please try again.');
+        const nextLock = recordFailedAttempt(VAULT_PIN_SCOPE);
+        pinRateLimit.refresh();
+        setPin('');
+        setErrorMsg(buildAttemptFailureMessage('Incorrect Privacy PIN.', nextLock));
       }
     } finally {
       setBusy(false);
@@ -46,6 +59,8 @@ export function PrivacyLockOverlay({
     try {
       const res = await authenticateDeviceLock('Unlock your CheckFirst private vault');
       if (res.authenticated) {
+        resetRateLimit(VAULT_PIN_SCOPE);
+        pinRateLimit.refresh();
         setPin('');
         onUnlock();
       } else {
@@ -87,29 +102,36 @@ export function PrivacyLockOverlay({
             />
             <input
               autoFocus
+              disabled={pinRateLimit.locked}
               type="password"
               inputMode="numeric"
               minLength={4}
               value={pin}
               onChange={(e) => setPin(e.target.value)}
-              placeholder="Enter Privacy PIN"
-              className="w-full pl-9 pr-3 py-2.5 surface-subtle text-sm text-center tracking-[0.22em] outline-none"
+              placeholder={pinRateLimit.locked ? `Locked (${pinRateLimit.cooldownLabel})` : 'Enter Privacy PIN'}
+              className="w-full pl-9 pr-3 py-2.5 surface-subtle text-sm text-center tracking-[0.22em] outline-none disabled:opacity-50"
             />
           </div>
 
-          {errorMsg && (
-            <p className="text-xs font-medium" style={{ color: 'var(--danger)' }}>
-              {errorMsg}
+          {(pinRateLimit.locked || errorMsg) && (
+            <p className="text-xs font-medium" style={{ color: 'var(--danger-fg, var(--danger))' }}>
+              {pinRateLimit.locked
+                ? `Too many incorrect PIN attempts. Try again in ${pinRateLimit.cooldownLabel}.`
+                : errorMsg}
             </p>
           )}
 
           <button
-            disabled={busy || pin.trim().length < 4}
+            disabled={busy || pinRateLimit.locked || pin.trim().length < 4}
             type="submit"
             className="tactile w-full py-2.5 control-atelier text-sm font-semibold disabled:opacity-50"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
           >
-            {busy ? 'Verifying...' : 'Unlock Vault'}
+            {busy
+              ? 'Verifying...'
+              : pinRateLimit.locked
+                ? `Locked (${pinRateLimit.cooldownLabel})`
+                : 'Unlock Vault'}
           </button>
         </form>
 
