@@ -38,6 +38,7 @@ jobs:
       - name: Sync Capacitor Android project
         run: |
           mkdir -p dist
+          touch dist/index.html
           npx cap sync android
       - uses: actions/setup-java@v5
         with:
