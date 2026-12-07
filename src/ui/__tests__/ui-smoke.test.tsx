@@ -13,6 +13,7 @@ import { DeadlineEditForm } from '../components/DeadlineEditForm';
 import { PrivacyLockOverlay } from '../components/PrivacyLockOverlay';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { SkeletonCards } from '../components/SkeletonLoader';
+import { BlocklistModal } from '../components/BlocklistModal';
 import { hasCompletedOnboarding, OnboardingModal } from '../components/OnboardingModal';
 import { hasOpenPortal, Portal, tryCloseTopPortal } from '../components/Portal';
 import { parsePwaLaunchIntent } from '../../App';
@@ -351,6 +352,26 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
       />
     );
     expect(guardRulesHtml).toContain('My Allow &amp; Block Rules');
+    expect(guardRulesHtml).toContain('Manage Guard Blocklist');
+    expect(guardRulesHtml).toContain('View All');
+    expect(
+      renderToStaticMarkup(
+        <BlocklistModal
+          open={false}
+          onClose={noop}
+          threatFeedInfo={{ loaded: false, domains: 12, verified: false }}
+          trustLists={{ allowlist: [], blocklist: [] }}
+          ruleInput=""
+          ruleKind="block"
+          onRuleInputChange={noop}
+          onRuleKindChange={noop}
+          onAddRule={noop}
+          onRemoveRule={noop}
+          onTrustSeedDomain={noop}
+          onRefreshFeed={noopAsync}
+        />
+      )
+    ).toBe('');
 
     const skeletonHtml = renderToStaticMarkup(<SkeletonCards count={2} />);
     expect(skeletonHtml).toContain('aria-busy="true"');

@@ -42,6 +42,7 @@ import { buildBloomFilterBytes, checkDomainInBloom, isKnownThreatDomain, loadVer
 import {
   addUserTrustRule,
   clearUserTrustLists,
+  getEffectiveBlockedDomains,
   getUserTrustLists,
   normalizeTrustRuleKey,
   removeUserTrustRule,
@@ -778,6 +779,14 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
 
       removeUserTrustRule('shady-promo.example.org', 'allow');
       expect(getUserTrustLists().allowlist).toHaveLength(0);
+
+      // getEffectiveBlockedDomains adds custom blocked domains and excludes trusted seed domains
+      addUserTrustRule('custom-bad.xyz', 'block');
+      addUserTrustRule('seed-one.xyz', 'allow');
+      expect(getEffectiveBlockedDomains(['seed-one.xyz', 'seed-two.xyz'])).toEqual([
+        'seed-two.xyz',
+        'custom-bad.xyz',
+      ]);
     } finally {
       clearUserTrustLists();
     }

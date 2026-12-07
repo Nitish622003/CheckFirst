@@ -30,6 +30,7 @@ import {
 } from './core/engines/autoFilingEngine';
 import { THREAT_FEED_PUBLIC_KEY_B64 } from './core/engines/threatFeedKey';
 import { SEED_THREAT_DOMAINS_LIST } from './core/engines/threatSeedList';
+import { getEffectiveBlockedDomains } from './core/engines/userTrustList';
 import { formatCountdownLabel } from './core/utils/ids';
 import { hashSecretPbkdf2 } from './core/utils/vaultBackupCrypto';
 import {
@@ -441,7 +442,10 @@ export function App() {
     const res = await syncLocalThreatFeed(THREAT_FEED_PUBLIC_KEY_B64);
     setThreatFeedInfo(res);
     const feedUrl = getConfiguredThreatFeedUrl() ?? undefined;
-    void configureNativeAutomation({ blockedDomains: SEED_THREAT_DOMAINS_LIST, ...(feedUrl ? { feedUrl } : {}) });
+    void configureNativeAutomation({
+      blockedDomains: getEffectiveBlockedDomains(SEED_THREAT_DOMAINS_LIST),
+      ...(feedUrl ? { feedUrl } : {}),
+    });
     if (res.loaded) {
       showToast(`Signed threat feed active (${res.domains} domains verified)`);
     }
@@ -543,7 +547,10 @@ export function App() {
       setUser(session);
       setThreatFeedInfo(feedRes);
       const feedUrl = getConfiguredThreatFeedUrl() ?? undefined;
-      void configureNativeAutomation({ blockedDomains: SEED_THREAT_DOMAINS_LIST, ...(feedUrl ? { feedUrl } : {}) });
+      void configureNativeAutomation({
+      blockedDomains: getEffectiveBlockedDomains(SEED_THREAT_DOMAINS_LIST),
+      ...(feedUrl ? { feedUrl } : {}),
+    });
 
       removeIntentListener = await addShieldIntentListener((payload) => {
         void applyPendingIntent(payload);

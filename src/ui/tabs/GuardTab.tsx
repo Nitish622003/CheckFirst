@@ -26,6 +26,7 @@ import type { NeuralStatus } from '../../core/domain/types';
 import { SEED_THREAT_DOMAINS_LIST } from '../../core/engines/threatSeedList';
 import {
   addUserTrustRule,
+  getEffectiveBlockedDomains,
   getUserTrustLists,
   removeUserTrustRule,
   type TrustRuleKind,
@@ -42,6 +43,7 @@ import {
   type ShieldStatusNative,
 } from '../../platform/nativeShieldBridge';
 import { NativeSwitch } from '../components/NativeSwitch';
+import { BlocklistModal } from '../components/BlocklistModal';
 
 interface GuardTabProps {
   threatFeedInfo: { loaded: boolean; domains: number; verified: boolean };
@@ -83,6 +85,7 @@ export function GuardTab({
   const [trustLists, setTrustLists] = useState<UserTrustLists>(() => getUserTrustLists());
   const [ruleInput, setRuleInput] = useState('');
   const [ruleKind, setRuleKind] = useState<TrustRuleKind>('block');
+  const [blocklistModalOpen, setBlocklistModalOpen] = useState(false);
   const [setupDismissed, setSetupDismissed] = useState(() => {
     try {
       return typeof localStorage !== 'undefined' && localStorage.getItem('checkfirst_shield_setup_dismissed') === '1';
@@ -98,8 +101,8 @@ export function GuardTab({
     });
   }, []);
 
-  async function syncNativeBlockedList(userBlocked: string[]) {
-    const merged = Array.from(new Set([...SEED_THREAT_DOMAINS_LIST, ...userBlocked]));
+  async function syncNativeBlockedList() {
+    const merged = getEffectiveBlockedDomains(SEED_THREAT_DOMAINS_LIST);
     const updated = await configureNativeAutomation({ blockedDomains: merged });
     setNativeStatus(updated);
   }
@@ -112,21 +115,29 @@ export function GuardTab({
     }
     setTrustLists(res.lists);
     setRuleInput('');
-    void syncNativeBlockedList(res.lists.blocklist);
+    void syncNativeBlockedList();
     onToast(ruleKind === 'allow' ? `Added "${res.key}" to Trusted allowlist.` : `Blocked "${res.key}" in local Guard.`);
   }
 
   function handleRemoveTrustRule(key: string, kind: TrustRuleKind) {
     const updatedLists = removeUserTrustRule(key, kind);
     setTrustLists(updatedLists);
-    void syncNativeBlockedList(updatedLists.blocklist);
+    void syncNativeBlockedList();
     onToast(`Removed "${key}" from ${kind === 'allow' ? 'Allowlist' : 'Blocklist'}.`);
+  }
+
+  function handleTrustSeedDomain(domain: string) {
+    const res = addUserTrustRule(domain, 'allow');
+    if (!res.ok) return;
+    setTrustLists(res.lists);
+    void syncNativeBlockedList();
+    onToast(`Unblocked "${res.key}" (added to Trusted allowlist).`);
   }
 
   async function handleSaveFeedUrl() {
     try {
       const cleaned = setCustomThreatFeedUrl(feedUrlInput);
-      const merged = Array.from(new Set([...SEED_THREAT_DOMAINS_LIST, ...trustLists.blocklist]));
+      const merged = getEffectiveBlockedDomains(SEED_THREAT_DOMAINS_LIST);
       const updated = await configureNativeAutomation({
         feedUrl: cleaned,
         blockedDomains: merged,
@@ -141,7 +152,7 @@ export function GuardTab({
 
   async function handleToggleDns() {
     const next = !nativeStatus.dnsShieldActive;
-    const merged = Array.from(new Set([...SEED_THREAT_DOMAINS_LIST, ...trustLists.blocklist]));
+    const merged = getEffectiveBlockedDomains(SEED_THREAT_DOMAINS_LIST);
     const res = await toggleAndroidDnsShield(next, merged);
     setNativeStatus((prev) => ({ ...prev, dnsShieldActive: res.active }));
     onToast(res.reason ?? (res.active ? 'DNS Shield On' : 'DNS Shield Off'));
@@ -264,27 +275,35 @@ export function GuardTab({
         })()}
 
       {/* INTERACTIVE 3-COL CONTROL STRIP */}
-      <div className="card-atelier grid grid-cols-3 divide-x overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic(6);
-            void onRefreshThreatFeed();
-          }}
-          className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1.5 hover:bg-black/5"
-        >
-          <div className="flex items-center justify-between gap-1 w-full h-4">
-            <span className="text-[11px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>Blocklist</span>
-            <RefreshCw className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
-          </div>
-          <div className="h-7 flex items-center text-base sm:text-lg font-bold leading-none tabular">
-            {threatFeedInfo.domains || 12} Sites
-          </div>
-          <div className="h-4 flex items-center gap-1.5 text-[11px] font-semibold leading-none" style={{ color: 'var(--safe-fg)' }}>
-            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--safe-fg)' }} />
-            <span>{threatFeedInfo.verified ? 'Verified' : 'Ready'}</span>
-          </div>
-        </button>
+      {(() => {
+        const allowSet = new Set(trustLists.allowlist);
+        const activeSeeds = SEED_THREAT_DOMAINS_LIST.filter((d) => !allowSet.has(d)).length;
+        const blocklistCount =
+          (threatFeedInfo.verified && threatFeedInfo.domains > 0 ? threatFeedInfo.domains : activeSeeds) +
+          trustLists.blocklist.length;
+        return (
+          <div className="card-atelier grid grid-cols-3 divide-x overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setBlocklistModalOpen(true);
+              }}
+              aria-label="Manage Guard Blocklist"
+              className="tactile p-3.5 min-w-0 text-left flex flex-col justify-between gap-1.5 hover:bg-black/5"
+            >
+              <div className="flex items-center justify-between gap-1 w-full h-4">
+                <span className="text-[11px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>Blocklist</span>
+                <ChevronRight className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              </div>
+              <div className="h-7 flex items-center text-base sm:text-lg font-bold leading-none tabular">
+                {blocklistCount} Sites
+              </div>
+              <div className="h-4 flex items-center gap-1.5 text-[11px] font-semibold leading-none" style={{ color: 'var(--safe-fg)' }}>
+                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--safe-fg)' }} />
+                <span>{threatFeedInfo.verified ? 'Verified' : 'Manage'}</span>
+              </div>
+            </button>
 
         <button
           type="button"
@@ -352,6 +371,8 @@ export function GuardTab({
           </div>
         </button>
       </div>
+        );
+      })()}
 
       {/* THREAT FEED */}
       <div className="card-atelier p-4 rounded-2xl space-y-3">
@@ -667,9 +688,22 @@ export function GuardTab({
               Override false alarms or block custom scam domains &amp; UPI IDs
             </p>
           </div>
-          <span className="pill-atelier px-2.5 py-0.5 text-[11px] font-semibold surface-subtle tabular">
-            {trustLists.allowlist.length + trustLists.blocklist.length} Rules
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="pill-atelier px-2.5 py-0.5 text-[11px] font-semibold surface-subtle tabular">
+              {trustLists.allowlist.length + trustLists.blocklist.length} Rules
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setBlocklistModalOpen(true);
+              }}
+              className="tactile pill-atelier px-2.5 py-0.5 text-[11px] font-semibold"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              View All
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
@@ -802,6 +836,21 @@ export function GuardTab({
         </div>
         <GlobeLock className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
       </div>
+
+      <BlocklistModal
+        open={blocklistModalOpen}
+        onClose={() => setBlocklistModalOpen(false)}
+        threatFeedInfo={threatFeedInfo}
+        trustLists={trustLists}
+        ruleInput={ruleInput}
+        ruleKind={ruleKind}
+        onRuleInputChange={setRuleInput}
+        onRuleKindChange={setRuleKind}
+        onAddRule={handleAddTrustRule}
+        onRemoveRule={handleRemoveTrustRule}
+        onTrustSeedDomain={handleTrustSeedDomain}
+        onRefreshFeed={onRefreshThreatFeed}
+      />
     </div>
   );
 }

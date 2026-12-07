@@ -105,6 +105,12 @@ export function isUserBlocked(domainOrHandle: string): boolean {
   return matchesRuleSet(domainOrHandle, getUserTrustLists().blocklist);
 }
 
+export function getEffectiveBlockedDomains(seedDomains: string[]): string[] {
+  const { allowlist, blocklist } = getUserTrustLists();
+  const allowSet = new Set(allowlist);
+  return Array.from(new Set([...seedDomains.filter((d) => !allowSet.has(d)), ...blocklist]));
+}
+
 export function addUserTrustRule(rawKey: string, kind: TrustRuleKind): { ok: boolean; key: string; lists: UserTrustLists } {
   const key = normalizeTrustRuleKey(rawKey);
   if (!key) {
