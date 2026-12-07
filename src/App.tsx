@@ -1299,7 +1299,7 @@ export function App() {
         className="lg:hidden shrink-0 z-30 border-t backdrop-blur-md pb-safe"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
-        <div className="px-2 pt-1.5 pb-1.5 grid grid-cols-4 gap-1">
+        <div className="px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1">
           {navItems.map(({ id, shortLabel, Icon }) => {
             const active = tab === id;
             const showUrgentDot = id === 'radar' && urgentRadarCount > 0;
@@ -1311,11 +1311,11 @@ export function App() {
                   triggerHaptic(8);
                   selectMainTab(id);
                 }}
-                className="tactile py-1 flex flex-col items-center justify-center gap-1 font-semibold"
+                className="tactile py-0.5 flex flex-col items-center justify-center gap-1 font-semibold"
                 style={{ color: active ? 'var(--text-main)' : 'var(--text-muted)' }}
               >
                 <span
-                  className="relative w-12 h-7 rounded-full flex items-center justify-center transition-colors duration-200"
+                  className="relative w-16 h-8 rounded-full flex items-center justify-center transition-colors duration-200"
                   style={{
                     backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
                     color: active ? 'var(--accent)' : 'var(--text-muted)',
@@ -1324,18 +1324,18 @@ export function App() {
                   <Icon className="w-5 h-5" />
                   {showUrgentDot && (
                     <span
-                      className="w-2 h-2 rounded-full absolute top-1 right-2"
+                      className="w-2 h-2 rounded-full absolute top-1.5 right-3"
                       style={{ backgroundColor: 'var(--danger-fg)' }}
                     />
                   )}
                   {showGuardDot && (
                     <span
-                      className="w-2 h-2 rounded-full absolute top-1 right-2"
+                      className="w-2 h-2 rounded-full absolute top-1.5 right-3"
                       style={{ backgroundColor: 'var(--safe-fg)' }}
                     />
                   )}
                 </span>
-                <span className="text-[11px] leading-none" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}>
+                <span className="text-xs leading-none" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}>
                   {shortLabel}
                 </span>
               </button>
