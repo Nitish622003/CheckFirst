@@ -22,6 +22,34 @@
   --btn-shadow: none;
 }
 
+/* DEFAULT NATIVE MATERIAL THEME */
+html[data-theme="theme"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --bg-canvas: #F4F6FA;
+  --bg-rail: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #E9EEF6;
+  --bg-nav: #F8FAFD;
+  --border-line: #E0E5EC;
+  --text-main: #191C20;
+  --text-muted: #545F70;
+  --accent: #0B57D0;
+  --accent-soft: #D3E3FD;
+  --accent-ink: #FFFFFF;
+  --safe-bg: #E6F4EA; --safe-fg: #137333; --safe-border: #A8DAB5;
+  --warn-bg: #FEF7E0; --warn-fg: #B06000; --warn-border: #FDD663;
+  --danger-bg: #FCE8E6; --danger-fg: #C5221F; --danger-border: #F6AEA9;
+  --border-w: 0px;
+  --radius-card: 20px;
+  --radius-control: 14px;
+  --radius-pill: 9999px;
+  --card-backdrop: none;
+  --card-shadow: none;
+  --card-inset: none;
+  --canvas-bg-image: none;
+  --grain-opacity: 0;
+}
+
 /* DEFAULT CONSUMER DAYLIGHT (Groww / Google Pay clarity) */
 html[data-theme="atelier-ivory"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -361,6 +389,10 @@ label,
   -webkit-user-select: none;
 }
 
+button:focus:not(:focus-visible) {
+  outline: none;
+}
+
 input,
 textarea,
 select,
@@ -433,7 +465,18 @@ select,
 }
 
 @media (max-width: 1023px) {
+  body {
+    background-image: none;
+  }
+  header,
+  nav {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
   html:not([data-theme="neo-brutal"]) .card-atelier {
+    --card-backdrop: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     border-color: transparent;
     border-radius: 20px;
     box-shadow: var(--card-inset), 0 1px 2px rgba(15, 23, 42, 0.04);

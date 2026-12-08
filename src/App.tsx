@@ -55,6 +55,10 @@ import { ToastBanner } from './ui/components/ToastBanner';
 import { hasOpenPortal, subscribePortalCount, tryCloseTopPortal } from './ui/components/Portal';
 import { PrivacyLockOverlay } from './ui/components/PrivacyLockOverlay';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
+import { MobileCheckScreen } from './ui/mobile/MobileCheckScreen';
+import { MobileRadarScreen } from './ui/mobile/MobileRadarScreen';
+import { MobileVaultScreen } from './ui/mobile/MobileVaultScreen';
+import { GuardTab } from './ui/tabs/GuardTab';
 import type { ProfileSection } from './ui/tabs/ProfileTab';
 
 const SAMPLE_TOUR_CHECK_TEXT =
@@ -93,19 +97,9 @@ function decodeBase64ToFile(base64Data: string, fileName: string, mimeType: stri
 }
 
 const CheckTab = lazy(() => import('./ui/tabs/CheckTab').then((m) => ({ default: m.CheckTab })));
-const MobileCheckScreen = lazy(() =>
-  import('./ui/mobile/MobileCheckScreen').then((m) => ({ default: m.MobileCheckScreen }))
-);
-const GuardTab = lazy(() => import('./ui/tabs/GuardTab').then((m) => ({ default: m.GuardTab })));
 const ProfileTab = lazy(() => import('./ui/tabs/ProfileTab').then((m) => ({ default: m.ProfileTab })));
 const RadarTab = lazy(() => import('./ui/tabs/RadarTab').then((m) => ({ default: m.RadarTab })));
 const VaultTab = lazy(() => import('./ui/tabs/VaultTab').then((m) => ({ default: m.VaultTab })));
-const MobileRadarScreen = lazy(() =>
-  import('./ui/mobile/MobileRadarScreen').then((m) => ({ default: m.MobileRadarScreen }))
-);
-const MobileVaultScreen = lazy(() =>
-  import('./ui/mobile/MobileVaultScreen').then((m) => ({ default: m.MobileVaultScreen }))
-);
 
 type ActiveTab = 'check' | 'radar' | 'guard' | 'vault' | 'profile';
 
@@ -134,7 +128,7 @@ export function App() {
   const [profilePopoverOpen, setProfilePopoverOpen] = useState(false);
   const [themePopoverOpen, setThemePopoverOpen] = useState(false);
   const [mobileCheckPane, setMobileCheckPane] = useState<'input' | 'report'>('input');
-  const [theme, setTheme] = useState<ThemeId>('atelier-ivory');
+  const [theme, setTheme] = useState<ThemeId>('theme');
   const [toast, setToast] = useState<{ msg: string; undo?: () => Promise<void>; actionLabel?: string } | null>(null);
   const [autoFileEnabled, setAutoFileEnabled] = useState(true);
 
@@ -517,17 +511,15 @@ export function App() {
         services.vault.getPreference('auto_file'),
         services.vault.getPreference('privacy_pin_hash'),
         services.vault.getPreference('biometric_unlock_enabled'),
-        services.vault.getPreference('ui_v2_theme_migrated'),
+        services.vault.getPreference('ui_v3_native_theme_migrated'),
       ]);
       let resolvedTheme: ThemeId = THEME_CATALOG.some((t) => t.id === savedTheme)
         ? (savedTheme as ThemeId)
-        : 'atelier-ivory';
+        : 'theme';
       if (!uiMigrated) {
-        if (savedTheme === 'liquid-glass') {
-          resolvedTheme = 'atelier-ivory';
-          await services.vault.setPreference('theme', 'atelier-ivory');
-        }
-        await services.vault.setPreference('ui_v2_theme_migrated', '1');
+        resolvedTheme = 'theme';
+        await services.vault.setPreference('theme', 'theme');
+        await services.vault.setPreference('ui_v3_native_theme_migrated', '1');
       }
       setTheme(resolvedTheme);
       applyTheme(resolvedTheme);
@@ -585,6 +577,14 @@ export function App() {
       void refreshVault(vaultQuery, vaultFilter, pinnedOnly);
     }
   }, [ready, vaultQuery, vaultFilter, pinnedOnly, refreshVault]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(() => {
+      void import('./ui/tabs/ProfileTab');
+    }, 120);
+    return () => window.clearTimeout(id);
+  }, [ready]);
 
   const backStateRef = useRef({
     profilePopoverOpen: false,
@@ -954,7 +954,7 @@ export function App() {
 
       {/* MOBILE ANDROID TOP APP BAR */}
       <header
-        className="lg:hidden shrink-0 z-20 backdrop-blur-md border-b pt-safe"
+        className="lg:hidden shrink-0 z-20 border-b pt-safe"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
         {(() => {
@@ -1315,7 +1315,7 @@ export function App() {
       </div>
 
       <nav
-        className="lg:hidden shrink-0 z-30 border-t backdrop-blur-md pb-safe"
+        className="lg:hidden shrink-0 z-30 border-t pb-safe"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
         <div className="px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1">

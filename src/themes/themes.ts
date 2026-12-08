@@ -3,6 +3,16 @@ import { syncNativeSystemBars } from '../platform/nativeShieldBridge';
 
 export const THEME_CATALOG: ThemeMeta[] = [
   {
+    id: 'theme',
+    name: 'Theme',
+    era: 'Android Material Default',
+    tagline: 'Flat Material tonal surfaces with zero frosted blur and native clarity',
+    tierLabel: 'Signature',
+    isDark: false,
+    swatches: ['#F4F6FA', '#FFFFFF', '#191C20', '#0B57D0'],
+    craftNotes: 'Material tonal palette, zero frosted glass, native Android contrast.',
+  },
+  {
     id: 'liquid-glass',
     name: 'Liquid Glass',
     era: 'Frosted Spatial Glassmorphism',

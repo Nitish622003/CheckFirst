@@ -63,10 +63,11 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
     updatedAtUtc: '2026-12-01T00:00:00.000Z',
   };
 
-  it('renders ThemePopover with Aurora Glass Dark, Daylight Clean & Dark Graphite', () => {
+  it('renders ThemePopover with Theme, Aurora Glass Dark, Daylight Clean & Dark Graphite', () => {
     const html = renderToStaticMarkup(
       <ThemePopover open={true} activeTheme="aurora-velvet" onSelectTheme={noopAsync} onClose={noop} />
     );
+    expect(html).toContain('>Theme<');
     expect(html).toContain('Aurora Glass Dark');
     expect(html).toContain('Daylight Clean');
     expect(html).toContain('Dark Graphite');

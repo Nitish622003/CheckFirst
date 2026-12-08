@@ -244,7 +244,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
       </div>
 
       {/* FILTER RAIL */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="-mx-4 px-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
         {(
           [
             { id: 'all', label: `All (${deadlines.length})` },

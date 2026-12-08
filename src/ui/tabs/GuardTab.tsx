@@ -177,8 +177,8 @@ export function GuardTab({
       {/* CLEAN CONSUMER HEADER */}
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl lg:text-2xl font-bold tracking-tight">Device Guard</h1>
-          <p className="text-xs lg:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+          <h1 className="hidden lg:block text-2xl font-bold tracking-tight">Device Guard</h1>
+          <p className="text-[13px] lg:text-sm lg:mt-0.5 font-medium lg:font-normal" style={{ color: 'var(--text-muted)' }}>
             Links, alerts &amp; on-device privacy
           </p>
         </div>

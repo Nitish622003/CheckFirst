@@ -242,7 +242,7 @@ export function MobileVaultScreen({
           </div>
 
           {/* SINGLE HORIZONTAL FILTER RAIL */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <div className="-mx-4 px-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
             {FILTERS.map((f) => {
               const active = activeSubView === 'docs' && filterType === f.id && !pinnedOnly;
               return (

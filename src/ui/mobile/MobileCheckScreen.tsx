@@ -471,7 +471,7 @@ export function MobileCheckScreen({
           </div>
 
           {/* SLIM SAMPLE CHIPS ROW */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          <div className="-mx-4 px-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             <span className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--text-muted)' }}>
               Samples:
             </span>

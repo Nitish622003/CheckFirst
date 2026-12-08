@@ -4,8 +4,8 @@
   "description": "Private offline bill, link scam, fine print & deadline guard.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F5F7FA",
-  "theme_color": "#009966",
+  "background_color": "#F4F6FA",
+  "theme_color": "#0B57D0",
   "shortcuts": [
     {
       "name": "Scan QR Safety",

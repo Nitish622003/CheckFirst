@@ -1,4 +1,5 @@
 export type ThemeId =
+  | 'theme'
   | 'liquid-glass'
   | 'aurora-velvet'
   | 'dark-graphite'
