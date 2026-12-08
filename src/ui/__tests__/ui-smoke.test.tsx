@@ -5,6 +5,7 @@ import { LocalVaultAdapter } from '../../adapters/free/localVaultAdapter';
 import { createAppServices } from '../../adapters/registry';
 import { analyzeScamMessage } from '../../core/engines/scamEngine';
 import { ThemePopover } from '../components/ThemePopover';
+import { ProfilePopover } from '../components/ProfilePopover';
 import { ToastBanner } from '../components/ToastBanner';
 import { UpiPaymentCard } from '../components/UpiPaymentCard';
 import { StructuredText } from '../components/StructuredText';
@@ -69,6 +70,12 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
     expect(html).toContain('Aurora Glass Dark');
     expect(html).toContain('Daylight Clean');
     expect(html).toContain('Dark Graphite');
+
+    const profileSheetHtml = renderToStaticMarkup(
+      <ProfilePopover open={true} user={null} onClose={noop} onOpenThemes={noop} onOpenSettings={noop} />
+    );
+    expect(profileSheetHtml).toContain('Appearance &amp; Theme');
+    expect(profileSheetHtml).toContain('Settings');
   });
 
   it('renders ToastBanner with dark frosted container & dismiss action', () => {
@@ -216,6 +223,7 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
       />
     );
     expect(mobileRadarHtml).toContain('10 Dec 2026');
+    expect(mobileRadarHtml).toContain('Add deadline reminder');
 
     const checkHtml = renderToStaticMarkup(
       <CheckTab
@@ -254,6 +262,7 @@ describe('CheckFirst UI Components & Responsive Views Smoke Suite', () => {
       />
     );
     expect(mobileCheckHtml).toContain('Check before you act');
+    expect(mobileCheckHtml).toContain('Open QR scanner');
 
     for (const section of ['overview', 'library', 'history', 'permissions', 'settings'] as const) {
       const profHtml = renderToStaticMarkup(

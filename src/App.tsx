@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
-import { Archive, Clock, Moon, Palette, Search, Shield, ShieldCheck, Sun, UserCircle2 } from 'lucide-react';
+import { Archive, ArrowLeft, Clock, Moon, Palette, Search, Shield, ShieldCheck, Sun, UserCircle2 } from 'lucide-react';
 import { getConfiguredThreatFeedUrl, syncLocalThreatFeed } from './adapters/cloud/edgeThreatClient';
 import { createAppServices } from './adapters/registry';
 import {
@@ -952,66 +952,85 @@ export function App() {
         </div>
       </header>
 
-      {/* MOBILE MINIMAL HEADER */}
+      {/* MOBILE ANDROID TOP APP BAR */}
       <header
         className="lg:hidden shrink-0 z-20 backdrop-blur-md border-b pt-safe"
         style={{ backgroundColor: 'var(--bg-nav)', borderColor: 'var(--border-line)' }}
       >
-        <div className="px-4 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              className="w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-            >
-              CF
-            </span>
-            <span className="font-bold text-lg tracking-tight leading-none truncate">
-              {tab === 'check'
-                ? 'CheckFirst'
-                : tab === 'radar'
-                  ? 'Radar'
-                  : tab === 'guard'
-                    ? 'Guard'
-                    : tab === 'vault'
-                      ? 'Vault'
-                      : 'Profile'}
-            </span>
-          </div>
+        {(() => {
+          const inSubView = tab === 'profile' || (tab === 'check' && mobileCheckPane === 'report');
+          const headerTitle =
+            tab === 'profile'
+              ? profileSection === 'overview'
+                ? 'Profile & Settings'
+                : profileSection === 'library'
+                  ? 'Library'
+                  : profileSection === 'history'
+                    ? 'Recent Scans'
+                    : profileSection === 'permissions'
+                      ? 'Permissions & AI'
+                      : 'Security & Backups'
+              : tab === 'check' && mobileCheckPane === 'report'
+                ? 'Scan Result'
+                : tab === 'check'
+                  ? 'CheckFirst'
+                  : tab === 'radar'
+                    ? 'Radar'
+                    : tab === 'guard'
+                      ? 'Device Guard'
+                      : 'Vault';
+          return (
+            <div className="px-4 h-14 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                {inSubView && (
+                  <button
+                    type="button"
+                    aria-label="Go back"
+                    onClick={() => {
+                      triggerHaptic(6);
+                      if (tab === 'profile') {
+                        if (profileSection !== 'overview') {
+                          setProfileSection('overview');
+                        } else {
+                          setTab(lastMainTabRef.current);
+                        }
+                      } else if (tab === 'check' && mobileCheckPane === 'report') {
+                        setMobileCheckPane('input');
+                      }
+                    }}
+                    className="tactile w-10 h-10 -ml-2 rounded-full flex items-center justify-center shrink-0"
+                    style={{ color: 'var(--text-main)' }}
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+                )}
+                <span className="font-bold text-xl tracking-tight leading-none truncate">
+                  {headerTitle}
+                </span>
+              </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(6);
-                setProfilePopoverOpen(false);
-                setThemePopoverOpen((v) => !v);
-              }}
-              className="tactile w-9 h-9 rounded-full surface-subtle flex items-center justify-center shrink-0"
-              style={{ color: 'var(--accent)' }}
-              aria-label="Choose theme"
-            >
-              <Palette className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(6);
-                setThemePopoverOpen(false);
-                setProfilePopoverOpen((v) => !v);
-              }}
-              className="tactile relative w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
-              style={{
-                backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
-                color: user ? 'var(--accent-ink)' : 'var(--text-main)',
-                border: 'var(--border-w) solid var(--border-line)',
-              }}
-              aria-label="Profile quick menu"
-            >
-              {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-4.5 h-4.5" />}
-            </button>
-          </div>
-        </div>
+              {tab !== 'profile' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(6);
+                    setThemePopoverOpen(false);
+                    setProfilePopoverOpen((v) => !v);
+                  }}
+                  className="tactile relative w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
+                  style={{
+                    backgroundColor: user ? 'var(--accent)' : 'var(--bg-subtle)',
+                    color: user ? 'var(--accent-ink)' : 'var(--text-main)',
+                    border: 'var(--border-w) solid var(--border-line)',
+                  }}
+                  aria-label="Profile quick menu"
+                >
+                  {user ? user.fullName.slice(0, 2).toUpperCase() : <UserCircle2 className="w-5 h-5" />}
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </header>
 
       <div
@@ -1063,7 +1082,7 @@ export function App() {
             </span>
           </div>
         )}
-        <main ref={stageRef} className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 lg:py-6">
+        <main ref={stageRef} className="w-full max-w-6xl mx-auto px-4 pt-3 pb-24 lg:px-6 lg:py-6">
           {ready && pendingExternalIngest && (
             <div
               className="mb-4 card-atelier p-3.5 flex flex-wrap items-center justify-between gap-3"
@@ -1355,6 +1374,7 @@ export function App() {
         open={profilePopoverOpen}
         user={user}
         onClose={() => setProfilePopoverOpen(false)}
+        onOpenThemes={() => setThemePopoverOpen(true)}
         onOpenSettings={() => openProfileHub('overview')}
       />
 

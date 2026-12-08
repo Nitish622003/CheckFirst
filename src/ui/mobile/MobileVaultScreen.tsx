@@ -198,7 +198,7 @@ export function MobileVaultScreen({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 page-enter">
       <input
         ref={addFileRef}
         type="file"
@@ -218,7 +218,7 @@ export function MobileVaultScreen({
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder="Search bills, receipts, tickets..."
-                className="w-full pl-9 pr-3 py-2.5 rounded-full card-atelier text-sm outline-none"
+                className="w-full h-11 pl-10 pr-3 rounded-full card-atelier text-sm outline-none"
               />
             </div>
             <button
@@ -230,31 +230,19 @@ export function MobileVaultScreen({
                 setSelectMode((v) => !v);
                 setBundlePassOpen(false);
               }}
-              className="tactile w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              className="tactile w-11 h-11 rounded-full flex items-center justify-center shrink-0"
               style={{
                 backgroundColor: selectMode ? 'var(--accent)' : 'var(--bg-card)',
                 color: selectMode ? 'var(--accent-ink)' : 'var(--text-main)',
                 border: '1px solid var(--border-line)',
               }}
             >
-              <CheckSquare className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Add document to Library"
-              onClick={() => {
-                triggerHaptic(6);
-                addFileRef.current?.click();
-              }}
-              className="tactile w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-            >
-              <FileUp className="w-4 h-4" />
+              <CheckSquare className="w-4.5 h-4.5" />
             </button>
           </div>
 
           {/* SINGLE HORIZONTAL FILTER RAIL */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
             {FILTERS.map((f) => {
               const active = activeSubView === 'docs' && filterType === f.id && !pinnedOnly;
               return (
@@ -267,7 +255,7 @@ export function MobileVaultScreen({
                     onPinnedOnlyChange(false);
                     onFilterChange(f.id);
                   }}
-                  className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+                  className="tactile pill-atelier px-3.5 py-2 text-xs font-semibold shrink-0"
                   style={{
                     backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
                     color: active ? 'var(--accent-ink)' : 'var(--text-main)',
@@ -552,25 +540,25 @@ export function MobileVaultScreen({
                       )}
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-baseline justify-between gap-2 min-w-0">
-                          <div className="text-sm font-semibold leading-snug truncate min-w-0 flex-1">
+                          <div className="text-[15px] font-semibold leading-snug truncate min-w-0 flex-1">
                             {displayTitle}
                           </div>
                           {doc.amountMinor ? (
-                            <span className="tabular text-sm font-bold leading-snug shrink-0">
+                            <span className="tabular text-[15px] font-bold leading-snug shrink-0">
                               {formatMinorCurrency(doc.amountMinor, doc.currency)}
                             </span>
                           ) : null}
                         </div>
-                        <div className="flex items-center gap-1.5 min-w-0 text-xs" style={{ color: 'var(--text-muted)' }}>
-                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold surface-subtle shrink-0 whitespace-nowrap" style={{ color: 'var(--text-main)' }}>
+                        <div className="flex items-center gap-1.5 min-w-0 text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                          <span className="px-2 py-0.5 rounded-md text-xs font-semibold surface-subtle shrink-0 whitespace-nowrap" style={{ color: 'var(--text-main)' }}>
                             {formatDocTypeLabel(doc.docType)}
                           </span>
                           {doc.pinned && (
                             <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold shrink-0 whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold shrink-0 whitespace-nowrap"
                               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                             >
-                              <Pin className="w-2.5 h-2.5" /> Pinned
+                              <Pin className="w-3 h-3" /> Pinned
                             </span>
                           )}
                           {metaLine && <span className="min-w-0 truncate tabular">{metaLine}</span>}
@@ -628,6 +616,23 @@ export function MobileVaultScreen({
           })}
           </div>
         </>
+      )}
+
+      {/* MATERIAL 3 FLOATING ACTION BUTTON */}
+      {activeSubView === 'docs' && (
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(8);
+            addFileRef.current?.click();
+          }}
+          aria-label="Add document to Library"
+          className="tactile m3-fab fixed right-4 bottom-[calc(4.85rem+env(safe-area-inset-bottom))] z-20 lg:hidden h-14 px-5 rounded-2xl flex items-center gap-2 text-sm font-semibold"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+        >
+          <FileUp className="w-5 h-5" />
+          <span>Scan</span>
+        </button>
       )}
 
       {/* DOCUMENT DETAIL SHEET */}

@@ -216,7 +216,7 @@ export function MobileCheckScreen({
   }, [inputText]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 page-enter">
       <input
         ref={fileInputRef}
         type="file"
@@ -289,12 +289,12 @@ export function MobileCheckScreen({
               className="tactile flex flex-col items-center gap-1.5"
             >
               <span
-                className="w-13 h-13 rounded-2xl surface-subtle flex items-center justify-center"
+                className="w-full h-14 rounded-2xl surface-subtle flex items-center justify-center"
                 style={{ color: 'var(--accent)' }}
               >
                 <FileUp className="w-5 h-5" />
               </span>
-              <span className="text-[11px] font-medium">Photo / PDF</span>
+              <span className="text-xs font-medium">Photo / PDF</span>
             </button>
 
             <button
@@ -306,12 +306,12 @@ export function MobileCheckScreen({
               className="tactile flex flex-col items-center gap-1.5"
             >
               <span
-                className="w-13 h-13 rounded-2xl surface-subtle flex items-center justify-center"
+                className="w-full h-14 rounded-2xl surface-subtle flex items-center justify-center"
                 style={{ color: 'var(--accent)' }}
               >
                 <QrCode className="w-5 h-5" />
               </span>
-              <span className="text-[11px] font-medium">QR Scan</span>
+              <span className="text-xs font-medium">QR Scan</span>
             </button>
 
             <button
@@ -320,12 +320,12 @@ export function MobileCheckScreen({
               className="tactile flex flex-col items-center gap-1.5"
             >
               <span
-                className="w-13 h-13 rounded-2xl surface-subtle flex items-center justify-center"
+                className="w-full h-14 rounded-2xl surface-subtle flex items-center justify-center"
                 style={{ color: 'var(--accent)' }}
               >
                 <ClipboardPaste className="w-5 h-5" />
               </span>
-              <span className="text-[11px] font-medium">Paste Clip</span>
+              <span className="text-xs font-medium">Paste Clip</span>
             </button>
 
             <button
@@ -337,12 +337,12 @@ export function MobileCheckScreen({
               className="tactile flex flex-col items-center gap-1.5"
             >
               <span
-                className="w-13 h-13 rounded-2xl flex items-center justify-center"
+                className="w-full h-14 rounded-2xl flex items-center justify-center"
                 style={{ backgroundColor: 'var(--danger-bg)', color: 'var(--danger-fg)' }}
               >
                 <FileWarning className="w-5 h-5" />
               </span>
-              <span className="text-[11px] font-medium">.APK Guard</span>
+              <span className="text-xs font-medium">.APK Guard</span>
             </button>
           </div>
 
@@ -402,7 +402,7 @@ export function MobileCheckScreen({
                     triggerHaptic(5);
                     setPreferredMode(m.id);
                   }}
-                  className="py-1.5 rounded-lg text-[11px] font-semibold text-center"
+                  className="py-2 rounded-lg text-xs font-semibold text-center"
                   style={{
                     backgroundColor: preferredMode === m.id ? 'var(--bg-card)' : 'transparent',
                     color: preferredMode === m.id ? 'var(--text-main)' : 'var(--text-muted)',
@@ -464,7 +464,7 @@ export function MobileCheckScreen({
                 void executeAnalysis(inputText, preferredMode, true, true);
                 if (inputText.trim()) onPaneChange('report');
               }}
-              className="tactile w-full h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-2"
+              className="tactile w-full h-12 rounded-2xl text-[15px] font-semibold flex items-center justify-center gap-2"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
               <Sparkles className="w-4 h-4" /> Scan Now
@@ -525,8 +525,8 @@ export function MobileCheckScreen({
                     >
                       <span className="w-2 h-2 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold leading-snug line-clamp-1">{h.headline}</div>
-                        <div className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                        <div className="text-[15px] font-semibold leading-snug line-clamp-1">{h.headline}</div>
+                        <div className="text-[13px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-muted)' }}>
                           {formatCheckKindLabel(h.kind)} · {formatShortDate(h.analyzedAtUtc)} · {h.snippet}
                         </div>
                       </div>
@@ -539,10 +539,25 @@ export function MobileCheckScreen({
               </div>
             </div>
           )}
+
+          {/* MATERIAL 3 QUICK QR SCAN FAB */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              setQrOpen(true);
+            }}
+            aria-label="Open QR scanner"
+            className="tactile m3-fab fixed right-4 bottom-[calc(4.85rem+env(safe-area-inset-bottom))] z-20 lg:hidden h-14 px-5 rounded-2xl flex items-center gap-2 text-sm font-semibold"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+          >
+            <QrCode className="w-5 h-5" />
+            <span>Scan QR</span>
+          </button>
         </>
       ) : (
         /* VERDICT VIEW — SCANNABLE, ZERO ESSAY BLOAT */
-        <div className="space-y-3.5">
+        <div className="space-y-3.5 page-enter">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"

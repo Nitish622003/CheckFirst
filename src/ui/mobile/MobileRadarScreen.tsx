@@ -174,7 +174,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 page-enter">
       <input
         ref={scanFileRef}
         type="file"
@@ -184,10 +184,10 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
       />
 
       {/* CLEAN HERO SUMMARY */}
-      <div className="card-atelier rounded-2xl p-4 space-y-3">
+      <div className="card-atelier p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+            <div className="text-[13px] font-medium" style={{ color: 'var(--text-muted)' }}>
               Monthly Subscriptions
             </div>
             <div className="display-serif text-3xl font-bold mt-0.5 tabular">
@@ -198,27 +198,15 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => scanFileRef.current?.click()}
-              aria-label="Scan receipt for deadline"
-              className="tactile surface-subtle w-9 h-9 rounded-full flex items-center justify-center"
-            >
-              <FileUp className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(8);
-                setShowAddSheet(true);
-              }}
-              className="tactile pill-atelier px-3.5 py-2 text-xs font-semibold flex items-center gap-1"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-            >
-              <Plus className="w-3.5 h-3.5" /> Add
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => scanFileRef.current?.click()}
+            aria-label="Scan receipt for deadline"
+            className="tactile surface-subtle px-3 h-10 rounded-full flex items-center gap-1.5 text-xs font-semibold"
+          >
+            <FileUp className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+            <span>Scan Bill</span>
+          </button>
         </div>
 
         <div className="flex flex-wrap gap-2 text-xs">
@@ -228,7 +216,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
               triggerHaptic(5);
               setFilter((prev) => (prev === 'urgent' ? 'all' : 'urgent'));
             }}
-            className="tactile pill-atelier px-2.5 py-1 font-semibold tabular"
+            className="tactile pill-atelier px-3 py-1.5 font-semibold tabular"
             style={{
               backgroundColor: filter === 'urgent' || urgentCount > 0 ? 'var(--danger-bg)' : 'var(--bg-subtle)',
               color: filter === 'urgent' || urgentCount > 0 ? 'var(--danger-fg)' : 'var(--text-muted)',
@@ -243,7 +231,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
               triggerHaptic(5);
               setFilter((prev) => (prev === 'returns' ? 'all' : 'returns'));
             }}
-            className="tactile pill-atelier px-2.5 py-1 font-semibold tabular"
+            className="tactile pill-atelier px-3 py-1.5 font-semibold tabular"
             style={{
               backgroundColor: filter === 'returns' ? 'var(--accent-soft)' : 'var(--bg-subtle)',
               color: filter === 'returns' ? 'var(--accent)' : 'var(--text-main)',
@@ -256,7 +244,7 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
       </div>
 
       {/* FILTER RAIL */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
         {(
           [
             { id: 'all', label: `All (${deadlines.length})` },
@@ -271,8 +259,11 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
             <button
               key={f.id}
               type="button"
-              onClick={() => setFilter(f.id)}
-              className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold shrink-0"
+              onClick={() => {
+                triggerHaptic(5);
+                setFilter(f.id);
+              }}
+              className="tactile pill-atelier px-3.5 py-2 text-xs font-semibold shrink-0"
               style={{
                 backgroundColor: active ? 'var(--accent)' : 'var(--bg-card)',
                 color: active ? 'var(--accent-ink)' : 'var(--text-main)',
@@ -365,18 +356,18 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                   <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-baseline justify-between gap-2 min-w-0">
-                      <div className="font-semibold text-sm leading-snug truncate min-w-0 flex-1">
+                      <div className="font-semibold text-[15px] leading-snug truncate min-w-0 flex-1">
                         {cleanTitle}
                       </div>
                       {item.amountMinor ? (
-                        <span className="tabular text-sm font-bold leading-snug shrink-0">
+                        <span className="tabular text-[15px] font-bold leading-snug shrink-0">
                           {formatMinorCurrency(item.amountMinor, item.currency)}
                         </span>
                       ) : null}
                     </div>
-                    <div className="flex items-center gap-2 min-w-0 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    <div className="flex items-center gap-2 min-w-0 text-[13px]" style={{ color: 'var(--text-muted)' }}>
                       <span
-                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold shrink-0 whitespace-nowrap"
+                        className="px-2 py-0.5 rounded-md text-xs font-semibold shrink-0 whitespace-nowrap"
                         style={{
                           backgroundColor: isDone ? 'var(--bg-subtle)' : cd.urgent ? 'var(--danger-bg)' : 'var(--safe-bg)',
                           color: isDone ? 'var(--text-muted)' : cd.urgent ? 'var(--danger-fg)' : 'var(--safe-fg)',
@@ -586,6 +577,21 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
           </div>
         </Portal>
       )}
+
+      {/* MATERIAL 3 FLOATING ACTION BUTTON */}
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic(8);
+          setShowAddSheet(true);
+        }}
+        aria-label="Add deadline reminder"
+        className="tactile m3-fab fixed right-4 bottom-[calc(4.85rem+env(safe-area-inset-bottom))] z-20 lg:hidden h-14 px-5 rounded-2xl flex items-center gap-2 text-sm font-semibold"
+        style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+      >
+        <Plus className="w-5 h-5" />
+        <span>Add</span>
+      </button>
 
       {/* QUICK ADD BOTTOM SHEET */}
       {showAddSheet && (

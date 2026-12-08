@@ -14,22 +14,30 @@ export function ThemePopover({ open, activeTheme, onSelectTheme, onClose }: Them
 
   return (
     <>
-      <div className="fixed inset-0 z-[75]" onClick={onClose} aria-hidden="true" />
       <div
-        role="dialog"
-        aria-label="Theme selector"
-        className="fixed top-[calc(3.6rem+env(safe-area-inset-top))] right-3 lg:top-16 lg:right-6 z-[76] w-72 max-h-[75dvh] overflow-y-auto overscroll-contain card-atelier p-3.5 shadow-2xl space-y-2.5"
-        style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
-      >
-        <div className="flex items-center justify-between px-1 pb-1.5 border-b" style={{ borderColor: 'var(--border-line)' }}>
-          <span className="text-xs font-bold flex items-center gap-1.5">
-            <Palette className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            Choose Theme
-          </span>
-          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            {THEME_CATALOG.length} styles
-          </span>
-        </div>
+        className="fixed inset-0 z-[75] sm:bg-transparent bg-black/45"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div className="fixed inset-0 z-[76] pointer-events-none flex items-end sm:items-start sm:justify-end p-0 sm:pt-[calc(3.8rem+env(safe-area-inset-top))] sm:pr-4 lg:pr-6">
+        <div
+          role="dialog"
+          aria-label="Theme selector"
+          className="pointer-events-auto w-full sm:w-72 max-h-[78dvh] overflow-y-auto overscroll-contain card-atelier sheet-atelier p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-3.5 shadow-2xl space-y-2.5"
+          style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}
+        >
+          <div className="sm:hidden flex justify-center -mt-1 pb-1">
+            <span className="w-10 h-1 rounded-full opacity-35" style={{ backgroundColor: 'var(--text-muted)' }} />
+          </div>
+          <div className="flex items-center justify-between px-1 pb-2 border-b" style={{ borderColor: 'var(--border-line)' }}>
+            <span className="text-sm sm:text-xs font-bold flex items-center gap-1.5">
+              <Palette className="w-4 h-4 sm:w-3.5 sm:h-3.5" style={{ color: 'var(--accent)' }} />
+              Choose Theme
+            </span>
+            <span className="text-xs sm:text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {THEME_CATALOG.length} styles
+            </span>
+          </div>
 
         <div className="space-y-1">
           {THEME_CATALOG.map((t) => {
@@ -65,6 +73,7 @@ export function ThemePopover({ open, activeTheme, onSelectTheme, onClose }: Them
               </button>
             );
           })}
+        </div>
         </div>
       </div>
     </>

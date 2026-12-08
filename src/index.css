@@ -428,6 +428,17 @@ select,
   box-shadow: var(--card-inset), var(--card-shadow);
 }
 
+.m3-fab {
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22), 0 1px 4px rgba(15, 23, 42, 0.14);
+}
+
+@media (max-width: 1023px) {
+  html:not([data-theme="neo-brutal"]) .card-atelier {
+    border-radius: 20px;
+    box-shadow: var(--card-inset), 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+}
+
 @media (max-width: 639px) {
   .sheet-atelier {
     border-bottom-left-radius: 0;
