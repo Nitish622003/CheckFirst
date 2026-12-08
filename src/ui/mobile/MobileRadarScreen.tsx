@@ -390,10 +390,10 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                     await onRefresh();
                     onToast(isDone ? 'Restored.' : 'Marked done.');
                   }}
-                  className="tactile w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  className="tactile w-11 h-11 rounded-full flex items-center justify-center shrink-0"
                   style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                 >
-                  {isDone ? <RotateCcw className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                  {isDone ? <RotateCcw className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
                 </button>
               </div>
             );

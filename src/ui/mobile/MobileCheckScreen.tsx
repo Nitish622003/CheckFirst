@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   CalendarPlus,
   ChevronDown,
   ChevronUp,
@@ -415,23 +414,23 @@ export function MobileCheckScreen({
 
             <div className="relative">
               <textarea
-                rows={5}
+                rows={inputText.includes('\n') || inputText.length > 80 ? 4 : 2}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Paste SMS, UPI/web link, bill items, lease, or Rx..."
-                className="w-full p-3 pr-16 surface-subtle rounded-xl text-sm outline-none resize-none leading-relaxed"
+                placeholder="Paste SMS, UPI link, bill, or contract..."
+                className="w-full p-3.5 pr-20 surface-subtle rounded-2xl text-[15px] outline-none resize-none leading-relaxed"
               />
               <button
                 type="button"
                 onClick={handleVoiceToggle}
                 aria-label={listening ? 'Stop voice dictation' : 'Voice dictation'}
-                className="tactile absolute top-2.5 right-10 w-6 h-6 rounded-full flex items-center justify-center"
+                className="tactile absolute top-2.5 right-11 w-8 h-8 rounded-full flex items-center justify-center"
                 style={{
                   backgroundColor: listening ? 'var(--danger-bg)' : 'var(--bg-card)',
                   color: listening ? 'var(--danger-fg)' : 'var(--accent)',
                 }}
               >
-                {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
               </button>
               {inputText && (
                 <button
@@ -441,10 +440,10 @@ export function MobileCheckScreen({
                     setPreviewOrig(null);
                   }}
                   aria-label="Clear text"
-                  className="tactile absolute top-2.5 right-2.5 w-6 h-6 rounded-full flex items-center justify-center"
+                  className="tactile absolute top-2.5 right-2 w-8 h-8 rounded-full flex items-center justify-center"
                   style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -558,48 +557,35 @@ export function MobileCheckScreen({
       ) : (
         /* VERDICT VIEW — SCANNABLE, ZERO ESSAY BLOAT */
         <div className="space-y-3.5 page-enter">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(6);
-                onPaneChange('input');
-              }}
-              className="tactile pill-atelier surface-subtle px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> New Check
-            </button>
-
-            <div className="flex items-center gap-1.5">
-              {isSpeechSynthesisSupported() && (
-                <button
-                  type="button"
-                  onClick={handleSpeakVerdict}
-                  aria-label={speaking ? 'Stop reading aloud' : 'Read verdict aloud'}
-                  className="tactile pill-atelier surface-subtle px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1"
-                >
-                  {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />}
-                  <span>{speaking ? 'Stop' : 'Listen'}</span>
-                </button>
-              )}
+          <div className="flex flex-wrap items-center gap-2">
+            {isSpeechSynthesisSupported() && (
               <button
                 type="button"
-                onClick={() => void handleSaveToVault()}
-                className="tactile pill-atelier surface-subtle px-3 py-1.5 text-xs font-semibold flex items-center gap-1"
+                onClick={handleSpeakVerdict}
+                aria-label={speaking ? 'Stop reading aloud' : 'Read verdict aloud'}
+                className="tactile pill-atelier surface-subtle h-11 px-4 text-[13px] font-semibold flex items-center gap-1.5"
               >
-                <FolderPlus className="w-3.5 h-3.5" /> Save
+                {speaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" style={{ color: 'var(--accent)' }} />}
+                <span>{speaking ? 'Stop' : 'Listen'}</span>
               </button>
-              {report.deadlineHints.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handleTrackDeadlines()}
-                  className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold flex items-center gap-1"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-                >
-                  <CalendarPlus className="w-3.5 h-3.5" /> Radar ({report.deadlineHints.length})
-                </button>
-              )}
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleSaveToVault()}
+              className="tactile pill-atelier surface-subtle h-11 px-4 text-[13px] font-semibold flex items-center gap-1.5"
+            >
+              <FolderPlus className="w-4 h-4" /> Save
+            </button>
+            {report.deadlineHints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleTrackDeadlines()}
+                className="tactile pill-atelier h-11 px-4 text-[13px] font-semibold flex items-center gap-1.5 ml-auto"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+              >
+                <CalendarPlus className="w-4 h-4" /> Radar ({report.deadlineHints.length})
+              </button>
+            )}
           </div>
 
           {/* CLEAN HERO VERDICT */}
