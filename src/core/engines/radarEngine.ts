@@ -1,6 +1,6 @@
 import * as chrono from 'chrono-node';
 import type { BillingCycle, DeadlineRecord, ExtractedDeadlineHint } from '../domain/types';
-import { detectCurrencySymbol, parseAmountToMinor } from '../utils/ids';
+import { detectCurrencySymbol, formatCleanMerchant, parseAmountToMinor } from '../utils/ids';
 
 const MERCHANT_POLICY_DEFAULTS: Array<{
   pattern: RegExp;
@@ -26,10 +26,22 @@ function guessMerchant(text: string): string | undefined {
   for (const entry of MERCHANT_POLICY_DEFAULTS) {
     if (entry.pattern.test(text)) return entry.merchant;
   }
+  const fromHeader = text.match(/^from:\s*(.+)$/im);
+  if (fromHeader?.[1]) {
+    const cleaned = formatCleanMerchant(fromHeader[1]);
+    if (cleaned) return cleaned;
+  }
   const firstLine = text
     .split(/\r?\n/)
-    .map((l) => l.trim())
-    .find((l) => l.length >= 3 && l.length <= 42 && /[a-zA-Z]/.test(l) && !/^\d+$/.test(l));
+    .map((l) => l.trim().replace(/^(?:from|subject|sender)\s*:\s*/i, '').trim())
+    .find(
+      (l) =>
+        l.length >= 3 &&
+        l.length <= 42 &&
+        /[a-zA-Z]/.test(l) &&
+        !/^\d+$/.test(l) &&
+        !/@/.test(l)
+    );
   return firstLine;
 }
 

@@ -5,6 +5,8 @@ import { buildDeadlineActionDraft } from '../../core/engines/actionDraftEngine';
 import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import {
+  formatCleanDeadlineTitle,
+  formatCleanMerchant,
   formatCountdownLabel,
   formatDeadlineTypeLabel,
   formatMinorCurrency,
@@ -386,9 +388,9 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
             <div key={item.id} className={`p-4 space-y-3 ${isDone ? 'opacity-55' : ''}`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="pill-atelier px-2.5 py-0.5 text-[11px] font-bold tabular"
+                      className="pill-atelier px-2.5 py-0.5 text-[11px] font-bold tabular shrink-0 whitespace-nowrap"
                       style={{
                         backgroundColor: cd.urgent && !isDone ? 'var(--danger-bg)' : 'var(--safe-bg)',
                         color: cd.urgent && !isDone ? 'var(--danger-fg)' : 'var(--safe-fg)',
@@ -397,18 +399,14 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                     >
                       {isDone ? 'Completed' : cd.label}
                     </span>
-                    <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                      {formatDeadlineTypeLabel(item.deadlineType)}
-                    </span>
-                    <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>·</span>
-                    <span className="tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {formatShortDate(item.dueAtUtc)}
+                    <span className="text-[11px] font-medium tabular truncate min-w-0" style={{ color: 'var(--text-muted)' }}>
+                      {[formatDeadlineTypeLabel(item.deadlineType), formatShortDate(item.dueAtUtc)].join(' · ')}
                     </span>
                   </div>
-                  <div className="font-semibold text-base">{item.title}</div>
-                  <div className="text-xs tabular" style={{ color: 'var(--text-muted)' }}>
-                    {item.merchant ?? 'Personal'}
-                    {item.amountMinor ? ` • ${formatMinorCurrency(item.amountMinor, item.currency)}` : ''}
+                  <div className="font-semibold text-base truncate">{formatCleanDeadlineTitle(item.title, item.merchant)}</div>
+                  <div className="text-xs tabular truncate" style={{ color: 'var(--text-muted)' }}>
+                    {formatCleanMerchant(item.merchant, 'Personal')}
+                    {item.amountMinor ? ` · ${formatMinorCurrency(item.amountMinor, item.currency)}` : ''}
                     {item.billingCycle !== 'once' ? ` (${item.billingCycle})` : ''}
                   </div>
                 </div>

@@ -31,6 +31,7 @@ import type { AppServices } from '../../core/ports/interfaces';
 import {
   detectCurrencySymbol,
   formatCheckKindLabel,
+  formatCleanMerchant,
   formatDocTypeLabel,
   formatMinorCurrency,
   formatShortDate,
@@ -705,9 +706,10 @@ export function VaultTab({
                       <h3 className="font-semibold text-sm leading-snug line-clamp-2 mt-2">
                         {resolveCleanDocTitle(doc.title, doc.rawText)}
                       </h3>
-                      <div className="text-xs tabular mt-1" style={{ color: 'var(--text-muted)' }}>
-                        {doc.merchant ? `${doc.merchant} · ` : ''}
-                        {formatShortDate(doc.docDateUtc ?? doc.createdAtUtc)}
+                      <div className="text-xs tabular mt-1 truncate" style={{ color: 'var(--text-muted)' }}>
+                        {[formatCleanMerchant(doc.merchant), formatShortDate(doc.docDateUtc ?? doc.createdAtUtc)]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </div>
                     </div>
 

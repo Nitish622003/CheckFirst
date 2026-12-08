@@ -27,6 +27,7 @@ import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import {
   detectCurrencySymbol,
+  formatCleanMerchant,
   formatDocTypeLabel,
   formatMinorCurrency,
   formatShortDate,
@@ -510,7 +511,9 @@ export function MobileVaultScreen({
               {documents.map((doc) => {
                 const checked = selectedIds.has(doc.id);
                 const displayTitle = resolveCleanDocTitle(doc.title, doc.rawText);
+                const cleanMerchant = formatCleanMerchant(doc.merchant);
                 const dateLabel = formatShortDate(doc.docDateUtc ?? doc.createdAtUtc);
+                const metaLine = [cleanMerchant, dateLabel].filter(Boolean).join(' · ');
                 const handleActivateRow = () => {
                   triggerHaptic(5);
                   if (selectMode) toggleDoc(doc.id);
@@ -532,51 +535,48 @@ export function MobileVaultScreen({
                         handleActivateRow();
                       }
                     }}
-                    className="tactile px-4 py-4 flex items-start justify-between gap-3.5 cursor-pointer"
+                    className="tactile px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer"
                   >
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       {selectMode ? (
-                        <span className="mt-1 shrink-0" style={{ color: checked ? 'var(--accent)' : 'var(--text-muted)' }}>
+                        <span className="shrink-0" style={{ color: checked ? 'var(--accent)' : 'var(--text-muted)' }}>
                           {checked ? <CheckSquare className="w-4.5 h-4.5" /> : <Square className="w-4.5 h-4.5" />}
                         </span>
                       ) : (
                         <span
-                          className="w-10 h-10 rounded-xl surface-subtle flex items-center justify-center shrink-0 mt-0.5"
+                          className="w-10 h-10 rounded-xl surface-subtle flex items-center justify-center shrink-0"
                           style={{ color: 'var(--accent)' }}
                         >
                           <FileText className="w-4 h-4" />
                         </span>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold leading-snug line-clamp-2">
-                          {displayTitle}
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-baseline justify-between gap-2 min-w-0">
+                          <div className="text-sm font-semibold leading-snug truncate min-w-0 flex-1">
+                            {displayTitle}
+                          </div>
+                          {doc.amountMinor ? (
+                            <span className="tabular text-sm font-bold leading-snug shrink-0">
+                              {formatMinorCurrency(doc.amountMinor, doc.currency)}
+                            </span>
+                          ) : null}
                         </div>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold surface-subtle" style={{ color: 'var(--text-main)' }}>
+                        <div className="flex items-center gap-1.5 min-w-0 text-xs" style={{ color: 'var(--text-muted)' }}>
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold surface-subtle shrink-0 whitespace-nowrap" style={{ color: 'var(--text-main)' }}>
                             {formatDocTypeLabel(doc.docType)}
                           </span>
                           {doc.pinned && (
                             <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold shrink-0 whitespace-nowrap"
                               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                             >
                               <Pin className="w-2.5 h-2.5" /> Pinned
                             </span>
                           )}
-                          {doc.merchant && <span>{doc.merchant}</span>}
-                          {doc.merchant && dateLabel && <span aria-hidden="true">·</span>}
-                          {dateLabel && <span className="tabular">{dateLabel}</span>}
+                          {metaLine && <span className="min-w-0 truncate tabular">{metaLine}</span>}
                         </div>
                       </div>
                     </div>
-
-                    {doc.amountMinor ? (
-                      <div className="shrink-0 pt-0.5 text-right">
-                        <span className="tabular text-sm font-bold leading-snug">
-                          {formatMinorCurrency(doc.amountMinor, doc.currency)}
-                        </span>
-                      </div>
-                    ) : null}
                   </div>
                 );
               })}

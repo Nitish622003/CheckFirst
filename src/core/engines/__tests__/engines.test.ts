@@ -21,6 +21,8 @@ import {
   buildDeadlineActionDraft,
 } from '../actionDraftEngine';
 import {
+  formatCleanDeadlineTitle,
+  formatCleanMerchant,
   formatDocTypeLabel,
   formatShortDate,
   resolveCleanDocTitle,
@@ -749,6 +751,11 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     expect(formatDocTypeLabel('contract')).toBe('Contract');
     expect(formatShortDate('2026-11-24T06:10:00.000Z')).toContain('2026');
     expect(splitStructuredLines('Signal one: suspicious domain; Next step: verify in app')).toHaveLength(2);
+    expect(formatCleanMerchant('From: billing@notion.so')).toBe('Notion');
+    expect(formatCleanDeadlineTitle('From: billing@notion.so 14-Day Free Trial')).toBe('Notion 14-Day Free Trial');
+    const notionHints = extractDeadlineHints('From: billing@notion.so\nSubject: Notion Plus 14-day free trial');
+    expect(notionHints[0]?.merchant).toBe('Notion');
+    expect(notionHints[0]?.title).toBe('Notion 14-Day Free Trial');
   });
 
   it('normalizes personal allowlist & blocklist rules and overrides scam URL scoring safely', () => {

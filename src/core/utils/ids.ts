@@ -98,12 +98,88 @@ export function truncateAtWord(raw: string, maxLen = 52): string {
   return `${cut.replace(/[,:;.-]+$/, '')}…`;
 }
 
+const GENERIC_EMAIL_DOMAINS = new Set([
+  'gmail',
+  'googlemail',
+  'yahoo',
+  'outlook',
+  'hotmail',
+  'live',
+  'icloud',
+  'me',
+  'proton',
+  'protonmail',
+  'aol',
+  'mail',
+  'zoho',
+]);
+
+function extractBrandFromEmailOrDomain(raw: string): string {
+  const emailMatch = raw.match(/[A-Z0-9._%+-]+@([A-Z0-9.-]+\.[A-Z]{2,})/i);
+  const host = (emailMatch?.[1] ?? raw).toLowerCase().replace(/^www\./, '');
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length < 2) return '';
+  const root = parts[0] === 'co' || parts[0] === 'com' ? parts[0] : parts[0];
+  // Handle subdomains like mail.notion.so or billing.amazon.in
+  const brandToken =
+    parts.length >= 3 && (parts[parts.length - 2] === 'co' || parts[parts.length - 2] === 'com')
+      ? parts[parts.length - 3]
+      : parts.length >= 3 && ['mail', 'email', 'billing', 'alerts', 'noreply'].includes(parts[0])
+        ? parts[1]
+        : root;
+  if (!brandToken || GENERIC_EMAIL_DOMAINS.has(brandToken)) return '';
+  return brandToken.charAt(0).toUpperCase() + brandToken.slice(1);
+}
+
+/**
+ * Formats stored or extracted merchant labels cleanly (turning raw "From: billing@notion.so" into "Notion").
+ */
+export function formatCleanMerchant(rawMerchant?: string, fallback = ''): string {
+  const trimmed = (rawMerchant ?? '').trim();
+  if (!trimmed) return fallback;
+  const withoutHeader = trimmed.replace(/^(?:from|subject|sender)\s*:\s*/i, '').trim();
+  const displayMatch = withoutHeader.match(/^([^<@]+)<[^@]+@[^>]+>$/);
+  if (displayMatch) {
+    const cleanDisplay = displayMatch[1].replace(/["']/g, '').trim();
+    if (cleanDisplay) return cleanDisplay;
+  }
+  if (withoutHeader.includes('@')) {
+    const brand = extractBrandFromEmailOrDomain(withoutHeader);
+    if (brand) return brand;
+    return withoutHeader.split('@')[0] || fallback;
+  }
+  return withoutHeader || fallback;
+}
+
+/**
+ * Cleans legacy deadline titles containing raw "From: email@domain" prefixes.
+ */
+export function formatCleanDeadlineTitle(title: string, merchant?: string): string {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return merchant ? formatCleanMerchant(merchant, 'Reminder') : 'Reminder';
+  const fromPrefix = cleanTitle.match(/^from:\s*([^\s]+)\s*(.*)$/i);
+  if (fromPrefix) {
+    const brand = formatCleanMerchant(fromPrefix[1], merchant ? formatCleanMerchant(merchant) : '');
+    const rest = fromPrefix[2].trim();
+    if (brand && rest) return `${brand} ${rest}`;
+    if (brand) return brand;
+  }
+  return cleanTitle;
+}
+
 /**
  * Normalizes stored document titles, repairing legacy mid-word slices (e.g. "...blocked i")
- * by snapping cleanly using rawText when available.
+ * and raw "From:" header titles using rawText when available.
  */
 export function resolveCleanDocTitle(title: string, rawText?: string): string {
   const cleanTitle = title.trim();
+  if (/^from:\s*/i.test(cleanTitle)) {
+    const subjectMatch = rawText?.match(/^subject:\s*(.+)$/im);
+    if (subjectMatch?.[1]?.trim()) {
+      return truncateAtWord(subjectMatch[1].trim(), 52);
+    }
+    return formatCleanDeadlineTitle(cleanTitle);
+  }
   if (!cleanTitle) return rawText ? truncateAtWord(rawText, 52) : 'Saved Item';
   if (rawText && cleanTitle.length >= 44 && rawText.trim().startsWith(cleanTitle) && rawText.trim().length > cleanTitle.length) {
     const nextChar = rawText.trim()[cleanTitle.length];

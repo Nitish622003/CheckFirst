@@ -17,6 +17,8 @@ import { buildDeadlineActionDraft } from '../../core/engines/actionDraftEngine';
 import { extractDeadlineHints } from '../../core/engines/radarEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import {
+  formatCleanDeadlineTitle,
+  formatCleanMerchant,
   formatCountdownLabel,
   formatDeadlineTypeLabel,
   formatMinorCurrency,
@@ -345,6 +347,9 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
               : cd.urgent
                 ? 'var(--danger-fg)'
                 : 'var(--safe-fg)';
+            const cleanTitle = formatCleanDeadlineTitle(item.title, item.merchant);
+            const cleanMerchant = formatCleanMerchant(item.merchant, formatDeadlineTypeLabel(item.deadlineType));
+            const metaLine = [cleanMerchant, formatShortDate(item.dueAtUtc)].filter(Boolean).join(' · ');
 
             return (
               <div
@@ -354,15 +359,24 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                   setEditingSheetItem(false);
                   setActiveSheetItem(item);
                 }}
-                className={`tactile px-4 py-4 flex items-start justify-between gap-3.5 cursor-pointer ${isDone ? 'opacity-50' : ''}`}
+                className={`tactile px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer ${isDone ? 'opacity-50' : ''}`}
               >
                 <div className="flex items-start gap-3 min-w-0 flex-1">
                   <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: dotColor }} />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-sm leading-snug line-clamp-2">{item.title}</div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-2 min-w-0">
+                      <div className="font-semibold text-sm leading-snug truncate min-w-0 flex-1">
+                        {cleanTitle}
+                      </div>
+                      {item.amountMinor ? (
+                        <span className="tabular text-sm font-bold leading-snug shrink-0">
+                          {formatMinorCurrency(item.amountMinor, item.currency)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-2 min-w-0 text-xs" style={{ color: 'var(--text-muted)' }}>
                       <span
-                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold"
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold shrink-0 whitespace-nowrap"
                         style={{
                           backgroundColor: isDone ? 'var(--bg-subtle)' : cd.urgent ? 'var(--danger-bg)' : 'var(--safe-bg)',
                           color: isDone ? 'var(--text-muted)' : cd.urgent ? 'var(--danger-fg)' : 'var(--safe-fg)',
@@ -370,35 +384,26 @@ export function MobileRadarScreen({ services, deadlines, onRefresh, onClearDeadl
                       >
                         {isDone ? 'Completed' : cd.label}
                       </span>
-                      <span>{item.merchant ?? item.deadlineType}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular">{formatShortDate(item.dueAtUtc)}</span>
+                      <span className="min-w-0 truncate tabular">{metaLine}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
-                  {item.amountMinor ? (
-                    <span className="tabular text-sm font-bold leading-snug">
-                      {formatMinorCurrency(item.amountMinor, item.currency)}
-                    </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    aria-label={isDone ? 'Restore' : 'Mark done'}
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      triggerHaptic(6);
-                      await services.vault.updateDeadlineStatus(item.id, isDone ? 'active' : 'done');
-                      await onRefresh();
-                      onToast(isDone ? 'Restored.' : 'Marked done.');
-                    }}
-                    className="tactile w-8 h-8 rounded-full flex items-center justify-center"
-                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                  >
-                    {isDone ? <RotateCcw className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  aria-label={isDone ? 'Restore' : 'Mark done'}
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    triggerHaptic(6);
+                    await services.vault.updateDeadlineStatus(item.id, isDone ? 'active' : 'done');
+                    await onRefresh();
+                    onToast(isDone ? 'Restored.' : 'Marked done.');
+                  }}
+                  className="tactile w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  {isDone ? <RotateCcw className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                </button>
               </div>
             );
           })}
