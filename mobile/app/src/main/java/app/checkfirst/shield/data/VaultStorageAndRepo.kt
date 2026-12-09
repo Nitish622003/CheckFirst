@@ -1,0 +1,583 @@
+package app.checkfirst.shield.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import app.checkfirst.shield.core.domain.AppPreferences
+import app.checkfirst.shield.core.domain.BillingCycle
+import app.checkfirst.shield.core.domain.CheckHistoryRecord
+import app.checkfirst.shield.core.domain.CheckKind
+import app.checkfirst.shield.core.domain.DeadlineRecord
+import app.checkfirst.shield.core.domain.DeadlineStatus
+import app.checkfirst.shield.core.domain.DeadlineType
+import app.checkfirst.shield.core.domain.DocType
+import app.checkfirst.shield.core.domain.DocumentRecord
+import app.checkfirst.shield.core.domain.RiskLevel
+import app.checkfirst.shield.core.domain.ThemeId
+import app.checkfirst.shield.core.domain.UserTrustLists
+import app.checkfirst.shield.core.engines.TrustRuleKind
+import app.checkfirst.shield.core.engines.UserTrustList
+import app.checkfirst.shield.core.utils.Formatters
+import app.checkfirst.shield.native.NativeUrlFastGuard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class VaultDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "checkfirst_vault.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS snapshots (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    fun readSnapshot(): String? {
+        readableDatabase.rawQuery("SELECT payload FROM snapshots WHERE id = 'primary_v2'", null).use { c ->
+            return if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
+
+    fun writeSnapshot(payload: String) {
+        writableDatabase.insertWithOnConflict(
+            "snapshots",
+            null,
+            ContentValues().apply {
+                put("id", "primary_v2")
+                put("payload", payload)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
+    }
+}
+
+private object KeystoreEnvelope {
+    private const val ALIAS = "checkfirst_device_vault_aes_v1"
+    private const val PREFIX = "CF_KSTORE_v1:"
+    private val rng = SecureRandom()
+
+    private fun getOrCreateKey(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey) ?: run {
+            val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            kg.init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+            )
+            kg.generateKey()
+        }
+    }.getOrNull()
+
+    fun seal(plain: String): String {
+        val key = getOrCreateKey() ?: return plain
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val enc = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            "$PREFIX${Base64.encodeToString(iv, Base64.NO_WRAP)}:${Base64.encodeToString(enc, Base64.NO_WRAP)}"
+        }.getOrElse {
+            val _ignore = ByteArray(1).also { rng.nextBytes(it) }
+            plain
+        }
+    }
+
+    fun unseal(payload: String): String {
+        if (!payload.startsWith(PREFIX)) return payload
+        val parts = payload.removePrefix(PREFIX).split(":")
+        if (parts.size != 2) return payload
+        val key = getOrCreateKey() ?: return payload
+        return runCatching {
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val enc = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(enc), Charsets.UTF_8)
+        }.getOrDefault(payload)
+    }
+}
+
+data class VaultSnapshot(
+    val documents: List<DocumentRecord>,
+    val deadlines: List<DeadlineRecord>,
+    val checkHistory: List<CheckHistoryRecord>,
+    val preferences: AppPreferences,
+    val trustLists: UserTrustLists,
+)
+
+class CheckFirstRepository(private val appContext: Context) {
+    private val db = VaultDatabaseHelper(appContext)
+    private val _state = MutableStateFlow<VaultSnapshot?>(null)
+    val state: StateFlow<VaultSnapshot?> = _state.asStateFlow()
+
+    suspend fun loadOrInit(): VaultSnapshot = withContext(Dispatchers.IO) {
+        val loaded = db.readSnapshot()?.let { raw ->
+            runCatching { parseSnapshotJson(KeystoreEnvelope.unseal(raw)) }.getOrNull()
+        } ?: buildSeedSnapshot().also { saveSnapshotInternal(it) }
+
+        NativeUrlFastGuard.syncTrustDomains(appContext, loaded.trustLists.allowlist, loaded.trustLists.blocklist)
+        _state.value = loaded
+        loaded
+    }
+
+    private suspend fun mutate(transform: (VaultSnapshot) -> VaultSnapshot): VaultSnapshot = withContext(Dispatchers.IO) {
+        val current = _state.value ?: loadOrInit()
+        val updated = transform(current)
+        saveSnapshotInternal(updated)
+        NativeUrlFastGuard.syncTrustDomains(appContext, updated.trustLists.allowlist, updated.trustLists.blocklist)
+        _state.value = updated
+        updated
+    }
+
+    private fun saveSnapshotInternal(snap: VaultSnapshot) {
+        val json = serializeSnapshotJson(snap)
+        db.writeSnapshot(KeystoreEnvelope.seal(json))
+    }
+
+    suspend fun updatePreferences(transform: (AppPreferences) -> AppPreferences): VaultSnapshot =
+        mutate { it.copy(preferences = transform(it.preferences)) }
+
+    suspend fun saveDocument(doc: DocumentRecord): VaultSnapshot = mutate { snap ->
+        val filtered = snap.documents.filterNot { it.id == doc.id }
+        snap.copy(documents = listOf(doc) + filtered)
+    }
+
+    suspend fun softDeleteDocuments(ids: Set<String>? = null): Pair<List<String>, VaultSnapshot> {
+        val now = Formatters.nowUtcIso()
+        val deletedIds = mutableListOf<String>()
+        val updated = mutate { snap ->
+            snap.copy(
+                documents = snap.documents.map { d ->
+                    if (d.deletedAtUtc == null && (ids == null || d.id in ids)) {
+                        deletedIds.add(d.id)
+                        d.copy(deletedAtUtc = now, updatedAtUtc = now)
+                    } else d
+                }
+            )
+        }
+        return deletedIds to updated
+    }
+
+    suspend fun restoreDocuments(ids: List<String>): VaultSnapshot = mutate { snap ->
+        val set = ids.toSet()
+        snap.copy(documents = snap.documents.map { d -> if (d.id in set) d.copy(deletedAtUtc = null) else d })
+    }
+
+    suspend fun saveDeadline(dl: DeadlineRecord): VaultSnapshot = mutate { snap ->
+        val filtered = snap.deadlines.filterNot { it.id == dl.id }
+        snap.copy(deadlines = listOf(dl) + filtered)
+    }
+
+    suspend fun updateDeadlineStatus(id: String, status: DeadlineStatus): VaultSnapshot = mutate { snap ->
+        snap.copy(
+            deadlines = snap.deadlines.map { d ->
+                if (d.id == id) d.copy(status = status, updatedAtUtc = Formatters.nowUtcIso()) else d
+            }
+        )
+    }
+
+    suspend fun softDeleteDeadlines(ids: Set<String>? = null): Pair<List<String>, VaultSnapshot> {
+        val now = Formatters.nowUtcIso()
+        val deletedIds = mutableListOf<String>()
+        val updated = mutate { snap ->
+            snap.copy(
+                deadlines = snap.deadlines.map { d ->
+                    if (d.deletedAtUtc == null && (ids == null || d.id in ids)) {
+                        deletedIds.add(d.id)
+                        d.copy(deletedAtUtc = now, updatedAtUtc = now)
+                    } else d
+                }
+            )
+        }
+        return deletedIds to updated
+    }
+
+    suspend fun restoreDeadlines(ids: List<String>): VaultSnapshot = mutate { snap ->
+        val set = ids.toSet()
+        snap.copy(deadlines = snap.deadlines.map { d -> if (d.id in set) d.copy(deletedAtUtc = null) else d })
+    }
+
+    suspend fun saveCheckHistory(entry: CheckHistoryRecord): VaultSnapshot = mutate { snap ->
+        val key = "${entry.kind.wireId}::${(entry.fullText ?: entry.snippet).trim()}"
+        val deduped = snap.checkHistory.filterNot {
+            "${it.kind.wireId}::${(it.fullText ?: it.snippet).trim()}" == key
+        }
+        snap.copy(checkHistory = (listOf(entry) + deduped).take(80))
+    }
+
+    suspend fun softDeleteCheckHistory(ids: Set<String>? = null): Pair<List<String>, VaultSnapshot> {
+        val now = Formatters.nowUtcIso()
+        val deletedIds = mutableListOf<String>()
+        val updated = mutate { snap ->
+            snap.copy(
+                checkHistory = snap.checkHistory.map { h ->
+                    if (h.deletedAtUtc == null && (ids == null || h.id in ids)) {
+                        deletedIds.add(h.id)
+                        h.copy(deletedAtUtc = now)
+                    } else h
+                }
+            )
+        }
+        return deletedIds to updated
+    }
+
+    suspend fun addTrustRule(rawKey: String, kind: TrustRuleKind): String? {
+        var addedKey: String? = null
+        mutate { snap ->
+            val res = UserTrustList.addRule(snap.trustLists, rawKey, kind) ?: return@mutate snap
+            addedKey = res.first
+            snap.copy(trustLists = res.second)
+        }
+        return addedKey
+    }
+
+    suspend fun removeTrustRule(key: String, kind: TrustRuleKind) {
+        mutate { snap ->
+            snap.copy(trustLists = UserTrustList.removeRule(snap.trustLists, key, kind))
+        }
+    }
+
+    fun exportSnapshotJson(selectedDocIds: Set<String>? = null): String {
+        val current = _state.value ?: buildSeedSnapshot()
+        val filtered = if (selectedDocIds == null) current else current.copy(
+            documents = current.documents.filter { it.id in selectedDocIds }
+        )
+        return serializeSnapshotJson(filtered)
+    }
+
+    suspend fun restoreFromSnapshotJson(jsonRaw: String): VaultSnapshot {
+        val parsed = parseSnapshotJson(jsonRaw)
+        return mutate { parsed }
+    }
+
+    private fun buildSeedSnapshot(): VaultSnapshot {
+        val now = System.currentTimeMillis()
+        val doc4Id = Formatters.newId()
+        val docs = listOf(
+            DocumentRecord(
+                id = Formatters.newId(),
+                docType = DocType.TICKET,
+                title = "Vande Bharat Express Ticket",
+                merchant = "IRCTC",
+                rawText = "PNR 482-9104821 Coach C4 Seat 32 New Delhi to Jaipur Departure 06:10 AM Total ₹1,485",
+                pinned = true,
+                tags = listOf("travel", "pnr", "rail"),
+                amountMinor = 148_500L,
+                currency = "INR",
+                docDateUtc = Formatters.daysAgoIso(4, now),
+                createdAtUtc = Formatters.daysAgoIso(4, now),
+                updatedAtUtc = Formatters.daysAgoIso(4, now),
+            ),
+            DocumentRecord(
+                id = Formatters.newId(),
+                docType = DocType.BILL,
+                title = "November Electricity Bill",
+                merchant = "Tata Power",
+                rawText = "Electricity Bill Consumer #9902814 Paid via UPI Total ₹2,340 Due Nov 25",
+                pinned = false,
+                tags = listOf("utility", "upi", "home"),
+                amountMinor = 234_000L,
+                currency = "INR",
+                docDateUtc = Formatters.daysAgoIso(7, now),
+                createdAtUtc = Formatters.daysAgoIso(7, now),
+                updatedAtUtc = Formatters.daysAgoIso(7, now),
+            ),
+            DocumentRecord(
+                id = Formatters.newId(),
+                docType = DocType.CONTRACT,
+                title = "Apartment Lease Agreement",
+                merchant = "Skyline Residency",
+                rawText = "11-month residential lease. Security deposit ₹50,000. 30 days prior written notice required.",
+                pinned = true,
+                tags = listOf("rent", "deposit", "lease"),
+                amountMinor = 5_000_000L,
+                currency = "INR",
+                docDateUtc = Formatters.daysAgoIso(22, now),
+                createdAtUtc = Formatters.daysAgoIso(22, now),
+                updatedAtUtc = Formatters.daysAgoIso(22, now),
+            ),
+            DocumentRecord(
+                id = doc4Id,
+                docType = DocType.RECEIPT,
+                title = "Sony WH-1000XM5 Headphones Invoice",
+                merchant = "Amazon",
+                rawText = "Amazon Order #402-8812910 Sony WH-1000XM5 Wireless Headphones 10-day return window 1 year warranty Total ₹24,990",
+                pinned = false,
+                tags = listOf("electronics", "warranty", "return"),
+                amountMinor = 2_499_000L,
+                currency = "INR",
+                docDateUtc = Formatters.daysAgoIso(6, now),
+                createdAtUtc = Formatters.daysAgoIso(6, now),
+                updatedAtUtc = Formatters.daysAgoIso(6, now),
+            ),
+        )
+
+        val deadlines = listOf(
+            DeadlineRecord(
+                id = Formatters.newId(),
+                deadlineType = DeadlineType.TRIAL,
+                title = "Adobe Creative Cloud Free Trial",
+                merchant = "Adobe",
+                amountMinor = 167_500L,
+                currency = "INR",
+                billingCycle = BillingCycle.MONTHLY,
+                dueAtUtc = Formatters.daysFromNowIso(1, now),
+                createdAtUtc = Formatters.daysAgoIso(5, now),
+                updatedAtUtc = Formatters.daysAgoIso(5, now),
+            ),
+            DeadlineRecord(
+                id = Formatters.newId(),
+                documentId = doc4Id,
+                deadlineType = DeadlineType.RETURN,
+                title = "Sony WH-1000XM5 Return Window",
+                merchant = "Amazon",
+                amountMinor = 2_499_000L,
+                currency = "INR",
+                billingCycle = BillingCycle.ONCE,
+                dueAtUtc = Formatters.daysFromNowIso(3, now),
+                createdAtUtc = Formatters.daysAgoIso(6, now),
+                updatedAtUtc = Formatters.daysAgoIso(6, now),
+            ),
+            DeadlineRecord(
+                id = Formatters.newId(),
+                deadlineType = DeadlineType.SUBSCRIPTION,
+                title = "Spotify Family Plan Renewal",
+                merchant = "Spotify",
+                amountMinor = 17_900L,
+                currency = "INR",
+                billingCycle = BillingCycle.MONTHLY,
+                dueAtUtc = Formatters.daysFromNowIso(16, now),
+                createdAtUtc = Formatters.daysAgoIso(14, now),
+                updatedAtUtc = Formatters.daysAgoIso(14, now),
+            ),
+            DeadlineRecord(
+                id = Formatters.newId(),
+                documentId = doc4Id,
+                deadlineType = DeadlineType.WARRANTY,
+                title = "Sony WH-1000XM5 1-Yr Warranty",
+                merchant = "Sony / Amazon",
+                amountMinor = 2_499_000L,
+                currency = "INR",
+                billingCycle = BillingCycle.ONCE,
+                dueAtUtc = Formatters.daysFromNowIso(358, now),
+                createdAtUtc = Formatters.daysAgoIso(6, now),
+                updatedAtUtc = Formatters.daysAgoIso(6, now),
+            ),
+        )
+
+        val history = listOf(
+            CheckHistoryRecord(
+                id = Formatters.newId(),
+                kind = CheckKind.SCAM,
+                riskLevel = RiskLevel.HIGH,
+                score = 82,
+                headline = "High Risk — 3 scam signals detected",
+                summary = "Lookalike domain hdfc-kyc-verify.xyz + artificial 2-hour panic trigger.",
+                snippet = "URGENT: Your HDFC Bank account will be blocked in 2 hrs...",
+                fullText = "URGENT: Your HDFC Bank account will be blocked in 2 hrs. Update your PAN & KYC immediately at http://hdfc-kyc-verify.xyz/login?utm_source=sms&fbclid=9912 or share OTP.",
+                analyzedAtUtc = Formatters.daysAgoIso(1, now),
+            ),
+            CheckHistoryRecord(
+                id = Formatters.newId(),
+                kind = CheckKind.BILL_MATH,
+                riskLevel = RiskLevel.WARN,
+                score = 46,
+                headline = "Caution — Optional service charge spotted",
+                summary = "Calculated ₹1,491 vs printed ₹1,633 including ₹142 optional service charge.",
+                snippet = "Spice Garden Bistro • GST 5% + Service Charge 10%",
+                fullText = "Spice Garden Bistro\nPaneer Tikka Masala  420\nButter Naan x2  240\nButter Naan x2  240\nFresh Lime Soda  180\nService Charge 10%  108\nCGST + SGST 5%  54\nGrand Total  1490",
+                analyzedAtUtc = Formatters.daysAgoIso(3, now),
+            ),
+        )
+
+        return VaultSnapshot(
+            documents = docs,
+            deadlines = deadlines,
+            checkHistory = history,
+            preferences = AppPreferences(themeId = ThemeId.THEME),
+            trustLists = UserTrustLists(),
+        )
+    }
+
+    private fun serializeSnapshotJson(snap: VaultSnapshot): String {
+        val root = JSONObject()
+        root.put("schemaVersion", 2)
+
+        val docsArr = JSONArray()
+        snap.documents.forEach { d ->
+            docsArr.put(JSONObject().apply {
+                put("id", d.id)
+                put("docType", d.docType.wireId)
+                put("title", d.title)
+                if (d.merchant != null) put("merchant", d.merchant)
+                put("rawText", d.rawText)
+                put("pinned", d.pinned)
+                put("tags", JSONArray(d.tags))
+                if (d.mimeType != null) put("mimeType", d.mimeType)
+                if (d.amountMinor != null) put("amountMinor", d.amountMinor)
+                put("currency", d.currency)
+                if (d.docDateUtc != null) put("docDateUtc", d.docDateUtc)
+                put("createdAtUtc", d.createdAtUtc)
+                put("updatedAtUtc", d.updatedAtUtc)
+                if (d.deletedAtUtc != null) put("deletedAtUtc", d.deletedAtUtc)
+            })
+        }
+        root.put("documents", docsArr)
+
+        val dlArr = JSONArray()
+        snap.deadlines.forEach { dl ->
+            dlArr.put(JSONObject().apply {
+                put("id", dl.id)
+                if (dl.documentId != null) put("documentId", dl.documentId)
+                put("deadlineType", dl.deadlineType.wireId)
+                put("title", dl.title)
+                if (dl.merchant != null) put("merchant", dl.merchant)
+                if (dl.amountMinor != null) put("amountMinor", dl.amountMinor)
+                put("currency", dl.currency)
+                put("billingCycle", dl.billingCycle.wireId)
+                put("dueAtUtc", dl.dueAtUtc)
+                put("status", dl.status.wireId)
+                put("createdAtUtc", dl.createdAtUtc)
+                put("updatedAtUtc", dl.updatedAtUtc)
+                if (dl.deletedAtUtc != null) put("deletedAtUtc", dl.deletedAtUtc)
+            })
+        }
+        root.put("deadlines", dlArr)
+
+        val histArr = JSONArray()
+        snap.checkHistory.forEach { h ->
+            histArr.put(JSONObject().apply {
+                put("id", h.id)
+                put("kind", h.kind.wireId)
+                put("riskLevel", h.riskLevel.wireId)
+                put("score", h.score)
+                put("headline", h.headline)
+                put("summary", h.summary)
+                put("snippet", h.snippet)
+                if (h.fullText != null) put("fullText", h.fullText)
+                put("analyzedAtUtc", h.analyzedAtUtc)
+                if (h.deletedAtUtc != null) put("deletedAtUtc", h.deletedAtUtc)
+            })
+        }
+        root.put("checkHistory", histArr)
+
+        root.put("preferences", JSONObject().apply {
+            put("themeId", snap.preferences.themeId.wireId)
+            put("autoFileEnabled", snap.preferences.autoFileEnabled)
+            put("biometricEnabled", snap.preferences.biometricEnabled)
+            if (snap.preferences.pinHash != null) put("pinHash", snap.preferences.pinHash)
+            put("onboardingDone", snap.preferences.onboardingDone)
+        })
+        root.put("trustLists", JSONObject().apply {
+            put("allowlist", JSONArray(snap.trustLists.allowlist))
+            put("blocklist", JSONArray(snap.trustLists.blocklist))
+        })
+        return root.toString()
+    }
+
+    private fun parseSnapshotJson(raw: String): VaultSnapshot {
+        val root = JSONObject(raw)
+        val docs = mutableListOf<DocumentRecord>()
+        val docsArr = root.optJSONArray("documents") ?: JSONArray()
+        for (i in 0 until docsArr.length()) {
+            val o = docsArr.getJSONObject(i)
+            val tagsArr = o.optJSONArray("tags") ?: JSONArray()
+            val tags = List(tagsArr.length()) { idx -> tagsArr.optString(idx) }.filter { it.isNotEmpty() }
+            docs.add(
+                DocumentRecord(
+                    id = o.getString("id"),
+                    docType = DocType.fromWireId(o.optString("docType")),
+                    title = o.getString("title"),
+                    merchant = o.optString("merchant").takeIf { it.isNotEmpty() },
+                    rawText = o.getString("rawText"),
+                    pinned = o.optBoolean("pinned", false),
+                    tags = tags,
+                    mimeType = o.optString("mimeType").takeIf { it.isNotEmpty() },
+                    amountMinor = if (o.has("amountMinor")) o.optLong("amountMinor") else null,
+                    currency = o.optString("currency", "INR"),
+                    docDateUtc = o.optString("docDateUtc").takeIf { it.isNotEmpty() },
+                    createdAtUtc = o.getString("createdAtUtc"),
+                    updatedAtUtc = o.getString("updatedAtUtc"),
+                    deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
+                )
+            )
+        }
+
+        val deadlines = mutableListOf<DeadlineRecord>()
+        val dlArr = root.optJSONArray("deadlines") ?: JSONArray()
+        for (i in 0 until dlArr.length()) {
+            val o = dlArr.getJSONObject(i)
+            deadlines.add(
+                DeadlineRecord(
+                    id = o.getString("id"),
+                    documentId = o.optString("documentId").takeIf { it.isNotEmpty() },
+                    deadlineType = DeadlineType.fromWireId(o.optString("deadlineType")),
+                    title = o.getString("title"),
+                    merchant = o.optString("merchant").takeIf { it.isNotEmpty() },
+                    amountMinor = if (o.has("amountMinor")) o.optLong("amountMinor") else null,
+                    currency = o.optString("currency", "INR"),
+                    billingCycle = BillingCycle.fromWireId(o.optString("billingCycle")),
+                    dueAtUtc = o.getString("dueAtUtc"),
+                    status = DeadlineStatus.fromWireId(o.optString("status")),
+                    createdAtUtc = o.getString("createdAtUtc"),
+                    updatedAtUtc = o.getString("updatedAtUtc"),
+                    deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
+                )
+            )
+        }
+
+        val history = mutableListOf<CheckHistoryRecord>()
+        val histArr = root.optJSONArray("checkHistory") ?: JSONArray()
+        for (i in 0 until histArr.length()) {
+            val o = histArr.getJSONObject(i)
+            history.add(
+                CheckHistoryRecord(
+                    id = o.getString("id"),
+                    kind = CheckKind.fromWireId(o.optString("kind")),
+                    riskLevel = RiskLevel.fromWireId(o.optString("riskLevel")),
+                    score = o.optInt("score", 0),
+                    headline = o.getString("headline"),
+                    summary = o.getString("summary"),
+                    snippet = o.getString("snippet"),
+                    fullText = o.optString("fullText").takeIf { it.isNotEmpty() },
+                    analyzedAtUtc = o.getString("analyzedAtUtc"),
+                    deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
+                )
+            )
+        }
+
+        val prefObj = root.optJSONObject("preferences") ?: JSONObject()
+        val prefs = AppPreferences(
+            themeId = ThemeId.fromWireId(prefObj.optString("themeId", "theme")),
+            autoFileEnabled = prefObj.optBoolean("autoFileEnabled", true),
+            biometricEnabled = prefObj.optBoolean("biometricEnabled", true),
+            pinHash = prefObj.optString("pinHash").takeIf { it.isNotEmpty() },
+            onboardingDone = prefObj.optBoolean("onboardingDone", false),
+        )
+
+        val trustObj = root.optJSONObject("trustLists") ?: JSONObject()
+        val allowArr = trustObj.optJSONArray("allowlist") ?: JSONArray()
+        val blockArr = trustObj.optJSONArray("blocklist") ?: JSONArray()
+        val trust = UserTrustLists(
+            allowlist = List(allowArr.length()) { idx -> allowArr.optString(idx) }.filter { it.isNotEmpty() },
+            blocklist = List(blockArr.length()) { idx -> blockArr.optString(idx) }.filter { it.isNotEmpty() },
+        )
+
+        return VaultSnapshot(docs, deadlines, history, prefs, trust)
+    }
+}

@@ -1,0 +1,2 @@
+-keep class app.checkfirst.shield.** { *; }
+-dontwarn com.google.errorprone.annotations.**

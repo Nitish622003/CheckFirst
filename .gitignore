@@ -47,6 +47,11 @@ android/build/
 android/local.properties
 android/keystore.properties
 android/captures/
+mobile/.gradle/
+mobile/app/build/
+mobile/build/
+mobile/local.properties
+mobile/keystore.properties
 ios/App/Pods/
 ios/App/build/
 *.apk

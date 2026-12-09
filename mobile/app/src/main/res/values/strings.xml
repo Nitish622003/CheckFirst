@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CheckFirst</string>
+    <string name="title_activity_main">CheckFirst</string>
+    <string name="package_name">app.checkfirst.shield</string>
+    <string name="custom_url_scheme">app.checkfirst.shield</string>
+    <string name="shortcut_qr_short">Scan QR</string>
+    <string name="shortcut_qr_long">Scan UPI or URL QR</string>
+    <string name="shortcut_paste_short">Check Clip</string>
+    <string name="shortcut_paste_long">Inspect Copied Text</string>
+    <string name="shortcut_radar_short">Expiry Radar</string>
+    <string name="shortcut_radar_long">Open Expiry Radar</string>
+</resources>
