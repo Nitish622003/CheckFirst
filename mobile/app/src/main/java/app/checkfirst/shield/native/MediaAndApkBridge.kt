@@ -20,6 +20,7 @@ import android.provider.CalendarContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.checkfirst.shield.core.domain.AnalysisReport
 import app.checkfirst.shield.core.domain.DeadlineRecord
@@ -91,52 +92,80 @@ object MediaAndApkBridge {
         }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: fallback
     }
 
+    fun isSafeExternalUri(context: Context, uri: Uri): Boolean {
+        if (!uri.scheme.equals("file", ignoreCase = true)) return true
+        val rawPath = uri.path ?: return false
+        val canonical = runCatching { File(rawPath).canonicalPath }.getOrNull() ?: return false
+        val privateRoots = listOfNotNull(
+            runCatching { context.filesDir.canonicalPath }.getOrNull(),
+            runCatching { context.cacheDir.canonicalPath }.getOrNull(),
+            runCatching { context.dataDir.canonicalPath }.getOrNull(),
+        )
+        return privateRoots.none { root -> canonical == root || canonical.startsWith(root + File.separator) }
+    }
+
     suspend fun extractTextFromFileUri(context: Context, uri: Uri): Pair<String, String> = withContext(Dispatchers.IO) {
+        if (!isSafeExternalUri(context, uri)) return@withContext "blocked" to ""
         val name = resolveDisplayName(context, uri)
         val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.US)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
-        if (mime.contains("pdf") || name.lowercase(Locale.US).endsWith(".pdf")) {
-            val sb = StringBuilder()
-            runCatching {
-                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                    PdfRenderer(pfd).use { renderer ->
-                        val count = minOf(renderer.pageCount, MAX_PDF_OCR_PAGES)
-                        for (i in 0 until count) {
-                            renderer.openPage(i).use { page ->
-                                val w = (page.width * 2).coerceIn(600, 2200)
-                                val h = (page.height * 2).coerceIn(600, 3000)
-                                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                                Canvas(bmp).drawColor(Color.WHITE)
-                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                val res = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)), 14, TimeUnit.SECONDS)
-                                if (res.text.isNotBlank()) sb.appendLine(res.text.trim())
-                                bmp.recycle()
+        try {
+            if (mime.contains("pdf") || name.lowercase(Locale.US).endsWith(".pdf")) {
+                val sb = StringBuilder()
+                runCatching {
+                    context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        PdfRenderer(pfd).use { renderer ->
+                            val count = minOf(renderer.pageCount, MAX_PDF_OCR_PAGES)
+                            for (i in 0 until count) {
+                                renderer.openPage(i).use { page ->
+                                    val w = (page.width * 2).coerceIn(600, 2200)
+                                    val h = (page.height * 2).coerceIn(600, 3000)
+                                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                    try {
+                                        Canvas(bmp).drawColor(Color.WHITE)
+                                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        val res = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)), 14, TimeUnit.SECONDS)
+                                        if (res.text.isNotBlank()) sb.appendLine(res.text.trim())
+                                    } finally {
+                                        bmp.recycle()
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                return@withContext name to sb.toString().trim()
             }
-            return@withContext name to sb.toString().trim()
-        }
 
-        val text = runCatching {
-            val input = InputImage.fromFilePath(context, uri)
-            Tasks.await(recognizer.process(input), 15, TimeUnit.SECONDS).text.trim()
-        }.getOrDefault("")
-        name to text
+            val text = runCatching {
+                val input = InputImage.fromFilePath(context, uri)
+                Tasks.await(recognizer.process(input), 15, TimeUnit.SECONDS).text.trim()
+            }.getOrDefault("")
+            name to text
+        } finally {
+            runCatching { recognizer.close() }
+        }
     }
 
     suspend fun decodeQrFromImageUri(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val scanner = BarcodeScanning.getClient()
-            val input = InputImage.fromFilePath(context, uri)
-            val codes = Tasks.await(scanner.process(input), 10, TimeUnit.SECONDS)
-            codes.firstOrNull()?.rawValue?.trim()?.takeIf { it.isNotEmpty() }
-        }.getOrNull()
+        if (!isSafeExternalUri(context, uri)) return@withContext null
+        val scanner = BarcodeScanning.getClient()
+        try {
+            runCatching {
+                val input = InputImage.fromFilePath(context, uri)
+                val codes = Tasks.await(scanner.process(input), 10, TimeUnit.SECONDS)
+                codes.firstOrNull()?.rawValue?.trim()?.takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        } finally {
+            runCatching { scanner.close() }
+        }
     }
 
     suspend fun inspectApkUri(context: Context, uri: Uri): AnalysisReport = withContext(Dispatchers.IO) {
+        if (!isSafeExternalUri(context, uri)) {
+            return@withContext ApkInspector.buildApkRiskReport("blocked.apk", emptyList())
+        }
         val name = resolveDisplayName(context, uri, "app.apk")
         val perms = linkedSetOf<String>()
         var pkgName: String? = null
@@ -212,10 +241,12 @@ object MediaAndApkBridge {
         context.startActivity(Intent.createChooser(intent, subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    fun shareCacheFile(context: Context, fileName: String, mimeType: String, content: String) {
-        val file = File(context.cacheDir, fileName)
-        file.writeText(content, Charsets.UTF_8)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    suspend fun shareCacheFile(context: Context, fileName: String, mimeType: String, content: String) {
+        val uri = withContext(Dispatchers.IO) {
+            val file = File(context.cacheDir, fileName)
+            file.writeText(content, Charsets.UTF_8)
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -255,6 +286,14 @@ object MediaAndApkBridge {
         runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
     }
 
+    fun openAppDetailsSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     fun startOrStopDnsVpn(activity: Activity, enable: Boolean, onNeedConsent: (Intent) -> Unit): Boolean {
         if (!enable) {
             activity.startService(Intent(activity, LocalDnsShieldVpnService::class.java).apply {
@@ -268,21 +307,39 @@ object MediaAndApkBridge {
             return false
         }
         val domains = ArrayList(NativeUrlFastGuard.getBlockedDomains(activity))
-        activity.startService(Intent(activity, LocalDnsShieldVpnService::class.java).apply {
-            action = LocalDnsShieldVpnService.ACTION_START
-            putStringArrayListExtra(LocalDnsShieldVpnService.EXTRA_DOMAINS, domains)
-        })
+        ContextCompat.startForegroundService(
+            activity,
+            Intent(activity, LocalDnsShieldVpnService::class.java).apply {
+                action = LocalDnsShieldVpnService.ACTION_START
+                putStringArrayListExtra(LocalDnsShieldVpnService.EXTRA_DOMAINS, domains)
+            },
+        )
         return true
     }
 
-    fun createTts(context: Context, onReady: (TextToSpeech) -> Unit): TextToSpeech {
-        lateinit var tts: TextToSpeech
-        tts = TextToSpeech(context.applicationContext) { status ->
+    fun createTts(
+        context: Context,
+        onDoneOrError: () -> Unit,
+        onReady: (TextToSpeech) -> Unit,
+    ): TextToSpeech {
+        val holder = arrayOfNulls<TextToSpeech>(1)
+        val instance = TextToSpeech(context.applicationContext) { status ->
+            val current = holder[0] ?: return@TextToSpeech
             if (status == TextToSpeech.SUCCESS) {
-                tts.language = Locale.US
-                onReady(tts)
+                current.language = Locale.US
+                current.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) = onDoneOrError()
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) = onDoneOrError()
+                    override fun onError(utteranceId: String?, errorCode: Int) = onDoneOrError()
+                })
+                onReady(current)
+            } else {
+                onDoneOrError()
             }
         }
-        return tts
+        holder[0] = instance
+        return instance
     }
 }

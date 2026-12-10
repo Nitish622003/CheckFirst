@@ -255,11 +255,17 @@ object UrlForensics {
 
         val normalized = if (lower.startsWith("www.")) "https://$trimmed" else trimmed
         val uri = runCatching { URI(normalized) }.getOrNull()
-        val host = uri?.host?.lowercase(Locale.ENGLISH).orEmpty()
+        val rawAuthority = normalized.substringAfter("://").substringBefore("/").substringBefore("?").substringBefore("#")
+        val rawHostPart = rawAuthority.substringAfterLast('@').substringBefore(':').lowercase(Locale.ENGLISH)
+        val hasNonAsciiHost = rawHostPart.any { it.code < 0x20 || it.code > 0x7E }
+        val asciiHost = runCatching {
+            if (hasNonAsciiHost) java.net.IDN.toASCII(rawHostPart).lowercase(Locale.ENGLISH) else rawHostPart
+        }.getOrDefault(rawHostPart)
+        val host = (uri?.host?.lowercase(Locale.ENGLISH)?.takeIf { it.isNotEmpty() } ?: asciiHost)
         val scheme = uri?.scheme?.lowercase(Locale.ENGLISH).orEmpty().ifEmpty { "https" }
         val userInfo = uri?.userInfo
-        val hasAuthoritySpoof = !userInfo.isNullOrEmpty() || normalized.substringAfter("://").substringBefore("/").contains("@")
-        val isPunycode = host.contains("xn--") || host.any { it.code < 0x20 || it.code > 0x7E }
+        val hasAuthoritySpoof = !userInfo.isNullOrEmpty() || rawAuthority.contains("@")
+        val isPunycode = host.contains("xn--") || hasNonAsciiHost
         val isRawIp = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""").matches(host)
         val root = if (isRawIp || host.isEmpty()) host else rootDomain(host)
         val suffix = host.substringAfterLast('.', "")
@@ -325,7 +331,8 @@ object UrlForensics {
             reasons.add("Lookalike domain impersonating $spoofedBrand")
         }
         val subLabels = subdomain.split('.').filter { it.isNotEmpty() }
-        if (subLabels.size >= 2 || Regex("""login|verify|kyc|secure|update""", RegexOption.IGNORE_CASE).containsMatchIn(subdomain)) {
+        val hasCredBaitSub = Regex("""login|verify|kyc|secure|update""", RegexOption.IGNORE_CASE).containsMatchIn(subdomain)
+        if (hasCredBaitSub || subLabels.size >= 3) {
             risk = RiskLevel.HIGH
             reasons.add("Suspicious multi-level or credential-trap subdomain ($subdomain)")
         }

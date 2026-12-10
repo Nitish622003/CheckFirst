@@ -29,19 +29,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,6 +72,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -140,7 +149,14 @@ fun RiskGaugeCanvas(score: Int, risk: RiskLevel, modifier: Modifier = Modifier) 
         label = "riskSweep",
     )
 
-    Box(modifier = modifier.size(96.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier
+            .size(96.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Risk score $score out of 100, ${risk.label}"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
             drawArc(
                 color = p.subtle,
@@ -164,6 +180,68 @@ fun RiskGaugeCanvas(score: Int, risk: RiskLevel, modifier: Modifier = Modifier) 
     }
 }
 
+@Composable
+fun ConfirmClearAction(
+    label: String = "Clear All",
+    dialogTitle: String,
+    dialogMessage: String,
+    onConfirm: () -> Unit,
+) {
+    val p = LocalCheckFirstPalette.current
+    var showDialog by remember { mutableStateOf(false) }
+
+    TextButton(onClick = { showDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp), tint = p.dangerFg)
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = p.dangerFg, fontSize = 12.sp)
+    }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            containerColor = p.card,
+            title = { Text(dialogTitle, color = p.textMain) },
+            text = { Text(dialogMessage, color = p.textMuted) },
+            confirmButton = {
+                Button(
+                    onClick = { showDialog = false; onConfirm() },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerSolidBg, contentColor = Color.White),
+                ) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) { Text("Cancel", color = p.textMuted) }
+            },
+        )
+    }
+}
+
+private val ONBOARDING_SLIDES = listOf(
+    Triple(
+        "Check before you tap or pay",
+        "Spot fake bank links, UPI collect traps, and malicious APKs in milliseconds.",
+        listOf(
+            "Share text, photos, or PDFs directly from WhatsApp & Files",
+            "Trust or block specific websites and UPI handles anytime",
+        ),
+    ),
+    Triple(
+        "Catch bill overcharges & trial traps",
+        "Audit restaurant math, decode fine print, and track cancellation cutoffs automatically.",
+        listOf(
+            "Split itemized bills fairly and generate 1-tap dispute drafts",
+            "Save receipts, warranties, and Rx schedules into Radar & Vault",
+        ),
+    ),
+    Triple(
+        "100% private & on-device",
+        "ML Kit OCR, Bayes analysis, and DNS link filtering run locally without uploading your messages.",
+        listOf(
+            "Hardware Keystore encryption + App PIN & Fingerprint unlock",
+            "Export PBKDF2 AES-GCM backups whenever you switch phones",
+        ),
+    ),
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingBottomSheet(
@@ -175,33 +253,6 @@ fun OnboardingBottomSheet(
     val pagerState = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
 
-    val slides = listOf(
-        Triple(
-            "Check before you tap or pay",
-            "Spot fake bank links, UPI collect traps, and malicious APKs in milliseconds.",
-            listOf(
-                "Share text, photos, or PDFs directly from WhatsApp & Files",
-                "Trust or block specific websites and UPI handles anytime",
-            ),
-        ),
-        Triple(
-            "Catch bill overcharges & trial traps",
-            "Audit restaurant math, decode fine print, and track cancellation cutoffs automatically.",
-            listOf(
-                "Split itemized bills fairly and generate 1-tap dispute drafts",
-                "Save receipts, warranties, and Rx schedules into Radar & Vault",
-            ),
-        ),
-        Triple(
-            "100% private & on-device",
-            "ML Kit OCR, Bayes analysis, and DNS link filtering run locally without uploading your messages.",
-            listOf(
-                "Hardware Keystore encryption + App PIN & Fingerprint unlock",
-                "Export PBKDF2 AES-GCM backups whenever you switch phones",
-            ),
-        ),
-    )
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -210,6 +261,7 @@ fun OnboardingBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -233,7 +285,7 @@ fun OnboardingBottomSheet(
             }
 
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
-                val (title, subtitle, bullets) = slides[page]
+                val (title, subtitle, bullets) = ONBOARDING_SLIDES[page]
                 val icon = when (page) {
                     0 -> Icons.Rounded.VerifiedUser
                     1 -> Icons.AutoMirrored.Rounded.ReceiptLong
@@ -304,22 +356,52 @@ fun OnboardingBottomSheet(
 @Composable
 fun PinLockScreen(
     biometricAvailable: Boolean,
-    onPinAttempt: (String) -> Boolean,
+    onPinAttempt: (String, (Boolean) -> Unit) -> Unit,
     onRequestBiometric: () -> Unit,
 ) {
     val p = LocalCheckFirstPalette.current
     var pin by remember { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(biometricAvailable) {
         if (biometricAvailable) onRequestBiometric()
+    }
+
+    fun submitPin(candidate: String, silentIfFour: Boolean = false) {
+        if (checking || candidate.length < 4) return
+        checking = true
+        onPinAttempt(candidate) { ok ->
+            checking = false
+            if (ok) {
+                pin = ""
+                errorMsg = null
+            } else if (!silentIfFour || candidate.length >= 8) {
+                errorMsg = "Incorrect PIN. Try again."
+                pin = ""
+            }
+        }
+    }
+
+    fun appendDigit(digit: String) {
+        if (checking) return
+        errorMsg = null
+        if (pin.length < 8) {
+            val next = pin + digit
+            pin = next
+            if (next.length == 4) {
+                submitPin(next, silentIfFour = true)
+            }
+        }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = p.canvas) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 28.dp, vertical = 48.dp),
+                .systemBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -332,8 +414,12 @@ fun PinLockScreen(
                 Text("Vault Locked", style = MaterialTheme.typography.headlineSmall, color = p.textMain)
                 Text("Enter your CheckFirst PIN or use Fingerprint unlock", style = MaterialTheme.typography.bodyMedium, color = p.textMuted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    repeat(4) { idx ->
+                val dotCount = maxOf(4, pin.length)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.semantics { contentDescription = "${pin.length} digits entered" },
+                ) {
+                    repeat(dotCount) { idx ->
                         Box(
                             modifier = Modifier
                                 .size(14.dp)
@@ -342,8 +428,8 @@ fun PinLockScreen(
                         )
                     }
                 }
-                if (errorMsg != null) {
-                    Text(errorMsg!!, color = p.dangerFg, style = MaterialTheme.typography.bodySmall)
+                errorMsg?.let { msg ->
+                    Text(msg, color = p.dangerFg, style = MaterialTheme.typography.bodySmall)
                 }
             }
 
@@ -352,15 +438,7 @@ fun PinLockScreen(
                 rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         row.forEach { digit ->
-                            KeypadCircleButton(digit, p.card, p.textMain) {
-                                errorMsg = null
-                                if (pin.length < 8) {
-                                    pin += digit
-                                    if (pin.length == 4 && onPinAttempt(pin)) {
-                                        pin = ""
-                                    }
-                                }
-                            }
+                            KeypadCircleButton(digit, p.card, p.textMain) { appendDigit(digit) }
                         }
                     }
                 }
@@ -372,16 +450,10 @@ fun PinLockScreen(
                     } else {
                         Spacer(Modifier.size(72.dp))
                     }
-                    KeypadCircleButton("0", p.card, p.textMain) {
-                        errorMsg = null
-                        if (pin.length < 8) {
-                            pin += "0"
-                            if (pin.length == 4 && onPinAttempt(pin)) pin = ""
-                        }
-                    }
+                    KeypadCircleButton("0", p.card, p.textMain) { appendDigit("0") }
                     IconButton(
                         onClick = {
-                            if (pin.isNotEmpty()) pin = pin.dropLast(1)
+                            if (!checking && pin.isNotEmpty()) pin = pin.dropLast(1)
                             errorMsg = null
                         },
                         modifier = Modifier.size(72.dp),
@@ -390,16 +462,11 @@ fun PinLockScreen(
                     }
                 }
                 Button(
-                    onClick = {
-                        if (!onPinAttempt(pin)) {
-                            errorMsg = "Incorrect PIN. Try again."
-                            pin = ""
-                        }
-                    },
-                    enabled = pin.length >= 4,
+                    onClick = { submitPin(pin, silentIfFour = false) },
+                    enabled = !checking && pin.length >= 4,
                     colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
                 ) {
-                    Text("Unlock")
+                    Text(if (checking) "Checking..." else "Unlock")
                 }
             }
         }
@@ -409,7 +476,11 @@ fun PinLockScreen(
 @Composable
 private fun KeypadCircleButton(label: String, bg: Color, fg: Color, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.size(72.dp).clip(CircleShape).clickable(onClick = onClick),
+        modifier = Modifier
+            .size(72.dp)
+            .clip(CircleShape)
+            .semantics { role = Role.Button; contentDescription = "Digit $label" }
+            .clickable(onClick = onClick),
         shape = CircleShape,
         color = bg,
     ) {
@@ -419,6 +490,7 @@ private fun KeypadCircleButton(label: String, bg: Color, fg: Color, onClick: () 
     }
 }
 
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 @Composable
 fun QrScannerDialog(
     onDismiss: () -> Unit,
@@ -465,8 +537,20 @@ fun QrScannerDialog(
                 ) {
                     if (hasCameraPerm) {
                         val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+                        val scanner = remember { BarcodeScanning.getClient() }
+                        val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+                        val handled = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+                        var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+                        var boundAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
+
                         DisposableEffect(Unit) {
-                            onDispose { cameraExecutor.shutdown() }
+                            onDispose {
+                                disposed.set(true)
+                                runCatching { boundAnalysis?.clearAnalyzer() }
+                                runCatching { boundProvider?.unbindAll() }
+                                runCatching { scanner.close() }
+                                runCatching { cameraExecutor.shutdown() }
+                            }
                         }
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
@@ -474,24 +558,24 @@ fun QrScannerDialog(
                                 val previewView = PreviewView(ctx)
                                 val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                                 cameraProviderFuture.addListener({
+                                    if (disposed.get()) return@addListener
                                     val provider = runCatching { cameraProviderFuture.get() }.getOrNull() ?: return@addListener
+                                    boundProvider = provider
                                     val preview = Preview.Builder().build().also {
                                         it.surfaceProvider = previewView.surfaceProvider
                                     }
-                                    val scanner = BarcodeScanning.getClient()
                                     val analysis = ImageAnalysis.Builder()
                                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                         .build()
-                                    var handled = false
+                                    boundAnalysis = analysis
                                     analysis.setAnalyzer(cameraExecutor) { imageProxy ->
                                         val mediaImage = imageProxy.image
-                                        if (mediaImage != null && !handled) {
+                                        if (mediaImage != null && !handled.get() && !disposed.get()) {
                                             val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
                                             scanner.process(input)
                                                 .addOnSuccessListener { list ->
                                                     val value = list.firstOrNull()?.rawValue?.trim()
-                                                    if (!value.isNullOrEmpty() && !handled) {
-                                                        handled = true
+                                                    if (!value.isNullOrEmpty() && handled.compareAndSet(false, true)) {
                                                         previewView.post { onDecodedPayload(value) }
                                                     }
                                                 }

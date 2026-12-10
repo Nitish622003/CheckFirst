@@ -6,28 +6,27 @@ import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import app.checkfirst.shield.core.crypto.VaultBackupCrypto
 import app.checkfirst.shield.core.domain.AnalysisReport
-import app.checkfirst.shield.core.domain.BillingCycle
 import app.checkfirst.shield.core.domain.CheckHistoryRecord
 import app.checkfirst.shield.core.domain.CheckKind
 import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.domain.DeadlineStatus
-import app.checkfirst.shield.core.domain.DeadlineType
 import app.checkfirst.shield.core.domain.DocType
 import app.checkfirst.shield.core.domain.DocumentRecord
+import app.checkfirst.shield.core.domain.ExtractedDeadlineHint
 import app.checkfirst.shield.core.domain.QrInspectionResult
-import app.checkfirst.shield.core.domain.RiskLevel
 import app.checkfirst.shield.core.domain.ThemeId
 import app.checkfirst.shield.core.domain.UserTrustLists
 import app.checkfirst.shield.core.engines.QrGuard
-import app.checkfirst.shield.core.engines.ThreatSeedList
 import app.checkfirst.shield.core.engines.TrustRuleKind
 import app.checkfirst.shield.core.engines.UnifiedAnalyzer
-import app.checkfirst.shield.core.engines.UserTrustList
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.data.CheckFirstRepository
 import app.checkfirst.shield.data.VaultSnapshot
+import app.checkfirst.shield.data.VaultStorageException
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.native.NativeShieldSnapshot
 import app.checkfirst.shield.native.NativeUrlFastGuard
@@ -37,12 +36,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class MainTab { CHECK, RADAR, GUARD, VAULT }
-enum class ProfileSubView { NONE, OVERVIEW, PERMISSIONS, HISTORY, BACKUPS }
+enum class ProfileSubView { NONE, OVERVIEW, PERMISSIONS, BACKUPS }
 
 data class SnackbarRequest(
     val id: Long = System.currentTimeMillis(),
@@ -53,6 +54,7 @@ data class SnackbarRequest(
 
 data class CheckFirstUiState(
     val ready: Boolean = false,
+    val storageError: String? = null,
     val snapshot: VaultSnapshot? = null,
     val activeTab: MainTab = MainTab.CHECK,
     val profileSubView: ProfileSubView = ProfileSubView.NONE,
@@ -62,7 +64,7 @@ data class CheckFirstUiState(
     val showThemeSheet: Boolean = false,
     val showQrScanner: Boolean = false,
     val checkInputText: String = "",
-    val preferredMode: CheckKind? = null, // null = Auto
+    val preferredMode: CheckKind? = null,
     val activeReport: AnalysisReport? = null,
     val activeQrResult: QrInspectionResult? = null,
     val isGatekeeperInterrupt: Boolean = false,
@@ -76,26 +78,50 @@ data class CheckFirstUiState(
 )
 
 class CheckFirstViewModel(application: Application) : AndroidViewModel(application) {
-    private val repo = CheckFirstRepository(application)
+    private val repo = CheckFirstRepository.getInstance(application)
     private val _ui = MutableStateFlow(CheckFirstUiState())
     val ui: StateFlow<CheckFirstUiState> = _ui.asStateFlow()
 
+    private var pendingIncomingIntent: Intent? = null
+    private var transientBackupPassphrase: String = ""
+
     init {
         viewModelScope.launch {
-            val snap = repo.loadOrInit()
-            val native = withContext(Dispatchers.IO) { MediaAndApkBridge.readShieldSnapshot(application) }
-            val locked = !snap.preferences.pinHash.isNullOrBlank()
-            _ui.update {
-                it.copy(
-                    ready = true,
-                    snapshot = snap,
-                    isLocked = locked,
-                    showOnboarding = !snap.preferences.onboardingDone,
-                    nativeShield = native,
-                )
+            try {
+                val snap = repo.loadOrInit()
+                val native = withContext(Dispatchers.IO) { MediaAndApkBridge.readShieldSnapshot(application) }
+                val locked = !snap.preferences.pinHash.isNullOrBlank()
+                _ui.update {
+                    it.copy(
+                        ready = true,
+                        storageError = null,
+                        snapshot = snap,
+                        isLocked = locked,
+                        showOnboarding = !snap.preferences.onboardingDone,
+                        nativeShield = native,
+                    )
+                }
+                if (!locked) {
+                    onUnlockedSideEffects()
+                }
+            } catch (err: VaultStorageException) {
+                val native = withContext(Dispatchers.IO) { MediaAndApkBridge.readShieldSnapshot(application) }
+                _ui.update {
+                    it.copy(
+                        ready = true,
+                        storageError = err.message ?: "Unable to unlock encrypted Vault.",
+                        nativeShield = native,
+                    )
+                }
             }
-            drainNativeAutoCaptures()
         }
+    }
+
+    private fun onUnlockedSideEffects() {
+        drainNativeAutoCaptures()
+        val deferred = pendingIncomingIntent
+        pendingIncomingIntent = null
+        if (deferred != null) handleIncomingIntent(deferred)
     }
 
     fun selectTab(tab: MainTab) {
@@ -157,6 +183,10 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun reopenOnboarding() {
+        _ui.update { it.copy(showOnboarding = true, profileSubView = ProfileSubView.NONE, showProfileSheet = false) }
+    }
+
     fun dismissOnboarding() {
         viewModelScope.launch {
             val updated = repo.updatePreferences { it.copy(onboardingDone = true) }
@@ -193,55 +223,64 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
         val app = getApplication<Application>()
         val trust = _ui.value.snapshot?.trustLists ?: UserTrustLists()
-        val report = UnifiedAnalyzer.analyze(
-            rawText = trimmed,
-            preferredKind = mode,
-            isKnownThreatDomain = { NativeUrlFastGuard.isHostBlocked(app, it) },
-            trustLists = trust,
-        )
-        _ui.update {
-            it.copy(
-                activeTab = MainTab.CHECK,
-                profileSubView = ProfileSubView.NONE,
-                checkInputText = trimmed,
-                activeReport = report,
-                activeQrResult = null,
-                isGatekeeperInterrupt = fromGatekeeper,
-            )
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.Default) {
+                UnifiedAnalyzer.analyze(
+                    rawText = trimmed,
+                    preferredKind = mode,
+                    isKnownThreatDomain = { NativeUrlFastGuard.isHostBlocked(app, it) },
+                    trustLists = trust,
+                )
+            }
+            _ui.update {
+                it.copy(
+                    activeTab = MainTab.CHECK,
+                    profileSubView = ProfileSubView.NONE,
+                    checkInputText = trimmed,
+                    activeReport = report,
+                    activeQrResult = null,
+                    isGatekeeperInterrupt = fromGatekeeper,
+                )
+            }
+            recordHistory(report, trimmed)
         }
-        recordHistory(report, trimmed)
     }
 
     fun inspectDecodedQr(rawPayload: String) {
         val app = getApplication<Application>()
         val trust = _ui.value.snapshot?.trustLists ?: UserTrustLists()
-        val qr = QrGuard.inspectDecodedQrPayload(
-            rawPayload = rawPayload,
-            isKnownThreatDomain = { NativeUrlFastGuard.isHostBlocked(app, it) },
-            trustLists = trust,
-        )
-        val report = UnifiedAnalyzer.analyze(
-            rawText = rawPayload,
-            preferredKind = CheckKind.SCAM,
-            isKnownThreatDomain = { NativeUrlFastGuard.isHostBlocked(app, it) },
-            trustLists = trust,
-        ).copy(
-            riskLevel = qr.riskLevel,
-            headline = qr.headline,
-            summary = qr.summary,
-            upiSummary = qr.upi,
-        )
-        _ui.update {
-            it.copy(
-                activeTab = MainTab.CHECK,
-                profileSubView = ProfileSubView.NONE,
-                showQrScanner = false,
-                checkInputText = rawPayload,
-                activeReport = report,
-                activeQrResult = qr,
-            )
+        viewModelScope.launch {
+            val (qr, report) = withContext(Dispatchers.Default) {
+                val decodedQr = QrGuard.inspectDecodedQrPayload(
+                    rawPayload = rawPayload,
+                    isKnownThreatDomain = { NativeUrlFastGuard.isHostBlocked(app, it) },
+                    trustLists = trust,
+                )
+                val analyzed = UnifiedAnalyzer.analyze(
+                    rawText = rawPayload,
+                    preferredKind = CheckKind.SCAM,
+                    isKnownThreatDomain = { NativeUrlFastGuard.isHostBlocked(app, it) },
+                    trustLists = trust,
+                ).copy(
+                    riskLevel = decodedQr.riskLevel,
+                    headline = decodedQr.headline,
+                    summary = decodedQr.summary,
+                    upiSummary = decodedQr.upi,
+                )
+                decodedQr to analyzed
+            }
+            _ui.update {
+                it.copy(
+                    activeTab = MainTab.CHECK,
+                    profileSubView = ProfileSubView.NONE,
+                    showQrScanner = false,
+                    checkInputText = rawPayload,
+                    activeReport = report,
+                    activeQrResult = qr,
+                )
+            }
+            recordHistory(report, rawPayload)
         }
-        recordHistory(report, rawPayload)
     }
 
     fun inspectPickedFileUri(uri: Uri, saveIntoVault: Boolean = false) {
@@ -343,70 +382,61 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun ExtractedDeadlineHint.toDeadlineRecord(nowUtc: String): DeadlineRecord = DeadlineRecord(
+        id = Formatters.newId(),
+        deadlineType = deadlineType,
+        title = title,
+        merchant = merchant,
+        amountMinor = amountMinor,
+        currency = currency,
+        billingCycle = billingCycle,
+        dueAtUtc = dueAtUtc,
+        createdAtUtc = nowUtc,
+        updatedAtUtc = nowUtc,
+    )
+
     private suspend fun saveScannedDocAndReport(text: String, titleHint: String) {
-        val rep = UnifiedAnalyzer.analyze(text, null)
+        val app = getApplication<Application>()
+        val trust = _ui.value.snapshot?.trustLists ?: UserTrustLists()
+        val rep = withContext(Dispatchers.Default) {
+            UnifiedAnalyzer.analyze(
+                rawText = text,
+                preferredKind = null,
+                isKnownThreatDomain = { NativeUrlFastGuard.isHostBlocked(app, it) },
+                trustLists = trust,
+            )
+        }
         val docType = when (rep.kind) {
             CheckKind.BILL_MATH -> DocType.BILL
             CheckKind.FINE_PRINT -> DocType.CONTRACT
             else -> DocType.RECEIPT
         }
         val now = Formatters.nowUtcIso()
-        var snap = repo.saveDocument(
-            DocumentRecord(
-                id = Formatters.newId(),
-                docType = docType,
-                title = titleHint.ifBlank { rep.headline }.take(70),
-                rawText = text,
-                amountMinor = rep.mathSummary?.expectedTotalMinor,
-                currency = rep.mathSummary?.currency ?: "INR",
-                createdAtUtc = now,
-                updatedAtUtc = now,
-            )
+        val doc = DocumentRecord(
+            id = Formatters.newId(),
+            docType = docType,
+            title = titleHint.ifBlank { rep.headline }.take(70),
+            rawText = text,
+            amountMinor = rep.mathSummary?.expectedTotalMinor,
+            currency = rep.mathSummary?.currency ?: "INR",
+            createdAtUtc = now,
+            updatedAtUtc = now,
         )
-        for (h in rep.deadlineHints) {
-            snap = repo.saveDeadline(
-                DeadlineRecord(
-                    id = Formatters.newId(),
-                    deadlineType = h.deadlineType,
-                    title = h.title,
-                    merchant = h.merchant,
-                    amountMinor = h.amountMinor,
-                    currency = h.currency,
-                    billingCycle = h.billingCycle,
-                    dueAtUtc = h.dueAtUtc,
-                    createdAtUtc = now,
-                    updatedAtUtc = now,
-                )
-            )
-        }
+        val deadlines = rep.deadlineHints.map { it.toDeadlineRecord(now) }
+        val snap = repo.saveDocumentAndDeadlines(doc, deadlines)
         _ui.update { it.copy(snapshot = snap) }
-        showMessage("Extracted & saved to Vault${if (rep.deadlineHints.isNotEmpty()) " (+${rep.deadlineHints.size} Radar reminder)" else ""}.")
+        showMessage("Extracted & saved to Vault${if (deadlines.isNotEmpty()) " (+${deadlines.size} Radar reminder)" else ""}.")
     }
 
     fun trackHintsToRadar() {
         val rep = _ui.value.activeReport ?: return
         if (rep.deadlineHints.isEmpty()) return
         val now = Formatters.nowUtcIso()
+        val records = rep.deadlineHints.map { it.toDeadlineRecord(now) }
         viewModelScope.launch {
-            var snap = _ui.value.snapshot
-            rep.deadlineHints.forEach { h ->
-                snap = repo.saveDeadline(
-                    DeadlineRecord(
-                        id = Formatters.newId(),
-                        deadlineType = h.deadlineType,
-                        title = h.title,
-                        merchant = h.merchant,
-                        amountMinor = h.amountMinor,
-                        currency = h.currency,
-                        billingCycle = h.billingCycle,
-                        dueAtUtc = h.dueAtUtc,
-                        createdAtUtc = now,
-                        updatedAtUtc = now,
-                    )
-                )
-            }
+            val snap = repo.saveDeadlines(records)
             _ui.update { it.copy(snapshot = snap) }
-            showMessage("Added ${rep.deadlineHints.size} reminder${if (rep.deadlineHints.size == 1) "" else "s"} to Radar.")
+            showMessage("Added ${records.size} reminder${if (records.size == 1) "" else "s"} to Radar.")
         }
     }
 
@@ -446,6 +476,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val snap = repo.saveDocument(doc)
             _ui.update { it.copy(snapshot = snap) }
+            showMessage("Document saved.")
         }
     }
 
@@ -466,9 +497,16 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearCheckHistory(ids: Set<String>? = null) {
         viewModelScope.launch {
-            val (_, snap) = repo.softDeleteCheckHistory(ids)
+            val (deletedIds, snap) = repo.softDeleteCheckHistory(ids)
             _ui.update { it.copy(snapshot = snap) }
-            showMessage("Check log cleared.")
+            if (deletedIds.isNotEmpty()) {
+                showMessage("Check log cleared.", "Undo") {
+                    viewModelScope.launch {
+                        val restored = repo.restoreCheckHistory(deletedIds)
+                        _ui.update { it.copy(snapshot = restored) }
+                    }
+                }
+            }
         }
     }
 
@@ -476,23 +514,23 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     fun setVaultFilter(f: DocType?) { _ui.update { it.copy(vaultFilter = f, vaultPinnedOnly = false) } }
     fun toggleVaultPinnedOnly() { _ui.update { it.copy(vaultPinnedOnly = !it.vaultPinnedOnly) } }
 
-    fun addTrustRule(rawKey: String, kind: TrustRuleKind) {
+    fun addTrustRule(rawKey: String, kind: TrustRuleKind, onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch {
-            val added = repo.addTrustRule(rawKey, kind)
+            val (added, snap) = repo.addTrustRule(rawKey, kind)
             if (added == null) {
                 showMessage("Enter a valid domain (e.g. site.com) or UPI ID (name@bank).")
+                onResult?.invoke(false)
                 return@launch
             }
-            val snap = repo.loadOrInit()
             _ui.update { it.copy(snapshot = snap) }
             showMessage(if (kind == TrustRuleKind.ALLOW) "Trusted \"$added\"" else "Blocked \"$added\" locally")
+            onResult?.invoke(true)
         }
     }
 
     fun removeTrustRule(key: String, kind: TrustRuleKind) {
         viewModelScope.launch {
-            repo.removeTrustRule(key, kind)
-            val snap = repo.loadOrInit()
+            val snap = repo.removeTrustRule(key, kind)
             _ui.update { it.copy(snapshot = snap) }
             showMessage("Removed \"$key\"")
         }
@@ -538,20 +576,24 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             showMessage("Grant Photos/Media permission first to scan screenshots.")
             return
         }
-        ScreenshotWatcherWorker.sweepNow(app)
+        val workId = ScreenshotWatcherWorker.sweepNow(app)
         showMessage("Scanning recent screenshots offline...")
         viewModelScope.launch {
-            kotlinx.coroutines.delay(1500)
+            withTimeoutOrNull(25_000L) {
+                WorkManager.getInstance(app).getWorkInfoByIdFlow(workId)
+                    .firstOrNull { it != null && it.state.isFinished }
+            }
             drainNativeAutoCaptures()
         }
     }
 
     fun drainNativeAutoCaptures() {
+        if (_ui.value.isLocked) return
         val app = getApplication<Application>()
         val autoFile = _ui.value.snapshot?.preferences?.autoFileEnabled ?: true
-        val items = NativeUrlFastGuard.drainAutoCaptureItems(app)
-        if (items.isEmpty()) return
         viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) { NativeUrlFastGuard.drainAutoCaptureItems(app) }
+            if (items.isEmpty()) return@launch
             if (autoFile) {
                 items.forEach { item ->
                     if (item.kind == "screenshot_ocr") {
@@ -566,23 +608,32 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun unlockWithPin(pin: String): Boolean {
+    fun verifyPinAsync(pin: String, onResult: (Boolean) -> Unit) {
         val hash = _ui.value.snapshot?.preferences?.pinHash
-        return if (VaultBackupCrypto.verifyPin(pin, hash)) {
-            _ui.update { it.copy(isLocked = false) }
-            true
-        } else {
-            false
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.Default) { VaultBackupCrypto.verifyPin(pin, hash) }
+            if (ok) {
+                _ui.update { it.copy(isLocked = false) }
+                onUnlockedSideEffects()
+            }
+            onResult(ok)
         }
     }
 
     fun unlockWithBiometric() {
         _ui.update { it.copy(isLocked = false) }
+        onUnlockedSideEffects()
     }
 
     fun setAppPin(pin: String?) {
+        if (pin != null && pin.length < 4) {
+            showMessage("Enter at least 4 digits for App PIN.")
+            return
+        }
         viewModelScope.launch {
-            val newHash = pin?.takeIf { it.length >= 4 }?.let { VaultBackupCrypto.hashPin(it) }
+            val newHash = pin?.let { raw ->
+                withContext(Dispatchers.Default) { VaultBackupCrypto.hashPin(raw) }
+            }
             val snap = repo.updatePreferences { it.copy(pinHash = newHash) }
             _ui.update { it.copy(snapshot = snap) }
             showMessage(if (newHash != null) "App PIN Lock enabled." else "App PIN Lock removed.")
@@ -597,17 +648,46 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun createEncryptedBackup(passphrase: String, selectedIds: Set<String>? = null): Result<String> {
-        return runCatching {
-            val raw = repo.exportSnapshotJson(selectedIds)
-            VaultBackupCrypto.encryptBackupJson(raw, passphrase)
+    fun setTransientBackupPassphrase(passphrase: String) {
+        transientBackupPassphrase = passphrase
+    }
+
+    fun exportBackupToUri(uri: Uri, selectedIds: Set<String>? = null) {
+        val passphrase = transientBackupPassphrase
+        transientBackupPassphrase = ""
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            runCatching {
+                val payload = withContext(Dispatchers.Default) {
+                    val raw = repo.exportSnapshotJson(selectedIds)
+                    VaultBackupCrypto.encryptBackupJson(raw, passphrase)
+                }
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(payload.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open destination file for writing.")
+                }
+            }.onSuccess {
+                showMessage("Encrypted .vaultbak exported cleanly.")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Backup export failed.")
+            }
         }
     }
 
-    fun restoreEncryptedBackup(packageJson: String, passphrase: String) {
+    fun restoreBackupFromUri(uri: Uri) {
+        val passphrase = transientBackupPassphrase
+        transientBackupPassphrase = ""
+        val app = getApplication<Application>()
         viewModelScope.launch {
             runCatching {
-                val plain = withContext(Dispatchers.Default) { VaultBackupCrypto.decryptBackupJson(packageJson, passphrase) }
+                val packageJson = withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not open selected backup file.")
+                }
+                val plain = withContext(Dispatchers.Default) {
+                    VaultBackupCrypto.decryptBackupJson(packageJson, passphrase)
+                }
                 repo.restoreFromSnapshotJson(plain)
             }.onSuccess { snap ->
                 _ui.update { it.copy(snapshot = snap) }
@@ -618,9 +698,20 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun shareCacheFile(fileName: String, mimeType: String, content: String) {
+        viewModelScope.launch {
+            MediaAndApkBridge.shareCacheFile(getApplication(), fileName, mimeType, content)
+        }
+    }
+
     fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        val fromGatekeeper = intent.getBooleanExtra(NativeUrlFastGuard.EXTRA_FROM_GATEKEEPER, false)
+        if (!_ui.value.ready || _ui.value.isLocked) {
+            pendingIncomingIntent = Intent(intent)
+            return
+        }
+        val gatekeeperToken = intent.getStringExtra(NativeUrlFastGuard.EXTRA_FROM_GATEKEEPER)
+        val fromGatekeeper = NativeUrlFastGuard.consumeGatekeeperNonce(gatekeeperToken)
         when (intent.action) {
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
@@ -633,7 +724,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     when (data.getQueryParameter("tool")) {
                         "qr" -> setQrScannerVisible(true)
-                        "paste" -> MediaAndApkBridge.readClipboardText(getApplication())?.let { runAnalysis(it, null) }
+                        "paste" -> showMessage("Tap Paste Clip to inspect clipboard text.")
                     }
                     return
                 }

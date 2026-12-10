@@ -31,7 +31,7 @@ object BillMathEngine {
 
     private val TOTAL_KEYWORD = Regex("""\b(?:grand\s*total|net\s*(?:total|payable|amount)|total\s*(?:payable|due|amount)?|amount\s*payable|balance\s*due)\b""", RegexOption.IGNORE_CASE)
     private val SUBTOTAL_KEYWORD = Regex("""\b(?:sub\s*-?\s*total|item\s*total)\b""", RegexOption.IGNORE_CASE)
-    private val DISCOUNT_KEYWORD = Regex("""\b(?:discount|coupon|promo|less|savings|offer)\b""", RegexOption.IGNORE_CASE)
+    private val DISCOUNT_KEYWORD = Regex("""(?:^|\b)(?:discount|coupon|promo(?:\s*code)?|savings|cashback)(?:\b|$)|^(?:less|offer)\b""", RegexOption.IGNORE_CASE)
     private val TAX_KEYWORD = Regex("""\b(?:gst|cgst|sgst|igst|vat|sales\s*tax|tax)\b""", RegexOption.IGNORE_CASE)
     private val FEE_KEYWORD = Regex("""\b(?:service\s*charge|convenience\s*fee|platform\s*fee|admin\s*fee|handling\s*fee|packaging(?:\s*charge)?|late\s*fee|surcharge|delivery\s*fee)\b""", RegexOption.IGNORE_CASE)
     private val SERVICE_CHARGE_REGEX = Regex("""service\s*charge""", RegexOption.IGNORE_CASE)
@@ -109,7 +109,7 @@ object BillMathEngine {
             findings.add(FindingItem("DUPLICATE LINE", "rule", RiskLevel.WARN, "Possible duplicate: \"${first.label}\" appears ${group.size}x", "Verify you weren't billed twice for ${Formatters.formatMinorCurrency(first.totalMinor, currency)}."))
         }
 
-        if (productItems.isNotEmpty() && printedSubtotalMinor != null && printedSubtotalMinor != computedItemsSubtotal) {
+        if (productItems.isNotEmpty() && printedSubtotalMinor != null && abs(printedSubtotalMinor - computedItemsSubtotal) > 100L) {
             findings.add(
                 FindingItem(
                     "SUBTOTAL OFF",
@@ -283,7 +283,7 @@ object FinePrintEngine {
         val text = rawText.trim().take(40_000)
         val sentences = text.split(Regex("""(?<=[.!?])\s+|\r?\n+"""))
             .map { it.trim() }
-            .filter { it.length >= 12 }
+            .filter { it.length >= 9 }
             .take(400)
 
         val findings = mutableListOf<FindingItem>()

@@ -1,16 +1,26 @@
 package app.checkfirst.shield.native
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import app.checkfirst.shield.MainActivity
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.util.Collections
 import java.util.Locale
-import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class LocalDnsShieldVpnService : VpnService() {
@@ -19,6 +29,8 @@ class LocalDnsShieldVpnService : VpnService() {
         const val ACTION_STOP = "app.checkfirst.shield.STOP_DNS"
         const val EXTRA_DOMAINS = "blocked_domains"
         private const val TAG = "CheckFirstDnsVpn"
+        private const val CHANNEL_ID = "checkfirst_dns_shield"
+        private const val NOTIF_ID = 4102
         private const val UPSTREAM_PRIMARY = "1.1.1.2"
         private const val UPSTREAM_SECONDARY = "9.9.9.9"
 
@@ -26,9 +38,12 @@ class LocalDnsShieldVpnService : VpnService() {
     }
 
     private val running = AtomicBoolean(false)
-    private val blockedDomains = CopyOnWriteArraySet<String>()
+    @Volatile
+    private var blockedDomains: Set<String> = emptySet()
+    private val outputLock = Any()
     private var vpnInterface: ParcelFileDescriptor? = null
     private var workerThread: Thread? = null
+    private var dnsExecutor: ExecutorService? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -42,8 +57,7 @@ class LocalDnsShieldVpnService : VpnService() {
             val clean = d.trim().lowercase(Locale.US)
             if (clean.isNotEmpty()) merged.add(clean)
         }
-        blockedDomains.clear()
-        blockedDomains.addAll(merged)
+        blockedDomains = Collections.unmodifiableSet(merged)
 
         if (!running.get()) {
             startShield()
@@ -68,16 +82,41 @@ class LocalDnsShieldVpnService : VpnService() {
             return
         }
 
+        startForeground(NOTIF_ID, buildForegroundNotification())
+        dnsExecutor = Executors.newFixedThreadPool(4)
         running.set(true)
         IS_RUNNING.set(true)
         workerThread = Thread(::runDnsLoop, "CheckFirst-DNS-Loop").apply { start() }
+    }
+
+    private fun buildForegroundNotification(): Notification {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "CheckFirst DNS Shield", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            92,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(app.checkfirst.shield.R.drawable.ic_tile_shield)
+            .setContentTitle("CheckFirst DNS Shield Active")
+            .setContentText("Filtering scam domains locally with loopback VPN")
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(pi)
+            .build()
     }
 
     private fun runDnsLoop() {
         val pfd = vpnInterface ?: return
         val input = FileInputStream(pfd.fileDescriptor)
         val output = FileOutputStream(pfd.fileDescriptor)
-        val buf = ByteArray(4096)
+        val buf = ByteArray(2048)
 
         try {
             while (running.get()) {
@@ -87,14 +126,23 @@ class LocalDnsShieldVpnService : VpnService() {
                     continue
                 }
                 val ipVer = (buf[0].toInt() ushr 4) and 0x0F
-                if (ipVer == 4 && len >= 28) {
-                    handleIpv4Dns(buf, len, output)
-                } else if (ipVer == 6 && len >= 48) {
-                    handleIpv6Dns(buf, len, output)
+                if ((ipVer == 4 && len >= 28) || (ipVer == 6 && len >= 48)) {
+                    val copy = buf.copyOf(len)
+                    val exec = dnsExecutor
+                    if (exec != null && !exec.isShutdown) {
+                        exec.execute {
+                            runCatching {
+                                if (ipVer == 4) handleIpv4Dns(copy, len, output) else handleIpv6Dns(copy, len, output)
+                            }
+                        }
+                    }
                 }
             }
         } catch (e: Exception) {
             if (running.get()) Log.w(TAG, "DNS loop ended", e)
+        } finally {
+            runCatching { input.close() }
+            runCatching { output.close() }
         }
     }
 
@@ -166,7 +214,7 @@ class LocalDnsShieldVpnService : VpnService() {
         val udpSum = ipv6UdpChecksum(reply, ihl, udpLen)
         reply[ihl + 6] = ((udpSum ushr 8) and 0xFF).toByte()
         reply[ihl + 7] = (udpSum and 0xFF).toByte()
-        output.write(reply)
+        synchronized(outputLock) { output.write(reply) }
     }
 
     private fun processDnsQuery(packet: ByteArray, offset: Int, len: Int): ByteArray? {
@@ -221,7 +269,7 @@ class LocalDnsShieldVpnService : VpnService() {
                 protect(sock)
                 sock.soTimeout = 2200
                 sock.send(DatagramPacket(query, query.size, InetAddress.getByName(resolverIp), 53))
-                val resp = ByteArray(2048)
+                val resp = ByteArray(1400)
                 val pkt = DatagramPacket(resp, resp.size)
                 sock.receive(pkt)
                 resp.copyOf(pkt.length)
@@ -263,10 +311,15 @@ class LocalDnsShieldVpnService : VpnService() {
     private fun stopShield() {
         running.set(false)
         IS_RUNNING.set(false)
-        runCatching { workerThread?.interrupt() }
+        runCatching { dnsExecutor?.shutdownNow() }
+        dnsExecutor = null
+        val t = workerThread
         workerThread = null
+        runCatching { t?.interrupt() }
         runCatching { vpnInterface?.close() }
         vpnInterface = null
+        runCatching { t?.join(500) }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 

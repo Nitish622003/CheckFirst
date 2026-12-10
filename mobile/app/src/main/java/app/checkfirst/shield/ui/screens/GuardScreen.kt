@@ -8,16 +8,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -35,7 +37,8 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,15 +55,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.checkfirst.shield.core.engines.ThreatSeedList
@@ -81,7 +85,7 @@ fun GuardScreen(
     onToggleAutoFile: (Boolean) -> Unit,
     onSweepScreenshots: () -> Unit,
     onPickApk: () -> Unit,
-    onAddTrustRule: (String, TrustRuleKind) -> Unit,
+    onAddTrustRule: (String, TrustRuleKind, ((Boolean) -> Unit)?) -> Unit,
     onRemoveTrustRule: (String, TrustRuleKind) -> Unit,
     onSaveFeedUrl: (String) -> Unit,
 ) {
@@ -91,10 +95,10 @@ fun GuardScreen(
     val trust = ui.snapshot?.trustLists ?: app.checkfirst.shield.core.domain.UserTrustLists()
     val effectiveBlocked = remember(trust) { UserTrustList.getEffectiveBlockedDomains(ThreatSeedList.SEED_THREAT_DOMAINS, trust) }
 
-    var setupDismissed by remember { mutableStateOf(false) }
-    var blocklistSheetOpen by remember { mutableStateOf(false) }
-    var ruleKind by remember { mutableStateOf(TrustRuleKind.BLOCK) }
-    var ruleInput by remember { mutableStateOf("") }
+    var setupDismissed by rememberSaveable { mutableStateOf(false) }
+    var blocklistSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var ruleKind by rememberSaveable { mutableStateOf(TrustRuleKind.BLOCK) }
+    var ruleInput by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -292,20 +296,28 @@ fun GuardScreen(
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
+                        FilterChip(
+                            selected = ruleKind == TrustRuleKind.BLOCK,
                             onClick = { ruleKind = TrustRuleKind.BLOCK },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("Block Site / UPI", color = if (ruleKind == TrustRuleKind.BLOCK) p.dangerFg else p.textMuted, fontSize = 12.sp)
-                        }
-                        FilledTonalButton(
+                            label = { Text("Block Site / UPI", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = p.dangerBg,
+                                selectedLabelColor = p.dangerFg,
+                            ),
+                        )
+                        FilterChip(
+                            selected = ruleKind == TrustRuleKind.ALLOW,
                             onClick = { ruleKind = TrustRuleKind.ALLOW },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("Trust Safe", color = if (ruleKind == TrustRuleKind.ALLOW) p.safeFg else p.textMuted, fontSize = 12.sp)
-                        }
+                            label = { Text("Trust Safe", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = p.safeBg,
+                                selectedLabelColor = p.safeFg,
+                            ),
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
@@ -317,8 +329,7 @@ fun GuardScreen(
                         )
                         Button(
                             onClick = {
-                                onAddTrustRule(ruleInput, ruleKind)
-                                ruleInput = ""
+                                onAddTrustRule(ruleInput, ruleKind) { ok -> if (ok) ruleInput = "" }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
                         ) { Text("Add") }
@@ -429,7 +440,7 @@ private fun GuardBlocklistSheet(
     blocklist: List<String>,
     currentFeedUrl: String,
     onDismiss: () -> Unit,
-    onAddRule: (String, TrustRuleKind) -> Unit,
+    onAddRule: (String, TrustRuleKind, ((Boolean) -> Unit)?) -> Unit,
     onRemoveRule: (String, TrustRuleKind) -> Unit,
     onSaveFeedUrl: (String) -> Unit,
 ) {
@@ -437,11 +448,12 @@ private fun GuardBlocklistSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var input by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(TrustRuleKind.BLOCK) }
-    var feedUrl by remember { mutableStateOf(currentFeedUrl) }
+    var feedUrl by remember(currentFeedUrl) { mutableStateOf(currentFeedUrl) }
+    val allowSet = remember(allowlist) { allowlist.toSet() }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.card) {
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp),
             contentPadding = PaddingValues(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -456,23 +468,26 @@ private fun GuardBlocklistSheet(
                     TextButton(onClick = { kind = if (kind == TrustRuleKind.BLOCK) TrustRuleKind.ALLOW else TrustRuleKind.BLOCK }) {
                         Text(if (kind == TrustRuleKind.BLOCK) "Block" else "Trust", fontWeight = FontWeight.Bold, color = if (kind == TrustRuleKind.BLOCK) p.dangerFg else p.safeFg)
                     }
-                    Button(onClick = { onAddRule(input, kind); input = "" }) { Text("+") }
+                    Button(
+                        onClick = { onAddRule(input, kind) { ok -> if (ok) input = "" } },
+                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add rule", modifier = Modifier.size(18.dp))
+                    }
                 }
             }
 
             if (blocklist.isNotEmpty() || allowlist.isNotEmpty()) {
                 item { Text("Your Custom Rules", style = MaterialTheme.typography.labelMedium, color = p.textMuted) }
-                items(blocklist.size) { i ->
-                    val d = blocklist[i]
+                items(blocklist, key = { "block_$it" }) { d ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Block: $d", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.dangerFg)
+                        Text("Block: $d", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.dangerFg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         TextButton(onClick = { onRemoveRule(d, TrustRuleKind.BLOCK) }) { Text("Remove") }
                     }
                 }
-                items(allowlist.size) { i ->
-                    val d = allowlist[i]
+                items(allowlist, key = { "allow_$it" }) { d ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Trust: $d", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.safeFg)
+                        Text("Trust: $d", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.safeFg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         TextButton(onClick = { onRemoveRule(d, TrustRuleKind.ALLOW) }) { Text("Remove") }
                     }
                 }
@@ -482,20 +497,19 @@ private fun GuardBlocklistSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(value = feedUrl, onValueChange = { feedUrl = it }, label = { Text("Signed HTTPS Feed URL (optional)") }, modifier = Modifier.weight(1f), singleLine = true)
                     OutlinedButton(onClick = { onSaveFeedUrl(feedUrl) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Save and sync threat feed", modifier = Modifier.size(16.dp))
                     }
                 }
             }
 
             item { Text("Built-in Scam Seeds (${ThreatSeedList.SEED_THREAT_DOMAINS.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted) }
 
-            items(ThreatSeedList.SEED_THREAT_DOMAINS.size) { idx ->
-                val dom = ThreatSeedList.SEED_THREAT_DOMAINS[idx]
-                val trusted = dom in allowlist
+            items(ThreatSeedList.SEED_THREAT_DOMAINS, key = { "seed_$it" }) { dom ->
+                val trusted = dom in allowSet
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(dom, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.textMain)
+                    Text(dom, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
-                        if (trusted) onRemoveRule(dom, TrustRuleKind.ALLOW) else onAddRule(dom, TrustRuleKind.ALLOW)
+                        if (trusted) onRemoveRule(dom, TrustRuleKind.ALLOW) else onAddRule(dom, TrustRuleKind.ALLOW, null)
                     }) {
                         Text(if (trusted) "Trusted" else "Unblock", color = if (trusted) p.safeFg else p.textMuted, fontSize = 12.sp)
                     }

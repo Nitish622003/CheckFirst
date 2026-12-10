@@ -11,6 +11,7 @@ import app.checkfirst.shield.core.domain.DocumentRecord
 import app.checkfirst.shield.core.domain.QrPayloadKind
 import app.checkfirst.shield.core.domain.RiskLevel
 import app.checkfirst.shield.core.domain.ThemeId
+import app.checkfirst.shield.core.domain.UserTrustLists
 import app.checkfirst.shield.core.utils.Formatters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,5 +131,74 @@ class CoreEnginesTest {
         assertEquals(234000L, pulse.monthSpendMinor)
         assertEquals(17900L, pulse.monthlyRecurringMinor)
         assertEquals(ThemeId.THEME.wireId, "theme")
+    }
+
+    @Test
+    fun formattersAvoidsSubstringCurrencyFalsePositivesAndHandlesEuropeanDecimals() {
+        assertEquals("USD", Formatters.detectCurrencySymbol("2 hours work total $50"))
+        assertEquals("EUR", Formatters.detectCurrencySymbol("Total EUR 12,50 due"))
+        assertEquals(1250L, Formatters.parseAmountToMinor("€12,50"))
+        assertEquals(124500L, Formatters.parseAmountToMinor("₹1,245.00"))
+    }
+
+    @Test
+    fun urlForensicsDetectsUnicodeHomographAndIgnoresAtInQuery() {
+        val idn = UrlForensics.inspectUrl("https://\u0430pple.com/login", { false }, UserTrustLists())
+        assertEquals(RiskLevel.HIGH, idn.risk)
+        assertTrue(idn.isPunycode)
+        assertTrue(idn.rootDomain.startsWith("xn--"))
+
+        val cleanQueryAt = UrlForensics.inspectUrl("https://example.com?email=user@test.com", { false }, UserTrustLists())
+        assertFalse(cleanQueryAt.reasons.any { "@" in it })
+        assertEquals("example.com", cleanQueryAt.rootDomain)
+    }
+
+    @Test
+    fun qrGuardParsesEscapedWifiSsidCleanly() {
+        val qr = QrGuard.inspectDecodedQrPayload("""WIFI:S:Home\;Net:1;T:WPA;P:secret;H:true;;""")
+        assertEquals(QrPayloadKind.WIFI, qr.kind)
+        assertEquals("Home;Net:1", qr.wifiSsid)
+        assertEquals("WPA", qr.wifiEncryption)
+        assertTrue(qr.wifiHidden)
+    }
+
+    @Test
+    fun billMathDoesNotSubtractItemsContainingLess() {
+        val bill = """
+            Cafe Bill
+            Sugar Less Tea  120
+            Sandwich  180
+            Grand Total  300
+        """.trimIndent()
+        val report = BillMathEngine.analyzeBillMath(bill)
+        val math = report.mathSummary!!
+        assertEquals(0L, math.discountMinor)
+        assertEquals(30000L, math.expectedTotalMinor)
+        assertEquals(RiskLevel.LOW, report.riskLevel)
+    }
+
+    @Test
+    fun apkStreamExtractsPermissionsAndDetectsEmbeddedDropper() {
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("AndroidManifest.xml"))
+            zos.write("android.permission.READ_SMS".toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("assets/update.apk"))
+            zos.write(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+            zos.closeEntry()
+        }
+        val ext = ApkInspector.extractFromApkStream(java.io.ByteArrayInputStream(baos.toByteArray()))
+        assertTrue("android.permission.READ_SMS" in ext.permissionsFound)
+        assertTrue(ext.hasEmbeddedApk)
+    }
+
+    @Test
+    fun vaultBackupCryptoRejectsOutOfBoundsPinIterationsAndWrongVersion() {
+        assertFalse(VaultBackupCrypto.verifyPin("1234", "pbkdf2_v2:1:AAAA:AAAA"))
+        assertFalse(VaultBackupCrypto.verifyPin("1234", "pbkdf2_v2:99999999:AAAA:AAAA"))
+        val badVersion = """{"magic":"CHECKFIRST_VAULTBAK","schemaVersion":99,"iterations":10000,"saltB64":"AAAA","ivB64":"AAAA","ciphertextB64":"AAAA"}"""
+        val res = runCatching { VaultBackupCrypto.decryptBackupJson(badVersion, "secret-pass") }
+        assertTrue(res.isFailure)
     }
 }

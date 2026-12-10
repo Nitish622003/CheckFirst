@@ -1,19 +1,21 @@
 package app.checkfirst.shield.ui.screens
 
 import android.speech.tts.TextToSpeech
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,15 +23,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Link
@@ -43,8 +46,6 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,7 +60,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -76,21 +76,29 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.checkfirst.shield.core.domain.AnalysisReport
 import app.checkfirst.shield.core.domain.CheckHistoryRecord
 import app.checkfirst.shield.core.domain.CheckKind
-import app.checkfirst.shield.core.domain.MathLineItem
-import app.checkfirst.shield.core.domain.RiskLevel
+import app.checkfirst.shield.core.domain.QrInspectionResult
+import app.checkfirst.shield.core.domain.UserTrustLists
 import app.checkfirst.shield.core.engines.ActionDraftEngine
 import app.checkfirst.shield.core.engines.TrustRuleKind
+import app.checkfirst.shield.core.engines.UserTrustList
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.native.MediaAndApkBridge
+import app.checkfirst.shield.native.NativeUrlFastGuard
 import app.checkfirst.shield.ui.components.CheckFirstCard
+import app.checkfirst.shield.ui.components.ConfirmClearAction
 import app.checkfirst.shield.ui.components.RiskBadgePill
 import app.checkfirst.shield.ui.components.RiskGaugeCanvas
 import app.checkfirst.shield.ui.state.CheckFirstUiState
@@ -123,6 +131,14 @@ private val SAMPLES = listOf(
     ),
 )
 
+private val CHECK_MODES: List<Pair<CheckKind?, String>> = listOf(
+    null to "Auto",
+    CheckKind.SCAM to "Scam",
+    CheckKind.BILL_MATH to "Bill",
+    CheckKind.FINE_PRINT to "Terms",
+    CheckKind.CARE to "Care",
+)
+
 @Composable
 fun CheckScreen(
     ui: CheckFirstUiState,
@@ -145,6 +161,8 @@ fun CheckScreen(
     if (report != null) {
         ScanResultView(
             report = report,
+            qrResult = ui.activeQrResult,
+            trustLists = ui.snapshot?.trustLists ?: UserTrustLists(),
             isGatekeeperInterrupt = ui.isGatekeeperInterrupt,
             onSaveToVault = onSaveToVault,
             onTrackDeadlines = onTrackDeadlines,
@@ -184,16 +202,9 @@ private fun CheckHomeView(
 ) {
     val p = LocalCheckFirstPalette.current
     val haptic = LocalHapticFeedback.current
-    val history = ui.snapshot?.checkHistory?.filter { it.deletedAtUtc == null }.orEmpty()
-    var confirmClear by remember { mutableStateOf(false) }
-
-    val modes: List<Pair<CheckKind?, String>> = listOf(
-        null to "Auto",
-        CheckKind.SCAM to "Scam",
-        CheckKind.BILL_MATH to "Bill",
-        CheckKind.FINE_PRINT to "Terms",
-        CheckKind.CARE to "Care",
-    )
+    val history = remember(ui.snapshot?.checkHistory) {
+        ui.snapshot?.checkHistory?.filter { it.deletedAtUtc == null }.orEmpty()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -273,11 +284,11 @@ private fun CheckHomeView(
             CheckFirstCard {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        modes.forEachIndexed { idx, (kind, label) ->
+                        CHECK_MODES.forEachIndexed { idx, (kind, label) ->
                             SegmentedButton(
                                 selected = ui.preferredMode == kind,
                                 onClick = { onModeChange(kind) },
-                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = modes.size),
+                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = CHECK_MODES.size),
                                 icon = {},
                                 colors = SegmentedButtonDefaults.colors(
                                     activeContainerColor = p.accentSoft,
@@ -294,7 +305,12 @@ private fun CheckHomeView(
                     OutlinedTextField(
                         value = ui.checkInputText,
                         onValueChange = onInputChange,
-                        modifier = Modifier.fillMaxWidth().height(98.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 98.dp, max = 180.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onScanNow()
+                        }),
                         placeholder = {
                             Text("Paste SMS, UPI link, bill, or contract...", color = p.textMuted)
                         },
@@ -360,22 +376,12 @@ private fun CheckHomeView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Recent Checks", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
-                    if (!confirmClear) {
-                        TextButton(onClick = { confirmClear = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp), tint = p.dangerFg)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Clear All", color = p.dangerFg, fontSize = 12.sp)
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { confirmClear = false }) { Text("Cancel", fontSize = 12.sp) }
-                            Button(
-                                onClick = { confirmClear = false; onClearHistory() },
-                                colors = ButtonDefaults.buttonColors(containerColor = p.dangerFg, contentColor = Color.White),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            ) { Text("Confirm", fontSize = 12.sp) }
-                        }
-                    }
+                    ConfirmClearAction(
+                        label = "Clear All",
+                        dialogTitle = "Clear Recent Checks?",
+                        dialogMessage = "All recent scan entries will be cleared. You can tap Undo right after if needed.",
+                        onConfirm = onClearHistory,
+                    )
                 }
             }
 
@@ -427,7 +433,10 @@ private fun QuickActionTile(
 ) {
     val p = LocalCheckFirstPalette.current
     Column(
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {
+            role = Role.Button
+            contentDescription = label
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -437,16 +446,19 @@ private fun QuickActionTile(
             color = bg,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
             }
         }
         Text(label, style = MaterialTheme.typography.labelMedium, fontSize = 11.sp, color = p.textMain, maxLines = 1)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScanResultView(
     report: AnalysisReport,
+    qrResult: QrInspectionResult?,
+    trustLists: UserTrustLists,
     isGatekeeperInterrupt: Boolean,
     onSaveToVault: () -> Unit,
     onTrackDeadlines: () -> Unit,
@@ -455,13 +467,14 @@ private fun ScanResultView(
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
-    var speaking by remember { mutableStateOf(false) }
-    var ttsInstance by remember { mutableStateOf<TextToSpeech?>(null) }
+    var speaking by remember(report.id) { mutableStateOf(false) }
+    var ttsInstance by remember(report.id) { mutableStateOf<TextToSpeech?>(null) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(report.id) {
         onDispose {
             ttsInstance?.stop()
             ttsInstance?.shutdown()
+            ttsInstance = null
         }
     }
 
@@ -475,7 +488,7 @@ private fun ScanResultView(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (isGatekeeperInterrupt) {
@@ -490,7 +503,11 @@ private fun ScanResultView(
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedButton(
                     onClick = {
                         if (speaking) {
@@ -503,9 +520,11 @@ private fun ScanResultView(
                             if (tts != null) {
                                 tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "verdict")
                             } else {
-                                ttsInstance = MediaAndApkBridge.createTts(context) { ready ->
-                                    ready.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "verdict")
-                                }
+                                ttsInstance = MediaAndApkBridge.createTts(
+                                    context = context,
+                                    onDoneOrError = { speaking = false },
+                                    onReady = { ready -> ready.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "verdict") },
+                                )
                             }
                         }
                     },
@@ -531,6 +550,24 @@ private fun ScanResultView(
                         Icon(Icons.Rounded.EventAvailable, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Radar (${report.deadlineHints.size})", fontSize = 13.sp)
+                    }
+                }
+
+                if (isGatekeeperInterrupt) {
+                    val safeLink = report.urlXRay.firstOrNull()?.cleanUrl
+                    if (!safeLink.isNullOrEmpty()) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!NativeUrlFastGuard.openInExternalBrowser(context, safeLink)) {
+                                    onToast("Cannot open non-HTTP(S) destination safely.")
+                                }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open Clean Link", fontSize = 13.sp)
+                        }
                     }
                 }
             }
@@ -595,6 +632,23 @@ private fun ScanResultView(
             }
         }
 
+        // QR PAYLOAD DETAILS (WI-FI / TEL / SMS / INTENT)
+        if (qrResult != null && (qrResult.wifiSsid != null || qrResult.actionableWarnings.isNotEmpty())) {
+            item {
+                CheckFirstCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("QR Details · ${qrResult.kind.name}", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                        qrResult.wifiSsid?.let { ssid ->
+                            Text("Wi-Fi SSID: ${ssid.ifEmpty { "Unnamed" }} · Security: ${qrResult.wifiEncryption ?: "Unknown"}${if (qrResult.wifiHidden) " (Hidden)" else ""}", fontSize = 13.sp, color = p.textMain)
+                        }
+                        qrResult.actionableWarnings.forEach { w ->
+                            Text("• $w", fontSize = 12.sp, color = p.textMuted)
+                        }
+                    }
+                }
+            }
+        }
+
         // INTERACTIVE BILL MATH & SPLITTER
         report.mathSummary?.let { math ->
             val currentItems = math.items.map { item ->
@@ -634,6 +688,30 @@ private fun ScanResultView(
                             }
                         }
                         HorizontalDivider(color = p.borderLine)
+                        if (math.taxMinor > 0L) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Taxes / GST", fontSize = 13.sp, color = p.textMuted)
+                                Text(Formatters.formatMinorCurrency(math.taxMinor, math.currency), fontSize = 13.sp, color = p.textMain)
+                            }
+                        }
+                        if (math.discountMinor > 0L) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Discount", fontSize = 13.sp, color = p.safeFg)
+                                Text("-${Formatters.formatMinorCurrency(math.discountMinor, math.currency)}", fontSize = 13.sp, color = p.safeFg)
+                            }
+                        }
+                        math.printedTotalMinor?.let { printed ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Printed Total", fontSize = 13.sp, color = p.textMuted)
+                                Text(Formatters.formatMinorCurrency(printed, math.currency), fontSize = 13.sp, color = p.textMain)
+                            }
+                        }
+                        math.discrepancyMinor?.takeIf { kotlin.math.abs(it) > 100L }?.let { diff ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(if (diff > 0L) "Difference (Overcharge)" else "Difference", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.dangerFg)
+                                Text("${if (diff > 0L) "+" else "-"}${Formatters.formatMinorCurrency(kotlin.math.abs(diff), math.currency)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.dangerFg)
+                            }
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Fair Total", fontWeight = FontWeight.Bold, color = p.textMain)
                             Text(Formatters.formatMinorCurrency(fairTotal, math.currency), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = p.accent)
@@ -699,6 +777,17 @@ private fun ScanResultView(
                                 }
                             }
                         }
+                        if (care.labHighlights.isNotEmpty()) {
+                            Text("Lab Markers", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.textMuted)
+                            care.labHighlights.forEach { lab ->
+                                Surface(shape = RoundedCornerShape(12.dp), color = p.subtle) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                                        Text(lab.marker, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain)
+                                        Text(lab.summary, fontSize = 11.sp, color = p.textMuted)
+                                    }
+                                }
+                            }
+                        }
                         care.doctorQuestions.forEach { q ->
                             Text("• $q", fontSize = 13.sp, color = p.textMain)
                         }
@@ -723,27 +812,39 @@ private fun ScanResultView(
                     Column {
                         report.urlXRay.forEachIndexed { idx, u ->
                             val target = u.upiDetails?.payeeVpa ?: u.rootDomain.ifEmpty { u.rawUrl }
+                            val isTrusted = UserTrustList.matchesRuleSet(target, trustLists.allowlist)
+                            val isBlocked = UserTrustList.matchesRuleSet(target, trustLists.blocklist)
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(Icons.Rounded.Link, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(target, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain)
-                                    Text(u.reasons.firstOrNull().orEmpty(), fontSize = 12.sp, color = p.textMuted)
+                                    Text(target, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(u.reasons.firstOrNull().orEmpty(), fontSize = 12.sp, color = p.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                                 Surface(
-                                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { onTrustOrBlockTarget(target, TrustRuleKind.ALLOW) },
-                                    color = p.safeBg,
+                                    modifier = Modifier
+                                        .heightIn(min = 40.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onTrustOrBlockTarget(target, TrustRuleKind.ALLOW) },
+                                    color = if (isTrusted) p.accent else p.safeBg,
                                 ) {
-                                    Text("Trust", color = p.safeFg, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                        Text(if (isTrusted) "Trusted" else "Trust", color = if (isTrusted) p.accentInk else p.safeFg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                                 Surface(
-                                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { onTrustOrBlockTarget(target, TrustRuleKind.BLOCK) },
-                                    color = p.dangerBg,
+                                    modifier = Modifier
+                                        .heightIn(min = 40.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onTrustOrBlockTarget(target, TrustRuleKind.BLOCK) },
+                                    color = if (isBlocked) p.dangerSolidBg else p.dangerBg,
                                 ) {
-                                    Text("Block", color = p.dangerFg, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                        Text(if (isBlocked) "Blocked" else "Block", color = if (isBlocked) Color.White else p.dangerFg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                             if (idx < report.urlXRay.size - 1) HorizontalDivider(color = p.borderLine)
@@ -758,15 +859,19 @@ private fun ScanResultView(
             CheckFirstCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Detected Signals", style = MaterialTheme.typography.titleMedium, color = p.textMain)
-                    report.findings.forEach { f ->
-                        val (bg, fg, _) = p.riskColors(f.severity)
-                        Surface(shape = RoundedCornerShape(14.dp), color = p.subtle) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Surface(shape = RoundedCornerShape(999.dp), color = bg) {
-                                    Text(f.tag, color = fg, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    if (report.findings.isEmpty()) {
+                        Text("No suspicious signals detected for this item.", fontSize = 13.sp, color = p.textMuted)
+                    } else {
+                        report.findings.forEach { f ->
+                            val (bg, fg, _) = p.riskColors(f.severity)
+                            Surface(shape = RoundedCornerShape(14.dp), color = p.subtle) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Surface(shape = RoundedCornerShape(999.dp), color = bg) {
+                                        Text(f.tag, color = fg, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                    }
+                                    Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = p.textMain)
+                                    Text(f.detail, fontSize = 12.sp, color = p.textMuted)
                                 }
-                                Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = p.textMain)
-                                Text(f.detail, fontSize = 12.sp, color = p.textMuted)
                             }
                         }
                     }

@@ -27,15 +27,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+class VaultStorageException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 class VaultDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "checkfirst_vault.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -51,24 +54,30 @@ class VaultDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "checkfi
     }
 
     fun writeSnapshot(payload: String) {
-        writableDatabase.insertWithOnConflict(
-            "snapshots",
-            null,
-            ContentValues().apply {
-                put("id", "primary_v2")
-                put("payload", payload)
-            },
-            SQLiteDatabase.CONFLICT_REPLACE,
-        )
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict(
+                "snapshots",
+                null,
+                ContentValues().apply {
+                    put("id", "primary_v2")
+                    put("payload", payload)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 }
 
 private object KeystoreEnvelope {
     private const val ALIAS = "checkfirst_device_vault_aes_v1"
     private const val PREFIX = "CF_KSTORE_v1:"
-    private val rng = SecureRandom()
 
-    private fun getOrCreateKey(): SecretKey? = runCatching {
+    private fun getOrCreateKey(): SecretKey = runCatching {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey) ?: run {
             val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -81,34 +90,37 @@ private object KeystoreEnvelope {
             )
             kg.generateKey()
         }
-    }.getOrNull()
+    }.getOrElse { err ->
+        throw VaultStorageException("Android Keystore unavailable; refusing unencrypted Vault write.", err)
+    }
 
     fun seal(plain: String): String {
-        val key = getOrCreateKey() ?: return plain
-        return runCatching {
+        val key = getOrCreateKey()
+        return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val iv = cipher.iv
             val enc = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
             "$PREFIX${Base64.encodeToString(iv, Base64.NO_WRAP)}:${Base64.encodeToString(enc, Base64.NO_WRAP)}"
-        }.getOrElse {
-            val _ignore = ByteArray(1).also { rng.nextBytes(it) }
-            plain
+        } catch (err: Throwable) {
+            throw VaultStorageException("Failed to seal Vault snapshot with Android Keystore.", err)
         }
     }
 
     fun unseal(payload: String): String {
         if (!payload.startsWith(PREFIX)) return payload
         val parts = payload.removePrefix(PREFIX).split(":")
-        if (parts.size != 2) return payload
-        val key = getOrCreateKey() ?: return payload
-        return runCatching {
+        if (parts.size != 2) throw VaultStorageException("Corrupt encrypted Vault header.")
+        val key = getOrCreateKey()
+        return try {
             val iv = Base64.decode(parts[0], Base64.NO_WRAP)
             val enc = Base64.decode(parts[1], Base64.NO_WRAP)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             String(cipher.doFinal(enc), Charsets.UTF_8)
-        }.getOrDefault(payload)
+        } catch (err: Throwable) {
+            throw VaultStorageException("Failed to decrypt Vault data from Android Keystore.", err)
+        }
     }
 }
 
@@ -120,28 +132,55 @@ data class VaultSnapshot(
     val trustLists: UserTrustLists,
 )
 
-class CheckFirstRepository(private val appContext: Context) {
+class CheckFirstRepository private constructor(private val appContext: Context) {
     private val db = VaultDatabaseHelper(appContext)
+    private val mutex = Mutex()
     private val _state = MutableStateFlow<VaultSnapshot?>(null)
     val state: StateFlow<VaultSnapshot?> = _state.asStateFlow()
 
-    suspend fun loadOrInit(): VaultSnapshot = withContext(Dispatchers.IO) {
-        val loaded = db.readSnapshot()?.let { raw ->
-            runCatching { parseSnapshotJson(KeystoreEnvelope.unseal(raw)) }.getOrNull()
-        } ?: buildSeedSnapshot().also { saveSnapshotInternal(it) }
+    companion object {
+        @Volatile
+        private var instance: CheckFirstRepository? = null
 
+        fun getInstance(context: Context): CheckFirstRepository {
+            return instance ?: synchronized(this) {
+                instance ?: CheckFirstRepository(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+
+    suspend fun loadOrInit(): VaultSnapshot = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            loadOrInitLocked()
+        }
+    }
+
+    private fun loadOrInitLocked(): VaultSnapshot {
+        val raw = db.readSnapshot()
+        val loaded = if (raw == null) {
+            buildSeedSnapshot().also { saveSnapshotInternal(it) }
+        } else {
+            val plain = KeystoreEnvelope.unseal(raw)
+            try {
+                parseSnapshotJson(plain)
+            } catch (err: Throwable) {
+                throw VaultStorageException("Vault snapshot data could not be parsed cleanly.", err)
+            }
+        }
         NativeUrlFastGuard.syncTrustDomains(appContext, loaded.trustLists.allowlist, loaded.trustLists.blocklist)
         _state.value = loaded
-        loaded
+        return loaded
     }
 
     private suspend fun mutate(transform: (VaultSnapshot) -> VaultSnapshot): VaultSnapshot = withContext(Dispatchers.IO) {
-        val current = _state.value ?: loadOrInit()
-        val updated = transform(current)
-        saveSnapshotInternal(updated)
-        NativeUrlFastGuard.syncTrustDomains(appContext, updated.trustLists.allowlist, updated.trustLists.blocklist)
-        _state.value = updated
-        updated
+        mutex.withLock {
+            val current = _state.value ?: loadOrInitLocked()
+            val updated = transform(current)
+            saveSnapshotInternal(updated)
+            NativeUrlFastGuard.syncTrustDomains(appContext, updated.trustLists.allowlist, updated.trustLists.blocklist)
+            _state.value = updated
+            updated
+        }
     }
 
     private fun saveSnapshotInternal(snap: VaultSnapshot) {
@@ -181,6 +220,25 @@ class CheckFirstRepository(private val appContext: Context) {
     suspend fun saveDeadline(dl: DeadlineRecord): VaultSnapshot = mutate { snap ->
         val filtered = snap.deadlines.filterNot { it.id == dl.id }
         snap.copy(deadlines = listOf(dl) + filtered)
+    }
+
+    suspend fun saveDeadlines(items: List<DeadlineRecord>): VaultSnapshot {
+        if (items.isEmpty()) return _state.value ?: loadOrInit()
+        return mutate { snap ->
+            val newIds = items.mapTo(hashSetOf()) { it.id }
+            val kept = snap.deadlines.filterNot { it.id in newIds }
+            snap.copy(deadlines = items + kept)
+        }
+    }
+
+    suspend fun saveDocumentAndDeadlines(doc: DocumentRecord, items: List<DeadlineRecord>): VaultSnapshot = mutate { snap ->
+        val filteredDocs = snap.documents.filterNot { it.id == doc.id }
+        val newIds = items.mapTo(hashSetOf()) { it.id }
+        val filteredDeadlines = snap.deadlines.filterNot { it.id in newIds }
+        snap.copy(
+            documents = listOf(doc) + filteredDocs,
+            deadlines = items + filteredDeadlines,
+        )
     }
 
     suspend fun updateDeadlineStatus(id: String, status: DeadlineStatus): VaultSnapshot = mutate { snap ->
@@ -236,18 +294,23 @@ class CheckFirstRepository(private val appContext: Context) {
         return deletedIds to updated
     }
 
-    suspend fun addTrustRule(rawKey: String, kind: TrustRuleKind): String? {
+    suspend fun restoreCheckHistory(ids: List<String>): VaultSnapshot = mutate { snap ->
+        val set = ids.toSet()
+        snap.copy(checkHistory = snap.checkHistory.map { h -> if (h.id in set) h.copy(deletedAtUtc = null) else h })
+    }
+
+    suspend fun addTrustRule(rawKey: String, kind: TrustRuleKind): Pair<String?, VaultSnapshot> {
         var addedKey: String? = null
-        mutate { snap ->
+        val updated = mutate { snap ->
             val res = UserTrustList.addRule(snap.trustLists, rawKey, kind) ?: return@mutate snap
             addedKey = res.first
             snap.copy(trustLists = res.second)
         }
-        return addedKey
+        return addedKey to updated
     }
 
-    suspend fun removeTrustRule(key: String, kind: TrustRuleKind) {
-        mutate { snap ->
+    suspend fun removeTrustRule(key: String, kind: TrustRuleKind): VaultSnapshot {
+        return mutate { snap ->
             snap.copy(trustLists = UserTrustList.removeRule(snap.trustLists, key, kind))
         }
     }
@@ -508,7 +571,7 @@ class CheckFirstRepository(private val appContext: Context) {
                     pinned = o.optBoolean("pinned", false),
                     tags = tags,
                     mimeType = o.optString("mimeType").takeIf { it.isNotEmpty() },
-                    amountMinor = if (o.has("amountMinor")) o.optLong("amountMinor") else null,
+                    amountMinor = if (!o.isNull("amountMinor")) o.optLong("amountMinor") else null,
                     currency = o.optString("currency", "INR"),
                     docDateUtc = o.optString("docDateUtc").takeIf { it.isNotEmpty() },
                     createdAtUtc = o.getString("createdAtUtc"),
@@ -529,7 +592,7 @@ class CheckFirstRepository(private val appContext: Context) {
                     deadlineType = DeadlineType.fromWireId(o.optString("deadlineType")),
                     title = o.getString("title"),
                     merchant = o.optString("merchant").takeIf { it.isNotEmpty() },
-                    amountMinor = if (o.has("amountMinor")) o.optLong("amountMinor") else null,
+                    amountMinor = if (!o.isNull("amountMinor")) o.optLong("amountMinor") else null,
                     currency = o.optString("currency", "INR"),
                     billingCycle = BillingCycle.fromWireId(o.optString("billingCycle")),
                     dueAtUtc = o.getString("dueAtUtc"),

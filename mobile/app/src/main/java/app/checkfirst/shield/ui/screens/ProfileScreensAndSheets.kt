@@ -1,6 +1,10 @@
 package app.checkfirst.shield.ui.screens
 
+import android.Manifest
 import android.app.Activity
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,13 +16,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Check
@@ -29,11 +35,15 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +64,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.checkfirst.shield.core.domain.ThemeCatalog
@@ -141,18 +159,25 @@ fun ChooseThemeBottomSheet(
                     Text("${ThemeCatalog.ALL.size} styles", fontSize = 12.sp, color = p.textMuted)
                 }
             }
-            items(ThemeCatalog.ALL.size) { idx ->
-                val meta = ThemeCatalog.ALL[idx]
-                val selected = meta.id == activeTheme
+            items(ThemeCatalog.ALL, key = { it.id.wireId }) { meta ->
+                val isSelected = meta.id == activeTheme
                 Surface(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onSelectTheme(meta.id) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .semantics { role = Role.RadioButton; selected = isSelected }
+                        .clickable { onSelectTheme(meta.id) },
                     shape = RoundedCornerShape(16.dp),
-                    color = if (selected) p.accentSoft else Color.Transparent,
-                    border = if (selected) BorderStroke(1.dp, p.accent) else null,
+                    color = if (isSelected) p.accentSoft else Color.Transparent,
+                    border = if (isSelected) BorderStroke(1.5.dp, p.accent) else BorderStroke(0.75.dp, p.borderLine),
                 ) {
                     Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Surface(shape = RoundedCornerShape(8.dp), color = Color.Black.copy(alpha = 0.08f)) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = p.subtle,
+                                border = BorderStroke(1.dp, p.borderLine),
+                            ) {
                                 Column(modifier = Modifier.padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(meta.swatches[0])))
@@ -164,12 +189,23 @@ fun ChooseThemeBottomSheet(
                                     }
                                 }
                             }
-                            Column {
-                                Text(meta.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = p.textMain)
-                                Text(meta.era, fontSize = 12.sp, color = p.textMuted)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(meta.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Surface(shape = RoundedCornerShape(999.dp), color = p.subtle) {
+                                        Text(
+                                            if (meta.isDark) "Dark" else "Light",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = p.textMuted,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Text("${meta.tierLabel} · ${meta.tagline}", fontSize = 12.sp, color = p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        if (selected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = p.accent)
+                        if (isSelected) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = p.accent)
                     }
                 }
             }
@@ -187,6 +223,7 @@ fun ProfileSettingsScreen(
     onExportBackup: (String) -> Unit,
     onRestoreBackup: (String) -> Unit,
     onOpenOnboarding: () -> Unit,
+    onRefreshNativeShield: () -> Unit,
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -195,9 +232,20 @@ fun ProfileSettingsScreen(
 
     var pinDraft by remember { mutableStateOf("") }
     var backupPassphrase by remember { mutableStateOf("") }
+    var passphraseVisible by remember { mutableStateOf(false) }
+    var confirmRemovePin by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { backupPassphrase = "" }
+    }
+
+    val mediaPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        onRefreshNativeShield()
+        if (!granted) MediaAndApkBridge.openAppDetailsSettings(context)
+    }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -215,7 +263,18 @@ fun ProfileSettingsScreen(
                                 MediaAndApkBridge.openNotificationListenerSettings(context)
                             }
                             HorizontalDivider(color = p.borderLine)
-                            PermissionStatusRow("Photos & Media (Screenshot OCR)", native?.mediaPermissionGranted == true) {}
+                            PermissionStatusRow("Photos & Media (Screenshot OCR)", native?.mediaPermissionGranted == true) {
+                                if (native?.mediaPermissionGranted == true) {
+                                    MediaAndApkBridge.openAppDetailsSettings(context)
+                                } else {
+                                    val perm = if (Build.VERSION.SDK_INT >= 33) {
+                                        Manifest.permission.READ_MEDIA_IMAGES
+                                    } else {
+                                        Manifest.permission.READ_EXTERNAL_STORAGE
+                                    }
+                                    mediaPermLauncher.launch(perm)
+                                }
+                            }
                         }
                     }
                 }
@@ -228,14 +287,15 @@ fun ProfileSettingsScreen(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = p.accent)
-                                Text(if (prefs?.pinHash != null) "App PIN Lock Active" else "Set Local App PIN (4+ digits)", fontWeight = FontWeight.SemiBold, color = p.textMain)
+                                Text(if (prefs?.pinHash != null) "App PIN Lock Active" else "Set Local App PIN (4–8 digits)", fontWeight = FontWeight.SemiBold, color = p.textMain)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedTextField(
                                     value = pinDraft,
-                                    onValueChange = { pinDraft = it.filter { c -> c.isDigit() } },
-                                    label = { Text("PIN (min 4 digits)") },
+                                    onValueChange = { pinDraft = it.filter { c -> c.isDigit() }.take(8) },
+                                    label = { Text("PIN (4–8 digits)") },
                                     visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
                                 )
@@ -245,11 +305,11 @@ fun ProfileSettingsScreen(
                                 ) { Text("Save") }
                             }
                             if (prefs?.pinHash != null) {
-                                TextButton(onClick = { onSetPin(null) }) { Text("Remove PIN Lock", color = p.dangerFg) }
+                                TextButton(onClick = { confirmRemovePin = true }) { Text("Remove PIN Lock", color = p.dangerFg) }
                             }
                             HorizontalDivider(color = p.borderLine)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = p.accent)
                                     Column {
                                         Text("Fingerprint / Biometric Unlock", fontWeight = FontWeight.Medium, color = p.textMain)
@@ -269,14 +329,27 @@ fun ProfileSettingsScreen(
                                 value = backupPassphrase,
                                 onValueChange = { backupPassphrase = it },
                                 label = { Text("Backup passphrase (min 4 chars)") },
-                                visualTransformation = PasswordVisualTransformation(),
+                                visualTransformation = if (passphraseVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { passphraseVisible = !passphraseVisible }) {
+                                        Icon(
+                                            if (passphraseVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (passphraseVisible) "Hide passphrase" else "Show passphrase",
+                                            tint = p.textMuted,
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     enabled = backupPassphrase.length >= 4,
-                                    onClick = { onExportBackup(backupPassphrase) },
+                                    onClick = {
+                                        val pass = backupPassphrase
+                                        backupPassphrase = ""
+                                        onExportBackup(pass)
+                                    },
                                     modifier = Modifier.weight(1f),
                                     colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
                                 ) {
@@ -286,7 +359,11 @@ fun ProfileSettingsScreen(
                                 }
                                 OutlinedButton(
                                     enabled = backupPassphrase.length >= 4,
-                                    onClick = { onRestoreBackup(backupPassphrase) },
+                                    onClick = {
+                                        val pass = backupPassphrase
+                                        backupPassphrase = ""
+                                        onRestoreBackup(pass)
+                                    },
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -322,6 +399,24 @@ fun ProfileSettingsScreen(
                 }
             }
         }
+    }
+
+    if (confirmRemovePin) {
+        AlertDialog(
+            onDismissRequest = { confirmRemovePin = false },
+            containerColor = p.card,
+            title = { Text("Remove App PIN Lock?", color = p.textMain) },
+            text = { Text("Anyone with unlocked access to your phone will be able to open CheckFirst without a PIN.", color = p.textMuted) },
+            confirmButton = {
+                Button(
+                    onClick = { confirmRemovePin = false; onSetPin(null) },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerSolidBg, contentColor = Color.White),
+                ) { Text("Remove PIN") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemovePin = false }) { Text("Cancel", color = p.textMuted) }
+            },
+        )
     }
 }
 

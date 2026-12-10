@@ -52,17 +52,35 @@ object Formatters {
 
     fun detectCurrencySymbol(text: String): String {
         return when {
-            Regex("""[₹]|INR|Rs\.?""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "INR"
-            Regex("""[€]|EUR""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "EUR"
-            Regex("""[£]|GBP""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "GBP"
-            Regex("""[$]|USD""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "USD"
+            Regex("""[₹]|\bINR\b|\bRs\.?(?=\s*\d|\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "INR"
+            Regex("""[€]|\bEUR\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "EUR"
+            Regex("""[£]|\bGBP\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "GBP"
+            Regex("""[$]|\bUSD\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "USD"
             else -> "INR"
         }
     }
 
     fun parseAmountToMinor(raw: String): Long? {
-        val cleaned = raw.replace(Regex("""[^\d.,-]"""), "").replace(",", "").trim()
-        if (cleaned.isEmpty() || cleaned == "-") return null
+        val stripped = raw.replace(Regex("""[^\d.,-]"""), "").trim()
+        if (stripped.isEmpty() || stripped == "-") return null
+        val cleaned = when {
+            stripped.contains(',') && stripped.contains('.') -> {
+                if (stripped.lastIndexOf(',') > stripped.lastIndexOf('.')) {
+                    stripped.replace(".", "").replace(',', '.')
+                } else {
+                    stripped.replace(",", "")
+                }
+            }
+            stripped.contains(',') -> {
+                val afterComma = stripped.substringAfterLast(',')
+                if (afterComma.length in 1..2 && stripped.count { it == ',' } == 1) {
+                    stripped.replace(',', '.')
+                } else {
+                    stripped.replace(",", "")
+                }
+            }
+            else -> stripped
+        }
         val d = cleaned.toDoubleOrNull() ?: return null
         return (d * 100.0).roundToLong()
     }

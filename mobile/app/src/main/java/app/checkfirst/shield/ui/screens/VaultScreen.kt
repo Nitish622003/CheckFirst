@@ -12,18 +12,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.PushPin
@@ -35,7 +39,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,12 +56,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +82,7 @@ import app.checkfirst.shield.core.engines.VaultSearchEngine
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.ui.components.CheckFirstCard
+import app.checkfirst.shield.ui.components.ConfirmClearAction
 import app.checkfirst.shield.ui.state.CheckFirstUiState
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
 
@@ -85,13 +96,15 @@ fun VaultScreen(
     onDeleteDocuments: (Set<String>?) -> Unit,
     onSendToCheck: (String) -> Unit,
     onSweepAutoInbox: () -> Unit,
+    onShareFile: (String, String, String) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
     val allDocs = ui.snapshot?.documents.orEmpty()
     val allDeadlines = ui.snapshot?.deadlines.orEmpty()
-    val history = ui.snapshot?.checkHistory?.filter { it.deletedAtUtc == null }.orEmpty()
+    val history = remember(ui.snapshot?.checkHistory) {
+        ui.snapshot?.checkHistory?.filter { it.deletedAtUtc == null }.orEmpty()
+    }
 
     val searchResults = remember(allDocs, ui.vaultQuery, ui.vaultFilter, ui.vaultPinnedOnly) {
         VaultSearchEngine.search(
@@ -105,12 +118,11 @@ fun VaultScreen(
         SpendPulseEngine.compute(allDocs, allDeadlines)
     }
 
-    var showHistoryLog by remember { mutableStateOf(false) }
-    var selectMode by remember { mutableStateOf(false) }
+    var showHistoryLog by rememberSaveable { mutableStateOf(false) }
+    var selectMode by rememberSaveable { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<String>() }
     var activeDoc by remember { mutableStateOf<DocumentRecord?>(null) }
-    var showPulseSheet by remember { mutableStateOf(false) }
-    var confirmClear by remember { mutableStateOf(false) }
+    var showPulseSheet by rememberSaveable { mutableStateOf(false) }
 
     val filterChoices: List<Pair<DocType?, String>> = listOf(
         null to "All",
@@ -153,10 +165,18 @@ fun VaultScreen(
                     ),
                 )
                 Surface(
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(999.dp)).clickable {
-                        selectMode = !selectMode
-                        if (!selectMode) selectedIds.clear()
-                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .semantics {
+                            role = Role.Button
+                            selected = selectMode
+                            contentDescription = if (selectMode) "Exit bundle select mode" else "Select items for bundle"
+                        }
+                        .clickable {
+                            selectMode = !selectMode
+                            if (!selectMode) selectedIds.clear()
+                        },
                     shape = RoundedCornerShape(999.dp),
                     color = if (selectMode) p.accent else p.card,
                 ) {
@@ -236,21 +256,39 @@ fun VaultScreen(
 
             if (selectMode) {
                 item {
+                    val activeSelectedIds = remember(allDocs, selectedIds.toList()) {
+                        val valid = allDocs.filter { it.deletedAtUtc == null }.mapTo(hashSetOf()) { it.id }
+                        selectedIds.filter { it in valid }.toSet()
+                    }
                     CheckFirstCard(containerColor = p.accentSoft) {
                         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${selectedIds.size} selected", fontWeight = FontWeight.Bold, color = p.accent)
-                            Button(
-                                enabled = selectedIds.isNotEmpty(),
-                                onClick = {
-                                    val chosen = allDocs.filter { it.id in selectedIds }
-                                    val html = ActionDraftEngine.buildHtmlClaimPacket(chosen, allDeadlines.filter { it.documentId in selectedIds })
-                                    MediaAndApkBridge.shareCacheFile(context, "checkfirst_claim_packet.html", "text/html", html)
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
-                            ) {
-                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Claim Packet", fontSize = 12.sp)
+                            Text("${activeSelectedIds.size} selected", fontWeight = FontWeight.Bold, color = p.accent)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(
+                                    enabled = activeSelectedIds.isNotEmpty(),
+                                    onClick = {
+                                        onDeleteDocuments(activeSelectedIds)
+                                        selectedIds.clear()
+                                        selectMode = false
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = null, tint = p.dangerFg, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Delete", fontSize = 12.sp, color = p.dangerFg)
+                                }
+                                Button(
+                                    enabled = activeSelectedIds.isNotEmpty(),
+                                    onClick = {
+                                        val chosen = allDocs.filter { it.id in activeSelectedIds }
+                                        val html = ActionDraftEngine.buildHtmlClaimPacket(chosen, allDeadlines.filter { it.documentId in activeSelectedIds && it.deletedAtUtc == null })
+                                        onShareFile("checkfirst_claim_packet.html", "text/html", html)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Claim Packet", fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -261,21 +299,12 @@ fun VaultScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("${searchResults.size} items", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
                     if (allDocs.any { it.deletedAtUtc == null }) {
-                        if (!confirmClear) {
-                            TextButton(onClick = { confirmClear = true }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp), tint = p.dangerFg)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Clear All", color = p.dangerFg, fontSize = 12.sp)
-                            }
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = { confirmClear = false }) { Text("Cancel", fontSize = 12.sp) }
-                                Button(
-                                    onClick = { confirmClear = false; onDeleteDocuments(null) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerFg, contentColor = Color.White),
-                                ) { Text("Confirm", fontSize = 12.sp) }
-                            }
-                        }
+                        ConfirmClearAction(
+                            label = "Clear All",
+                            dialogTitle = "Clear All Vault Items?",
+                            dialogMessage = "All saved receipts, bills, contracts, and tickets will be removed.",
+                            onConfirm = { onDeleteDocuments(null) },
+                        )
                     }
                 }
             }
@@ -290,60 +319,63 @@ fun VaultScreen(
                     }
                 }
             } else {
-                item {
-                    CheckFirstCard {
-                        Column {
-                            searchResults.forEachIndexed { idx, scored ->
-                                val doc = scored.document
-                                val isChecked = doc.id in selectedIds
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            if (selectMode) {
-                                                if (isChecked) selectedIds.remove(doc.id) else selectedIds.add(doc.id)
-                                            } else {
-                                                activeDoc = doc
-                                            }
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (selectMode) {
-                                        Icon(
-                                            if (isChecked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                                            contentDescription = null,
-                                            tint = if (isChecked) p.accent else p.textMuted,
-                                        )
-                                    } else {
-                                        Surface(shape = RoundedCornerShape(12.dp), color = p.accentSoft, modifier = Modifier.size(40.dp)) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Rounded.Description, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
-                                            }
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(doc.title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                            doc.amountMinor?.let { amt ->
-                                                Text(Formatters.formatMinorCurrency(amt, doc.currency), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = p.textMain, modifier = Modifier.padding(start = 8.dp))
-                                            }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(shape = RoundedCornerShape(999.dp), color = p.subtle) {
-                                                Text(doc.docType.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.textMain, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                                            }
-                                            if (doc.pinned) {
-                                                Surface(shape = RoundedCornerShape(999.dp), color = p.accentSoft) {
-                                                    Text("Pinned", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                                                }
-                                            }
-                                            Text("${doc.merchant ?: ""} · ${Formatters.formatShortDate(doc.docDateUtc ?: doc.createdAtUtc)}".trimStart(' ', '·', ' '), fontSize = 12.sp, color = p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
+                items(searchResults, key = { it.document.id }) { scored ->
+                    val doc = scored.document
+                    val isChecked = doc.id in selectedIds
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .semantics {
+                                if (selectMode) stateDescription = if (isChecked) "Selected" else "Not selected"
+                            }
+                            .clickable {
+                                if (selectMode) {
+                                    if (isChecked) selectedIds.remove(doc.id) else selectedIds.add(doc.id)
+                                } else {
+                                    activeDoc = doc
+                                }
+                            },
+                        shape = RoundedCornerShape(16.dp),
+                        color = p.card,
+                        border = BorderStroke(p.borderWidth.takeIf { it > 0.dp } ?: 0.5.dp, p.borderLine),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (selectMode) {
+                                Icon(
+                                    if (isChecked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                                    contentDescription = if (isChecked) "Deselect ${doc.title}" else "Select ${doc.title}",
+                                    tint = if (isChecked) p.accent else p.textMuted,
+                                )
+                            } else {
+                                Surface(shape = RoundedCornerShape(12.dp), color = p.accentSoft, modifier = Modifier.size(40.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Description, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
                                     }
                                 }
-                                if (idx < searchResults.size - 1) HorizontalDivider(color = p.borderLine)
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(doc.title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    doc.amountMinor?.let { amt ->
+                                        Text(Formatters.formatMinorCurrency(amt, doc.currency), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = p.textMain, modifier = Modifier.padding(start = 8.dp))
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(shape = RoundedCornerShape(999.dp), color = p.subtle) {
+                                        Text(doc.docType.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.textMain, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                    }
+                                    if (doc.pinned) {
+                                        Surface(shape = RoundedCornerShape(999.dp), color = p.accentSoft) {
+                                            Text("Pinned", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                        }
+                                    }
+                                    Text("${doc.merchant ?: ""} · ${Formatters.formatShortDate(doc.docDateUtc ?: doc.createdAtUtc)}".trimStart(' ', '·', ' '), fontSize = 12.sp, color = p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -354,27 +386,43 @@ fun VaultScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Scan Log (${history.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
                     if (history.isNotEmpty()) {
-                        TextButton(onClick = onClearHistory) { Text("Clear Log", color = p.dangerFg, fontSize = 12.sp) }
+                        ConfirmClearAction(
+                            label = "Clear Log",
+                            dialogTitle = "Clear Scan Log?",
+                            dialogMessage = "Recent scan history entries will be removed.",
+                            onConfirm = onClearHistory,
+                        )
                     }
                 }
             }
-            item {
-                CheckFirstCard {
-                    Column {
-                        history.forEachIndexed { idx, h ->
-                            val (_, fg, _) = p.riskColors(h.riskLevel)
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable { onSendToCheck(h.fullText ?: h.snippet) }.padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(h.headline, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${h.kind.label} · ${Formatters.formatShortDate(h.analyzedAtUtc)}", fontSize = 12.sp, color = p.textMuted)
-                                }
-                                Text("${h.score}%", color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            if (history.isEmpty()) {
+                item {
+                    CheckFirstCard {
+                        Column(modifier = Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("No scan history yet", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                            Text("Run any check in the Check tab and it will appear here.", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                        }
+                    }
+                }
+            } else {
+                items(history, key = { it.id }) { h ->
+                    val (_, fg, _) = p.riskColors(h.riskLevel)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onSendToCheck(h.fullText ?: h.snippet) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = p.card,
+                        border = BorderStroke(p.borderWidth.takeIf { it > 0.dp } ?: 0.5.dp, p.borderLine),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(h.headline, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${h.kind.label} · ${Formatters.formatShortDate(h.analyzedAtUtc)}", fontSize = 12.sp, color = p.textMuted)
                             }
-                            if (idx < history.size - 1) HorizontalDivider(color = p.borderLine)
+                            Text("${h.score}%", color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -414,7 +462,15 @@ private fun DocumentDetailBottomSheet(
     var merchant by remember(doc.id) { mutableStateOf(doc.merchant.orEmpty()) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.card) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             if (!editing) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -426,7 +482,9 @@ private fun DocumentDetailBottomSheet(
                     }
                 }
                 Surface(shape = RoundedCornerShape(14.dp), color = p.subtle) {
-                    Text(doc.rawText, fontSize = 13.sp, color = p.textMain, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                    Box(modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                        Text(doc.rawText, fontSize = 13.sp, color = p.textMain, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                    }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
@@ -475,7 +533,14 @@ private fun SpendPulseBottomSheet(pulse: SpendPulseSummary, onDismiss: () -> Uni
     val p = LocalCheckFirstPalette.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.card) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text("30-Day Spend Pulse", style = MaterialTheme.typography.titleLarge, color = p.textMain)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), color = p.subtle) {
@@ -491,13 +556,16 @@ private fun SpendPulseBottomSheet(pulse: SpendPulseSummary, onDismiss: () -> Uni
                     }
                 }
             }
+            if (pulse.topMerchants.isEmpty() && pulse.leakWarnings.isEmpty()) {
+                Text("Save receipts or add subscriptions to see spend trends and leak alerts.", fontSize = 13.sp, color = p.textMuted)
+            }
             if (pulse.topMerchants.isNotEmpty()) {
                 Text("Top Merchants", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
                 val maxAmt = pulse.topMerchants.maxOf { it.totalMinor }.coerceAtLeast(1L)
                 pulse.topMerchants.forEach { m ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(m.merchant, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textMain)
+                            Text(m.merchant, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
                             Text(Formatters.formatMinorCurrency(m.totalMinor, pulse.primaryCurrency), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.textMain)
                         }
                         LinearProgressIndicator(

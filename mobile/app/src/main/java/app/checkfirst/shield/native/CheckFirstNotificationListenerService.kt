@@ -13,6 +13,11 @@ import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.checkfirst.shield.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Collections
 
 class CheckFirstNotificationListenerService : NotificationListenerService() {
@@ -39,6 +44,8 @@ class CheckFirstNotificationListenerService : NotificationListenerService() {
         )
     }
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     private val recentAlerts: MutableMap<Int, Long> = Collections.synchronizedMap(
         object : LinkedHashMap<Int, Long>(32, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Long>?): Boolean = size > 32
@@ -60,26 +67,33 @@ class CheckFirstNotificationListenerService : NotificationListenerService() {
         val body = (bigText ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()).orEmpty().trim()
         if (body.isEmpty()) return
 
-        val combined = if (title.isNotEmpty()) "$title: $body" else body
-        val verdict = NativeUrlFastGuard.evaluateNotificationText(this, combined)
-        if (!verdict.suspicious) return
-
         val sigHash = "$pkg|$title|$body".hashCode()
         val now = System.currentTimeMillis()
         val last = recentAlerts[sigHash]
         if (last != null && now - last < ALERT_COOLDOWN_MS) return
-        recentAlerts[sigHash] = now
 
-        val tag = "notif:$pkg:${kotlin.math.abs(sigHash)}"
-        NativeUrlFastGuard.appendAutoCaptureItem(
-            context = this,
-            kind = "scam_alert",
-            title = if (title.isNotEmpty()) "Alert: $title" else "Suspicious Notification",
-            text = combined,
-            sourceTag = tag,
-            imageUri = null,
-        )
-        postScamAlertNotification(title, verdict.reason, combined, kotlin.math.abs(sigHash))
+        serviceScope.launch {
+            val combined = if (title.isNotEmpty()) "$title: $body" else body
+            val verdict = NativeUrlFastGuard.evaluateNotificationText(this@CheckFirstNotificationListenerService, combined)
+            if (!verdict.suspicious) return@launch
+
+            recentAlerts[sigHash] = System.currentTimeMillis()
+            val tag = "notif:$pkg:${kotlin.math.abs(sigHash)}"
+            NativeUrlFastGuard.appendAutoCaptureItem(
+                context = this@CheckFirstNotificationListenerService,
+                kind = "scam_alert",
+                title = if (title.isNotEmpty()) "Alert: $title" else "Suspicious Notification",
+                text = combined,
+                sourceTag = tag,
+                imageUri = null,
+            )
+            postScamAlertNotification(title, verdict.reason, combined, kotlin.math.abs(sigHash))
+        }
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
     }
 
     private fun postScamAlertNotification(sender: String, reason: String, fullText: String, notifId: Int) {

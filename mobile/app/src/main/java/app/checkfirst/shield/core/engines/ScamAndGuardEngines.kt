@@ -152,7 +152,9 @@ object ScamEngine {
                     }
                 }
                 for ((brandKey, officialDomains) in OFFICIAL_BRANDS) {
-                    val textMention = Regex("""\b$brandKey\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) || brandKey in host
+                    val brandRegex = Regex("""\b$brandKey\b""", RegexOption.IGNORE_CASE)
+                    val hostLabels = host.split('.')
+                    val textMention = brandRegex.containsMatchIn(text) || hostLabels.any { it == brandKey || brandKey in it && it != "taxi" }
                     if (textMention && u.rootDomain.isNotEmpty() && u.rootDomain !in officialDomains && !u.isShortener && !u.isUpiCollect && u.scheme != "intent") {
                         ruleScore += 45
                         findings.add(FindingItem("BRAND DOMAIN MISMATCH", "rule", RiskLevel.HIGH, "Mentions ${brandKey.uppercase(Locale.ENGLISH)} but links to ${u.rootDomain}", "Official sites: ${officialDomains.joinToString(", ")}", u.rawUrl))
@@ -318,9 +320,39 @@ object QrGuard {
         }
 
         if (lower.startsWith("wifi:")) {
-            val ssid = Regex("""S:([^;]+)""").find(raw)?.groupValues?.getOrNull(1)?.replace(Regex("""\\([\\;,:"])"""), "$1").orEmpty()
-            val enc = Regex("""T:([^;]*)""").find(raw)?.groupValues?.getOrNull(1)?.uppercase(Locale.ENGLISH)?.ifEmpty { "NOPASS" } ?: "UNKNOWN"
-            val hidden = Regex("""H:([^;]+)""").find(raw)?.groupValues?.getOrNull(1)?.equals("true", ignoreCase = true) == true
+            val fields = linkedMapOf<String, String>()
+            val body = raw.substring(5)
+            val sb = StringBuilder()
+            var currentKey = ""
+            var i = 0
+            while (i < body.length) {
+                val c = body[i]
+                when {
+                    c == '\\' && i + 1 < body.length -> {
+                        sb.append(body[i + 1])
+                        i += 2
+                    }
+                    c == ':' && currentKey.isEmpty() -> {
+                        currentKey = sb.toString().trim().uppercase(Locale.ENGLISH)
+                        sb.setLength(0)
+                        i++
+                    }
+                    c == ';' -> {
+                        if (currentKey.isNotEmpty()) fields[currentKey] = sb.toString()
+                        currentKey = ""
+                        sb.setLength(0)
+                        i++
+                    }
+                    else -> {
+                        sb.append(c)
+                        i++
+                    }
+                }
+            }
+            if (currentKey.isNotEmpty()) fields[currentKey] = sb.toString()
+            val ssid = fields["S"].orEmpty()
+            val enc = fields["T"]?.uppercase(Locale.ENGLISH)?.ifEmpty { "NOPASS" } ?: "UNKNOWN"
+            val hidden = fields["H"]?.equals("true", ignoreCase = true) == true
             val isOpen = enc == "NOPASS" || enc == "NONE"
             return QrInspectionResult(
                 rawPayload = raw,
@@ -400,6 +432,8 @@ object ApkInspector {
 
         runCatching {
             ZipInputStream(stream).use { zis ->
+                val buf = ByteArray(8192)
+                var totalRead = 0L
                 while (entryCount < 1500) {
                     val entry = zis.nextEntry ?: break
                     entryCount++
@@ -415,7 +449,18 @@ object ApkInspector {
                         hasEmbeddedApk = true
                     }
                     if (lowName == "androidmanifest.xml" && uncompSize <= 8L * 1024L * 1024L) {
-                        val bytes = zis.readNBytes(min(4 * 1024 * 1024, 4_194_304))
+                        val out = java.io.ByteArrayOutputStream()
+                        val maxManifestBytes = 4 * 1024 * 1024
+                        while (out.size() < maxManifestBytes) {
+                            val n = zis.read(buf, 0, min(buf.size, maxManifestBytes - out.size()))
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            totalRead += n
+                        }
+                        if (zis.read() != -1 || totalRead > 32L * 1024L * 1024L) {
+                            zipBombFlag = true
+                        }
+                        val bytes = out.toByteArray()
                         val utf8 = String(bytes, StandardCharsets.UTF_8).replace("\u0000", "")
                         val utf16 = String(bytes, StandardCharsets.UTF_16LE).replace("\u0000", "")
                         val combined = "$utf8\n$utf16"
@@ -458,10 +503,14 @@ object ApkInspector {
             val sigLower = certSha256Hex?.lowercase(Locale.ENGLISH).orEmpty()
             for (official in OFFICIAL_ANDROID_PACKAGES) {
                 if (pkgLower.startsWith(official.prefix)) {
-                    val signerOk = official.trustedSigners.isNotEmpty() && official.trustedSigners.any { sigLower.startsWith(it) }
-                    if (!signerOk) {
-                        score += 50
-                        findings.add(FindingItem("CLONE / UNVERIFIED SIGNER", "rule", RiskLevel.HIGH, "Impersonates ${official.label} ($packageName) without trusted signature", "Re-signed clone app risk."))
+                    if (official.trustedSigners.isNotEmpty()) {
+                        val signerOk = official.trustedSigners.any { sigLower.startsWith(it) }
+                        if (!signerOk) {
+                            score += 50
+                            findings.add(FindingItem("CLONE / UNVERIFIED SIGNER", "rule", RiskLevel.HIGH, "Impersonates ${official.label} ($packageName) without trusted signature", "Re-signed clone app risk."))
+                        }
+                    } else {
+                        findings.add(FindingItem("SIGNER UNVERIFIED LOCALLY", "rule", RiskLevel.WARN, "Verify ${official.label} installer came only from Google Play Store", "Bank/government certificates must match your official store install."))
                     }
                     break
                 }

@@ -1,5 +1,6 @@
 package app.checkfirst.shield.native
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
@@ -32,10 +33,13 @@ class CheckFirstDnsTileService : TileService() {
         if (prep == null) {
             val started = runCatching {
                 val domains = ArrayList(NativeUrlFastGuard.getBlockedDomains(this))
-                startService(Intent(this, LocalDnsShieldVpnService::class.java).apply {
-                    action = LocalDnsShieldVpnService.ACTION_START
-                    putStringArrayListExtra(LocalDnsShieldVpnService.EXTRA_DOMAINS, domains)
-                })
+                androidx.core.content.ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, LocalDnsShieldVpnService::class.java).apply {
+                        action = LocalDnsShieldVpnService.ACTION_START
+                        putStringArrayListExtra(LocalDnsShieldVpnService.EXTRA_DOMAINS, domains)
+                    },
+                )
                 true
             }.getOrDefault(false)
             if (!started) openShieldScreen()
@@ -55,9 +59,14 @@ class CheckFirstDnsTileService : TileService() {
             val pi = PendingIntent.getActivity(this, 88, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             startActivityAndCollapse(pi)
         } else {
-            @Suppress("DEPRECATION")
-            startActivityAndCollapse(intent)
+            collapsePreApi34(intent)
         }
+    }
+
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun collapsePreApi34(intent: Intent) {
+        startActivityAndCollapse(intent)
     }
 
     private fun refreshTile() {

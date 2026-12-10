@@ -8,6 +8,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -43,6 +44,9 @@ data class CheckFirstPalette(
     val dangerFg: Color,
     val dangerBorder: Color,
 ) {
+    val dangerSolidBg: Color
+        get() = if (isDark) Color(0xFFB91C1C) else dangerFg
+
     fun riskColors(risk: RiskLevel): Triple<Color, Color, Color> = when (risk) {
         RiskLevel.LOW -> Triple(safeBg, safeFg, safeBorder)
         RiskLevel.WARN -> Triple(warnBg, warnFg, warnBorder)
@@ -50,33 +54,35 @@ data class CheckFirstPalette(
     }
 }
 
-val LocalCheckFirstPalette = staticCompositionLocalOf { paletteForTheme(ThemeId.THEME) }
+private val BASE_LIGHT_PALETTE = CheckFirstPalette(
+    id = ThemeId.THEME,
+    isDark = false,
+    canvas = Color(0xFFF4F6FA),
+    card = Color(0xFFFFFFFF),
+    subtle = Color(0xFFE9EEF6),
+    nav = Color(0xFFF8FAFD),
+    borderLine = Color(0xFFE0E5EC),
+    borderWidth = 0.dp,
+    textMain = Color(0xFF191C20),
+    textMuted = Color(0xFF545F70),
+    accent = Color(0xFF0B57D0),
+    accentSoft = Color(0xFFD3E3FD),
+    accentInk = Color(0xFFFFFFFF),
+    safeBg = Color(0xFFE6F4EA),
+    safeFg = Color(0xFF137333),
+    safeBorder = Color(0xFFA8DAB5),
+    warnBg = Color(0xFFFEF7E0),
+    warnFg = Color(0xFFB06000),
+    warnBorder = Color(0xFFFDD663),
+    dangerBg = Color(0xFFFCE8E6),
+    dangerFg = Color(0xFFC5221F),
+    dangerBorder = Color(0xFFF6AEA9),
+)
+
+val LocalCheckFirstPalette = staticCompositionLocalOf { BASE_LIGHT_PALETTE }
 
 fun paletteForTheme(id: ThemeId): CheckFirstPalette = when (id) {
-    ThemeId.THEME -> CheckFirstPalette(
-        id = id,
-        isDark = false,
-        canvas = Color(0xFFF4F6FA),
-        card = Color(0xFFFFFFFF),
-        subtle = Color(0xFFE9EEF6),
-        nav = Color(0xFFF8FAFD),
-        borderLine = Color(0xFFE0E5EC),
-        borderWidth = 0.dp,
-        textMain = Color(0xFF191C20),
-        textMuted = Color(0xFF545F70),
-        accent = Color(0xFF0B57D0),
-        accentSoft = Color(0xFFD3E3FD),
-        accentInk = Color(0xFFFFFFFF),
-        safeBg = Color(0xFFE6F4EA),
-        safeFg = Color(0xFF137333),
-        safeBorder = Color(0xFFA8DAB5),
-        warnBg = Color(0xFFFEF7E0),
-        warnFg = Color(0xFFB06000),
-        warnBorder = Color(0xFFFDD663),
-        dangerBg = Color(0xFFFCE8E6),
-        dangerFg = Color(0xFFC5221F),
-        dangerBorder = Color(0xFFF6AEA9),
-    )
+    ThemeId.THEME -> BASE_LIGHT_PALETTE
 
     ThemeId.LIQUID_GLASS -> CheckFirstPalette(
         id = id, isDark = false,
@@ -101,7 +107,7 @@ fun paletteForTheme(id: ThemeId): CheckFirstPalette = when (id) {
         textMain = 0xFFF1F5F9, textMuted = 0xFF94A3B8, accent = 0xFF10B981, accentSoft = 0xFF0E332C, accentInk = 0xFF042016,
     )
 
-    ThemeId.NEO_BRUTAL -> paletteForTheme(ThemeId.THEME).copy(
+    ThemeId.NEO_BRUTAL -> BASE_LIGHT_PALETTE.copy(
         id = id,
         canvas = Color(0xFFFAF6EE), card = Color(0xFFFFFFFF), subtle = Color(0xFFF3ECE0), nav = Color(0xFFFAF6EE),
         borderLine = Color(0xFF111111), borderWidth = 1.5.dp,
@@ -109,7 +115,7 @@ fun paletteForTheme(id: ThemeId): CheckFirstPalette = when (id) {
         accent = Color(0xFF111111), accentSoft = Color(0xFFFFD400), accentInk = Color(0xFFFFFFFF),
     )
 
-    ThemeId.BENTO_PASTEL -> paletteForTheme(ThemeId.THEME).copy(
+    ThemeId.BENTO_PASTEL -> BASE_LIGHT_PALETTE.copy(
         id = id,
         canvas = Color(0xFFEEF1F6), card = Color(0xFFF7F8FC), subtle = Color(0xFFE3E7F0), nav = Color(0xFFF7F8FC),
         borderLine = Color(0xFFD8DFEC), borderWidth = 0.dp,
@@ -129,7 +135,7 @@ fun paletteForTheme(id: ThemeId): CheckFirstPalette = when (id) {
         textMain = 0xFFF6F2EA, textMuted = 0xFFA59E8E, accent = 0xFFD4AF37, accentSoft = 0xFF332A14, accentInk = 0xFF1A1405,
     )
 
-    ThemeId.CASHMERE_BRASS -> paletteForTheme(ThemeId.THEME).copy(
+    ThemeId.CASHMERE_BRASS -> BASE_LIGHT_PALETTE.copy(
         id = id,
         canvas = Color(0xFFF3ECE1), card = Color(0xFFFAF6F0), subtle = Color(0xFFEAE0D0), nav = Color(0xFFF7F1E7),
         borderLine = Color(0xFFDFD3C0), borderWidth = 1.dp,
@@ -143,7 +149,7 @@ fun paletteForTheme(id: ThemeId): CheckFirstPalette = when (id) {
         textMain = 0xFFF6EAE8, textMuted = 0xFFB99A96, accent = 0xFFE29D8C, accentSoft = 0xFF3D211C, accentInk = 0xFF240D08,
     )
 
-    ThemeId.ATELIER_IVORY -> paletteForTheme(ThemeId.THEME).copy(
+    ThemeId.ATELIER_IVORY -> BASE_LIGHT_PALETTE.copy(
         id = id,
         canvas = Color(0xFFF5F7FA), card = Color(0xFFFFFFFF), subtle = Color(0xFFF0F3F7), nav = Color(0xFFFFFFFF),
         borderLine = Color(0xFFE8ECF3), borderWidth = 0.dp,
@@ -151,7 +157,7 @@ fun paletteForTheme(id: ThemeId): CheckFirstPalette = when (id) {
         accent = Color(0xFF009966), accentSoft = Color(0xFFE6F7F0), accentInk = Color(0xFFFFFFFF),
     )
 
-    ThemeId.SWISS_COBALT -> paletteForTheme(ThemeId.THEME).copy(
+    ThemeId.SWISS_COBALT -> BASE_LIGHT_PALETTE.copy(
         id = id,
         canvas = Color(0xFFF2F5FA), card = Color(0xFFFFFFFF), subtle = Color(0xFFE8EEF8), nav = Color(0xFFFFFFFF),
         borderLine = Color(0xFFDCE4F2), borderWidth = 0.dp,
@@ -159,7 +165,7 @@ fun paletteForTheme(id: ThemeId): CheckFirstPalette = when (id) {
         accent = Color(0xFF0052FF), accentSoft = Color(0xFFE0EAFF), accentInk = Color(0xFFFFFFFF),
     )
 
-    ThemeId.CLARITY_MAX -> paletteForTheme(ThemeId.THEME).copy(
+    ThemeId.CLARITY_MAX -> BASE_LIGHT_PALETTE.copy(
         id = id,
         canvas = Color(0xFFFFFFFF), card = Color(0xFFF4F6FB), subtle = Color(0xFFE5EAF5), nav = Color(0xFFFFFFFF),
         borderLine = Color(0xFF000000), borderWidth = 1.5.dp,
@@ -227,39 +233,77 @@ fun CheckFirstTheme(
     themeId: ThemeId,
     content: @Composable () -> Unit,
 ) {
-    val p = paletteForTheme(themeId)
-    val scheme = if (p.isDark) {
-        darkColorScheme(
-            primary = p.accent,
-            onPrimary = p.accentInk,
-            primaryContainer = p.accentSoft,
-            onPrimaryContainer = p.accent,
-            background = p.canvas,
-            onBackground = p.textMain,
-            surface = p.card,
-            onSurface = p.textMain,
-            surfaceVariant = p.subtle,
-            onSurfaceVariant = p.textMuted,
-            outline = p.borderLine,
-            outlineVariant = p.borderLine,
-            error = p.dangerFg,
-        )
-    } else {
-        lightColorScheme(
-            primary = p.accent,
-            onPrimary = p.accentInk,
-            primaryContainer = p.accentSoft,
-            onPrimaryContainer = p.accent,
-            background = p.canvas,
-            onBackground = p.textMain,
-            surface = p.card,
-            onSurface = p.textMain,
-            surfaceVariant = p.subtle,
-            onSurfaceVariant = p.textMuted,
-            outline = p.borderLine,
-            outlineVariant = p.borderLine,
-            error = p.dangerFg,
-        )
+    val p = remember(themeId) { paletteForTheme(themeId) }
+    val scheme = remember(p) {
+        if (p.isDark) {
+            darkColorScheme(
+                primary = p.accent,
+                onPrimary = p.accentInk,
+                primaryContainer = p.accentSoft,
+                onPrimaryContainer = p.accent,
+                secondary = p.accent,
+                onSecondary = p.accentInk,
+                secondaryContainer = p.subtle,
+                onSecondaryContainer = p.textMain,
+                tertiary = p.safeFg,
+                onTertiary = p.canvas,
+                tertiaryContainer = p.safeBg,
+                onTertiaryContainer = p.safeFg,
+                background = p.canvas,
+                onBackground = p.textMain,
+                surface = p.card,
+                onSurface = p.textMain,
+                surfaceVariant = p.subtle,
+                onSurfaceVariant = p.textMuted,
+                surfaceContainerLowest = p.canvas,
+                surfaceContainerLow = p.nav,
+                surfaceContainer = p.card,
+                surfaceContainerHigh = p.subtle,
+                surfaceContainerHighest = p.subtle,
+                surfaceDim = p.canvas,
+                surfaceBright = p.card,
+                outline = p.borderLine,
+                outlineVariant = p.borderLine,
+                error = p.dangerFg,
+                onError = Color.White,
+                errorContainer = p.dangerBg,
+                onErrorContainer = p.dangerFg,
+            )
+        } else {
+            lightColorScheme(
+                primary = p.accent,
+                onPrimary = p.accentInk,
+                primaryContainer = p.accentSoft,
+                onPrimaryContainer = p.accent,
+                secondary = p.accent,
+                onSecondary = p.accentInk,
+                secondaryContainer = p.subtle,
+                onSecondaryContainer = p.textMain,
+                tertiary = p.safeFg,
+                onTertiary = Color.White,
+                tertiaryContainer = p.safeBg,
+                onTertiaryContainer = p.safeFg,
+                background = p.canvas,
+                onBackground = p.textMain,
+                surface = p.card,
+                onSurface = p.textMain,
+                surfaceVariant = p.subtle,
+                onSurfaceVariant = p.textMuted,
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = p.nav,
+                surfaceContainer = p.card,
+                surfaceContainerHigh = p.subtle,
+                surfaceContainerHighest = p.subtle,
+                surfaceDim = p.canvas,
+                surfaceBright = p.card,
+                outline = p.borderLine,
+                outlineVariant = p.borderLine,
+                error = p.dangerFg,
+                onError = Color.White,
+                errorContainer = p.dangerBg,
+                onErrorContainer = p.dangerFg,
+            )
+        }
     }
     CompositionLocalProvider(LocalCheckFirstPalette provides p) {
         MaterialTheme(

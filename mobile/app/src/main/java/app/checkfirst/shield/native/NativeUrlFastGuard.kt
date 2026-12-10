@@ -40,6 +40,21 @@ object NativeUrlFastGuard {
 
     const val EXTRA_FROM_GATEKEEPER = "checkfirst_from_gatekeeper"
 
+    private val pendingGatekeeperNonces: MutableSet<String> =
+        java.util.Collections.synchronizedSet(java.util.HashSet())
+
+    fun issueGatekeeperNonce(): String {
+        val token = java.util.UUID.randomUUID().toString()
+        pendingGatekeeperNonces.add(token)
+        if (pendingGatekeeperNonces.size > 16) pendingGatekeeperNonces.clear()
+        return token
+    }
+
+    fun consumeGatekeeperNonce(token: String?): Boolean {
+        if (token.isNullOrBlank()) return false
+        return pendingGatekeeperNonces.remove(token)
+    }
+
     const val THREAT_FEED_PUBLIC_KEY_B64 =
         "MCowBQYDK2VwAyEAHrgUulo6zyh7mRp0uo8uiFmyP+OJWpsQ4/p1/vV+PDk="
 
@@ -72,14 +87,29 @@ object NativeUrlFastGuard {
         BrandEntry("indiapost", "indiapost", setOf("indiapost.gov.in")),
     )
 
+    private const val KEY_FEED_GENERATED_AT = "feed_generated_at_utc"
+
+    private val QUEUE_LOCK = Any()
+    @Volatile
+    private var cachedAllowedSet: Set<String>? = null
+    @Volatile
+    private var cachedBlockedSet: Set<String>? = null
+    @Volatile
+    private var cachedBloomKey: String? = null
+    @Volatile
+    private var cachedBloomBytes: ByteArray? = null
+
     private val REMOTE_ACCESS_PATTERN = Regex(
-        """(?i).*\b(anydesk|teamviewer|quicksupport|quick\s*support|rustdesk|hoptodesk|awesun|ultraviewer|alpemix|zoho\s*assist|screen\s*shar(?:e|ing)|9[-\s]?digit\s*(?:code|id))\b.*"""
+        """\b(anydesk|teamviewer|quicksupport|quick\s*support|rustdesk|hoptodesk|awesun|ultraviewer|alpemix|zoho\s*assist|screen\s*shar(?:e|ing)|9[-\s]?digit\s*(?:code|id))\b""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
     private val FAKE_HELPLINE_PATTERN = Regex(
-        """(?i).*(?:\b(?:digital\s+arrest|trai|cbi|ncb|cyber\s+crime\s+cell)\b.*\b(?:disconnect|warrant|aadhaar|police|video\s+call|skype)\b|\b(?:hdfc|sbi|icici|paytm|phonepe|amazon|helpline|customer\s*care)\b.*(?:\+?91[-\s]?)?[6-9]\d{9}).*"""
+        """(?:\b(?:digital\s+arrest|trai|cbi|ncb|cyber\s+crime\s+cell)\b.*?\b(?:disconnect|warrant|aadhaar|police|video\s+call|skype)\b|\b(?:hdfc|sbi|icici|paytm|phonepe|amazon|helpline|customer\s*care)\b.*?(?:\+?91[-\s]?)?[6-9]\d{9})""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
     private val URGENCY_PATTERN = Regex(
-        """(?i).*\b(otp|kyc|blocked|suspended|deactivated|immediately|verify\s+pan|urgent|customs\s+fee|parcel\s+hold)\b.*"""
+        """\b(otp|kyc|blocked|suspended|deactivated|immediately|verify\s+pan|urgent|customs\s+fee|parcel\s+hold)\b""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
     private val URL_IN_TEXT_PATTERN = Regex("""(?:https?|upi|intent)://[^\s<>"')]+""", RegexOption.IGNORE_CASE)
 
@@ -115,13 +145,17 @@ object NativeUrlFastGuard {
     }
 
     fun getBlockedDomains(context: Context): Set<String> {
+        cachedBlockedSet?.let { return it }
         val p = prefs(context)
         val allowed = p.getStringSet(KEY_ALLOWED_DOMAINS, emptySet())?.map { it.lowercase(Locale.US) }?.toSet() ?: emptySet()
         val custom = p.getStringSet(KEY_BLOCKED_DOMAINS, emptySet()) ?: emptySet()
         val combined = LinkedHashSet<String>()
         BASE_SEED_DOMAINS.filterTo(combined) { it !in allowed }
         custom.forEach { combined.add(it.lowercase(Locale.US)) }
-        return combined
+        val immutable = java.util.Collections.unmodifiableSet(combined)
+        cachedAllowedSet = allowed
+        cachedBlockedSet = immutable
+        return immutable
     }
 
     fun syncTrustDomains(context: Context, allowlist: List<String>, blocklist: List<String>) {
@@ -134,10 +168,14 @@ object NativeUrlFastGuard {
             .putStringSet(KEY_ALLOWED_DOMAINS, allowSet)
             .putStringSet(KEY_BLOCKED_DOMAINS, effective)
             .apply()
+        cachedAllowedSet = allowSet
+        cachedBlockedSet = java.util.Collections.unmodifiableSet(effective)
     }
 
     fun isHostAllowed(context: Context, hostRaw: String): Boolean {
-        val allowed = prefs(context).getStringSet(KEY_ALLOWED_DOMAINS, emptySet()) ?: return false
+        val allowed = cachedAllowedSet ?: (prefs(context).getStringSet(KEY_ALLOWED_DOMAINS, emptySet())?.map { it.lowercase(Locale.US) }?.toSet() ?: emptySet()).also {
+            cachedAllowedSet = it
+        }
         return matchesDomainSet(hostRaw, allowed)
     }
 
@@ -190,7 +228,15 @@ object NativeUrlFastGuard {
         val bitCount = p.getInt(KEY_BLOOM_BITS, 0)
         val hashCount = p.getInt(KEY_BLOOM_HASHES, 0)
         if (bitCount < 1024 || hashCount < 1) return false
-        val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: return false
+        val cacheKey = "$bitCount:$hashCount:$b64"
+        val bytes = if (cachedBloomKey == cacheKey && cachedBloomBytes != null) {
+            cachedBloomBytes!!
+        } else {
+            val decoded = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: return false
+            cachedBloomKey = cacheKey
+            cachedBloomBytes = decoded
+            decoded
+        }
         var label = hostRaw.lowercase(Locale.US).trim().removeSuffix(".")
         while (label.contains(".")) {
             if (checkBloomBits(bytes, bitCount, hashCount, label)) return true
@@ -220,6 +266,13 @@ object NativeUrlFastGuard {
         val bloomBytes = runCatching { Base64.decode(bloomB64, Base64.DEFAULT) }.getOrNull() ?: return false
         if (bloomBytes.size < (bitCount + 7) / 8) return false
 
+        val p = prefs(context)
+        val prevGenMs = p.getString(KEY_FEED_GENERATED_AT, null)?.let {
+            app.checkfirst.shield.core.utils.Formatters.parseUtcMillis(it)
+        }
+        val incomingGenMs = app.checkfirst.shield.core.utils.Formatters.parseUtcMillis(generatedAtUtc) ?: return false
+        if (prevGenMs != null && incomingGenMs < prevGenMs) return false
+
         val canonical = buildString {
             append("{\"schemaVersion\":").append(schemaVersion)
             append(",\"generatedAtUtc\":").append(JSONObject.quote(generatedAtUtc))
@@ -243,20 +296,15 @@ object NativeUrlFastGuard {
 
         if (!verified) return false
 
-        val domainsArr = obj.optJSONArray("domains")
-        val merged = LinkedHashSet<String>(getBlockedDomains(context))
-        if (domainsArr != null) {
-            for (i in 0 until domainsArr.length()) {
-                val d = domainsArr.optString(i).trim().lowercase(Locale.US)
-                if (d.isNotEmpty()) merged.add(d)
-            }
-        }
-        prefs(context).edit()
+        // Note: Only signed bloomBase64 + metadata are committed here; unsigned JSON "domains" arrays are never merged into blocked domains.
+        cachedBloomKey = "$bitCount:$hashCount:$bloomB64"
+        cachedBloomBytes = bloomBytes
+        p.edit()
             .putString(KEY_BLOOM_B64, bloomB64)
             .putInt(KEY_BLOOM_BITS, bitCount)
             .putInt(KEY_BLOOM_HASHES, hashCount)
-            .putInt(KEY_FEED_VERIFIED_COUNT, domainCount.coerceAtLeast(merged.size))
-            .putStringSet(KEY_BLOCKED_DOMAINS, merged)
+            .putString(KEY_FEED_GENERATED_AT, generatedAtUtc)
+            .putInt(KEY_FEED_VERIFIED_COUNT, domainCount.coerceAtLeast(BASE_SEED_DOMAINS.size))
             .apply()
         return true
     }
@@ -355,13 +403,13 @@ object NativeUrlFastGuard {
             val v = evaluateUrl(context, m.value)
             if (v.shouldInterrupt) return NotifVerdict(true, v.reason)
         }
-        if (REMOTE_ACCESS_PATTERN.matches(text)) {
+        if (REMOTE_ACCESS_PATTERN.containsMatchIn(text)) {
             return NotifVerdict(true, "Screen-sharing / remote support scam indicator")
         }
-        if (FAKE_HELPLINE_PATTERN.matches(text)) {
+        if (FAKE_HELPLINE_PATTERN.containsMatchIn(text)) {
             return NotifVerdict(true, "Fake helpline or authority arrest scam alert")
         }
-        if (URGENCY_PATTERN.matches(text) && ("http" in lower || ("otp" in lower && "share" in lower))) {
+        if (URGENCY_PATTERN.containsMatchIn(text) && ("http" in lower || ("otp" in lower && "share" in lower))) {
             return NotifVerdict(true, "Urgent OTP/KYC pressure trap")
         }
         return NotifVerdict(false, "")
@@ -389,32 +437,37 @@ object NativeUrlFastGuard {
         sourceTag: String,
         imageUri: String?,
     ) {
-        val p = prefs(context)
-        val arr = runCatching { JSONArray(p.getString(KEY_AUTO_QUEUE, "[]")) }.getOrNull() ?: JSONArray()
-        for (i in 0 until arr.length()) {
-            if (arr.optJSONObject(i)?.optString("sourceTag") == sourceTag) return
+        synchronized(QUEUE_LOCK) {
+            val p = prefs(context)
+            val arr = runCatching { JSONArray(p.getString(KEY_AUTO_QUEUE, "[]")) }.getOrNull() ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                if (arr.optJSONObject(i)?.optString("sourceTag") == sourceTag) return
+            }
+            val item = JSONObject().apply {
+                put("kind", kind)
+                put("title", title.take(120))
+                put("text", text.take(4000))
+                put("sourceTag", sourceTag)
+                put("createdAtMs", System.currentTimeMillis())
+                if (!imageUri.isNullOrEmpty()) put("imageUri", imageUri)
+            }
+            arr.put(item)
+            val trimmed = if (arr.length() > 30) {
+                JSONArray().apply { for (i in (arr.length() - 30) until arr.length()) put(arr.get(i)) }
+            } else {
+                arr
+            }
+            p.edit().putString(KEY_AUTO_QUEUE, trimmed.toString()).apply()
         }
-        val item = JSONObject().apply {
-            put("kind", kind)
-            put("title", title.take(120))
-            put("text", text.take(4000))
-            put("sourceTag", sourceTag)
-            put("createdAtMs", System.currentTimeMillis())
-            if (!imageUri.isNullOrEmpty()) put("imageUri", imageUri)
-        }
-        arr.put(item)
-        val trimmed = if (arr.length() > 30) {
-            JSONArray().apply { for (i in (arr.length() - 30) until arr.length()) put(arr.get(i)) }
-        } else {
-            arr
-        }
-        p.edit().putString(KEY_AUTO_QUEUE, trimmed.toString()).apply()
     }
 
     fun drainAutoCaptureItems(context: Context): List<AutoCapturedItem> {
-        val p = prefs(context)
-        val raw = p.getString(KEY_AUTO_QUEUE, "[]") ?: "[]"
-        p.edit().putString(KEY_AUTO_QUEUE, "[]").apply()
+        val raw = synchronized(QUEUE_LOCK) {
+            val p = prefs(context)
+            val current = p.getString(KEY_AUTO_QUEUE, "[]") ?: "[]"
+            p.edit().putString(KEY_AUTO_QUEUE, "[]").apply()
+            current
+        }
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         val out = mutableListOf<AutoCapturedItem>()
         for (i in 0 until arr.length()) {

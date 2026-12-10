@@ -28,9 +28,9 @@ object VaultBackupCrypto {
         if (storedHash.isNullOrBlank()) return false
         val parts = storedHash.split(":")
         if (parts.size != 4 || parts[0] != "pbkdf2_v2") return false
-        val iters = parts[1].toIntOrNull() ?: return false
-        val salt = runCatching { Base64.getDecoder().decode(parts[2]) }.getOrNull() ?: return false
-        val expected = runCatching { Base64.getDecoder().decode(parts[3]) }.getOrNull() ?: return false
+        val iters = parts[1].toIntOrNull()?.takeIf { it in 10_000..1_000_000 } ?: return false
+        val salt = runCatching { Base64.getDecoder().decode(parts[2]) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return false
+        val expected = runCatching { Base64.getDecoder().decode(parts[3]) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return false
         val actual = derivePbkdf2(pin, salt, iters)
         return MessageDigest.isEqual(expected, actual)
     }
@@ -66,6 +66,10 @@ object VaultBackupCrypto {
     fun decryptBackupJson(packageJson: String, passphrase: String): String {
         val magic = extractJsonString(packageJson, "magic")
         require(magic == MAGIC) { "Invalid CheckFirst backup file." }
+        val schemaVersion = extractJsonInt(packageJson, "schemaVersion")
+        require(schemaVersion == null || schemaVersion in 1..2) { "Unsupported backup version ($schemaVersion)." }
+        val kdf = extractJsonString(packageJson, "kdf")
+        require(kdf == null || kdf == "PBKDF2-SHA256") { "Unsupported backup KDF." }
         val iters = extractJsonInt(packageJson, "iterations")?.coerceIn(10_000, 1_000_000) ?: PBKDF2_ITERATIONS
         val saltB64 = extractJsonString(packageJson, "saltB64") ?: error("Missing saltB64")
         val ivB64 = extractJsonString(packageJson, "ivB64") ?: error("Missing ivB64")
@@ -86,14 +90,23 @@ object VaultBackupCrypto {
 
     private fun extractJsonString(json: String, key: String): String? {
         val m = Regex(""""${Regex.escape(key)}"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(json) ?: return null
-        return m.groupValues[1].replace("\\\"", "\"").replace("\\\\", "\\")
+        return m.groupValues[1]
+            .replace("\\/", "/")
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
     }
 
     private fun extractJsonInt(json: String, key: String): Int? =
         Regex(""""${Regex.escape(key)}"\s*:\s*(\d+)""").find(json)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
     private fun derivePbkdf2(secret: String, salt: ByteArray, iterations: Int): ByteArray {
-        val spec = PBEKeySpec(secret.toCharArray(), salt, iterations, 256)
-        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val chars = secret.toCharArray()
+        val spec = PBEKeySpec(chars, salt, iterations, 256)
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+            chars.fill('\u0000')
+        }
     }
 }

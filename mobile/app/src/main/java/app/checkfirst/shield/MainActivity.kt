@@ -14,12 +14,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -53,20 +53,22 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.checkfirst.shield.core.domain.ThemeId
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.native.MediaAndApkBridge
@@ -91,24 +93,26 @@ class MainActivity : AppCompatActivity() {
     private val vm: CheckFirstViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
+        splash.setKeepOnScreenCondition { !vm.ui.value.ready }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         vm.handleIncomingIntent(intent)
 
         setContent {
-            val ui by vm.ui.collectAsState()
+            val ui by vm.ui.collectAsStateWithLifecycle()
             val themeId = ui.snapshot?.preferences?.themeId ?: ThemeId.THEME
             val flagSecure = ui.nativeShield?.flagSecureEnabled ?: true
 
-            LaunchedEffect(themeId, flagSecure) {
-                NativeUrlFastGuard.applySecurityFlags(this@MainActivity, themeId)
+            LaunchedEffect(ui.ready, themeId, flagSecure) {
+                if (ui.ready) NativeUrlFastGuard.applySecurityFlags(this@MainActivity, themeId)
             }
 
             CheckFirstTheme(themeId = themeId) {
                 CheckFirstRootScreen(
                     activity = this@MainActivity,
                     vm = vm,
+                    ui = ui,
                     onTriggerBiometric = { promptBiometricUnlock() },
                 )
             }
@@ -140,6 +144,19 @@ class MainActivity : AppCompatActivity() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     vm.unlockWithBiometric()
                 }
+
+                override fun onAuthenticationFailed() {
+                    vm.showMessage("Biometric not recognized. Try again or use PIN.")
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                        errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_CANCELED
+                    ) {
+                        vm.showMessage(errString.toString())
+                    }
+                }
             },
         )
         val info = BiometricPrompt.PromptInfo.Builder()
@@ -156,16 +173,15 @@ class MainActivity : AppCompatActivity() {
 private fun CheckFirstRootScreen(
     activity: Activity,
     vm: CheckFirstViewModel,
+    ui: app.checkfirst.shield.ui.state.CheckFirstUiState,
     onTriggerBiometric: () -> Unit,
 ) {
-    val ui by vm.ui.collectAsState()
     val p = LocalCheckFirstPalette.current
     val haptic = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var showRadarAddSheet by remember { mutableStateOf(false) }
-    var pendingDocSaveToVault by remember { mutableStateOf(false) }
-    var pendingBackupPassphrase by remember { mutableStateOf("") }
+    var showRadarAddSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingDocSaveToVault by rememberSaveable { mutableStateOf(false) }
 
     val docPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) vm.inspectPickedFileUri(uri, saveIntoVault = pendingDocSaveToVault)
@@ -185,20 +201,16 @@ private fun CheckFirstRootScreen(
     }
     val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
-            vm.createEncryptedBackup(pendingBackupPassphrase).onSuccess { json ->
-                runCatching { activity.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) } }
-                vm.showMessage("Encrypted .vaultbak exported cleanly.")
-            }.onFailure {
-                vm.showMessage(it.message ?: "Export failed")
-            }
+            vm.exportBackupToUri(uri)
+        } else {
+            vm.setTransientBackupPassphrase("")
         }
     }
     val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val content = runCatching {
-                activity.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()
-            if (content != null) vm.restoreEncryptedBackup(content, pendingBackupPassphrase)
+            vm.restoreBackupFromUri(uri)
+        } else {
+            vm.setTransientBackupPassphrase("")
         }
     }
 
@@ -213,34 +225,43 @@ private fun CheckFirstRootScreen(
         vm.clearSnackbar()
     }
 
-    BackHandler(enabled = ui.profileSubView != ProfileSubView.NONE || (ui.activeTab == MainTab.CHECK && ui.activeReport != null)) {
+    BackHandler(enabled = ui.profileSubView != ProfileSubView.NONE || (ui.activeTab == MainTab.CHECK && (ui.activeReport != null || ui.activeQrResult != null))) {
         vm.navigateBack()
+    }
+
+    val biometricHardwareReady = remember(activity) {
+        BiometricManager.from(activity).canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+        ) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
     if (ui.isLocked) {
         PinLockScreen(
-            biometricAvailable = ui.snapshot?.preferences?.biometricEnabled ?: true,
-            onPinAttempt = { vm.unlockWithPin(it) },
+            biometricAvailable = biometricHardwareReady && (ui.snapshot?.preferences?.biometricEnabled ?: true),
+            onPinAttempt = vm::verifyPinAsync,
             onRequestBiometric = onTriggerBiometric,
         )
         return
     }
 
-    val inSubView = ui.profileSubView != ProfileSubView.NONE || (ui.activeTab == MainTab.CHECK && ui.activeReport != null)
+    val inSubView = ui.profileSubView != ProfileSubView.NONE || (ui.activeTab == MainTab.CHECK && (ui.activeReport != null || ui.activeQrResult != null))
     val topBarTitle = when {
         ui.profileSubView == ProfileSubView.OVERVIEW -> "Profile & Settings"
         ui.profileSubView == ProfileSubView.PERMISSIONS -> "Permissions & Shield"
         ui.profileSubView == ProfileSubView.BACKUPS -> "Security & Backups"
-        ui.activeTab == MainTab.CHECK && ui.activeReport != null -> "Scan Result"
+        ui.activeTab == MainTab.CHECK && (ui.activeReport != null || ui.activeQrResult != null) -> "Scan Result"
         ui.activeTab == MainTab.CHECK -> "CheckFirst"
         ui.activeTab == MainTab.RADAR -> "Radar"
         ui.activeTab == MainTab.GUARD -> "Device Guard"
         else -> "Vault"
     }
 
-    val urgentRadarCount = ui.snapshot?.deadlines
-        ?.count { it.deletedAtUtc == null && it.status.wireId == "active" && Formatters.formatCountdownLabel(it.dueAtUtc).urgent }
-        ?: 0
+    val urgentRadarCount = remember(ui.snapshot?.deadlines) {
+        ui.snapshot?.deadlines
+            ?.count { it.deletedAtUtc == null && it.status.wireId == "active" && Formatters.formatCountdownLabel(it.dueAtUtc).urgent }
+            ?: 0
+    }
+    val guardActive = ui.nativeShield?.let { it.dnsActive || it.notifScannerEnabled || it.screenshotWatcherEnabled } == true
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -294,7 +315,16 @@ private fun CheckFirstRootScreen(
                         selected = ui.activeTab == MainTab.RADAR,
                         onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.selectTab(MainTab.RADAR) },
                         icon = {
-                            BadgedBox(badge = { if (urgentRadarCount > 0) Badge(containerColor = p.dangerFg) }) {
+                            BadgedBox(
+                                badge = {
+                                    if (urgentRadarCount > 0) {
+                                        Badge(
+                                            containerColor = p.dangerFg,
+                                            modifier = Modifier.semantics { contentDescription = "$urgentRadarCount urgent reminders due soon" },
+                                        )
+                                    }
+                                },
+                            ) {
                                 Icon(Icons.Rounded.Schedule, contentDescription = null)
                             }
                         },
@@ -305,7 +335,16 @@ private fun CheckFirstRootScreen(
                         selected = ui.activeTab == MainTab.GUARD,
                         onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.selectTab(MainTab.GUARD) },
                         icon = {
-                            BadgedBox(badge = { Badge(containerColor = p.safeFg) }) {
+                            BadgedBox(
+                                badge = {
+                                    if (guardActive) {
+                                        Badge(
+                                            containerColor = p.safeFg,
+                                            modifier = Modifier.semantics { contentDescription = "Device Guard protections active" },
+                                        )
+                                    }
+                                },
+                            ) {
                                 Icon(Icons.Rounded.Security, contentDescription = null)
                             }
                         },
@@ -357,23 +396,45 @@ private fun CheckFirstRootScreen(
             }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding).background(p.canvas)) {
-            if (ui.profileSubView != ProfileSubView.NONE) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
+                .background(p.canvas),
+        ) {
+            if (ui.storageError != null && ui.snapshot == null) {
+                Surface(
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = p.dangerBg,
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Encrypted Vault Unavailable", fontWeight = FontWeight.Bold, color = p.dangerFg)
+                        Text(ui.storageError.orEmpty(), color = p.textMain)
+                    }
+                }
+            } else if (ui.profileSubView != ProfileSubView.NONE) {
                 ProfileSettingsScreen(
                     ui = ui,
-                    onNavigateSub = { vm.openProfileSubView(it) },
+                    onNavigateSub = vm::openProfileSubView,
                     onOpenThemeSheet = { vm.setThemeSheetVisible(true) },
-                    onSetPin = { vm.setAppPin(it) },
-                    onToggleBiometric = { vm.setBiometricEnabled(it) },
+                    onSetPin = vm::setAppPin,
+                    onToggleBiometric = vm::setBiometricEnabled,
                     onExportBackup = { pass ->
-                        pendingBackupPassphrase = pass
+                        vm.setTransientBackupPassphrase(pass)
                         exportBackupLauncher.launch("checkfirst_vault.vaultbak")
                     },
                     onRestoreBackup = { pass ->
-                        pendingBackupPassphrase = pass
+                        vm.setTransientBackupPassphrase(pass)
                         restoreBackupLauncher.launch(arrayOf("*/*"))
                     },
-                    onOpenOnboarding = { vm.openProfileSubView(ProfileSubView.NONE); vm.selectTab(MainTab.CHECK) },
+                    onOpenOnboarding = vm::reopenOnboarding,
+                    onRefreshNativeShield = vm::refreshNativeShield,
                 )
             } else {
                 when (ui.activeTab) {
@@ -400,7 +461,7 @@ private fun CheckFirstRootScreen(
                         onClearHistory = { vm.clearCheckHistory(null) },
                         onSaveToVault = vm::saveActiveReportToVault,
                         onTrackDeadlines = vm::trackHintsToRadar,
-                        onTrustOrBlockTarget = vm::addTrustRule,
+                        onTrustOrBlockTarget = { target, kind -> vm.addTrustRule(target, kind) },
                         onToast = vm::showMessage,
                     )
 
@@ -415,6 +476,7 @@ private fun CheckFirstRootScreen(
                         onSaveDeadline = vm::saveDeadline,
                         onToggleDone = vm::toggleDeadlineDone,
                         onDeleteDeadlines = vm::deleteDeadlines,
+                        onShareFile = vm::shareCacheFile,
                         onToast = vm::showMessage,
                     )
 
@@ -448,6 +510,7 @@ private fun CheckFirstRootScreen(
                         onDeleteDocuments = vm::deleteDocuments,
                         onSendToCheck = { txt -> vm.runAnalysis(txt, null) },
                         onSweepAutoInbox = vm::sweepScreenshotsNow,
+                        onShareFile = vm::shareCacheFile,
                         onClearHistory = { vm.clearCheckHistory(null) },
                     )
                 }
