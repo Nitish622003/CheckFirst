@@ -23,17 +23,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,7 +90,17 @@ import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.ui.components.CheckFirstCard
 import app.checkfirst.shield.ui.components.ConfirmClearAction
 import app.checkfirst.shield.ui.state.CheckFirstUiState
+import app.checkfirst.shield.ui.theme.CheckFirstMonoFont
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
+import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+import com.patrykandpatrick.vico.compose.cartesian.axis.rememberBottom
+import com.patrykandpatrick.vico.compose.cartesian.axis.rememberStart
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberColumnCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+import com.patrykandpatrick.vico.core.cartesian.axis.HorizontalAxis
+import com.patrykandpatrick.vico.core.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.core.cartesian.data.columnSeries
 
 @Composable
 fun VaultScreen(
@@ -352,9 +368,17 @@ fun VaultScreen(
                                     tint = if (isChecked) p.accent else p.textMuted,
                                 )
                             } else {
+                                val docIcon = when (doc.docType) {
+                                    DocType.RECEIPT -> Icons.AutoMirrored.Rounded.ReceiptLong
+                                    DocType.BILL -> Icons.Rounded.RequestQuote
+                                    DocType.CONTRACT -> Icons.Rounded.Gavel
+                                    DocType.MESSAGE -> Icons.Rounded.Sms
+                                    DocType.TICKET -> Icons.Rounded.ConfirmationNumber
+                                    DocType.OTHER -> Icons.Rounded.Description
+                                }
                                 Surface(shape = RoundedCornerShape(12.dp), color = p.accentSoft, modifier = Modifier.size(40.dp)) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.Description, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
+                                        Icon(docIcon, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
                                     }
                                 }
                             }
@@ -362,7 +386,7 @@ fun VaultScreen(
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(doc.title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     doc.amountMinor?.let { amt ->
-                                        Text(Formatters.formatMinorCurrency(amt, doc.currency), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = p.textMain, modifier = Modifier.padding(start = 8.dp))
+                                        Text(Formatters.formatMinorCurrency(amt, doc.currency), fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = p.textMain, modifier = Modifier.padding(start = 8.dp))
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -546,13 +570,13 @@ private fun SpendPulseBottomSheet(pulse: SpendPulseSummary, onDismiss: () -> Uni
                 Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), color = p.subtle) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text("30d Tracked", fontSize = 11.sp, color = p.textMuted)
-                        Text(Formatters.formatMinorCurrency(pulse.monthSpendMinor, pulse.primaryCurrency), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = p.textMain)
+                        Text(Formatters.formatMinorCurrency(pulse.monthSpendMinor, pulse.primaryCurrency), fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = p.textMain)
                     }
                 }
                 Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), color = p.subtle) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text("Yearly Subs", fontSize = 11.sp, color = p.textMuted)
-                        Text(Formatters.formatMinorCurrency(pulse.annualizedRecurringMinor, pulse.primaryCurrency), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = p.textMain)
+                        Text(Formatters.formatMinorCurrency(pulse.annualizedRecurringMinor, pulse.primaryCurrency), fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = p.textMain)
                     }
                 }
             }
@@ -560,13 +584,32 @@ private fun SpendPulseBottomSheet(pulse: SpendPulseSummary, onDismiss: () -> Uni
                 Text("Save receipts or add subscriptions to see spend trends and leak alerts.", fontSize = 13.sp, color = p.textMuted)
             }
             if (pulse.topMerchants.isNotEmpty()) {
-                Text("Top Merchants", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                val modelProducer = remember { CartesianChartModelProducer() }
+                LaunchedEffect(pulse.topMerchants) {
+                    val values = pulse.topMerchants.map { (it.totalMinor / 100.0).coerceAtLeast(1.0) }
+                    modelProducer.runTransaction {
+                        columnSeries { series(values) }
+                    }
+                }
+                Text("Top Merchants Chart", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                Surface(shape = RoundedCornerShape(16.dp), color = p.subtle) {
+                    CartesianChartHost(
+                        chart = rememberCartesianChart(
+                            rememberColumnCartesianLayer(),
+                            startAxis = VerticalAxis.rememberStart(),
+                            bottomAxis = HorizontalAxis.rememberBottom(),
+                        ),
+                        modelProducer = modelProducer,
+                        modifier = Modifier.fillMaxWidth().height(170.dp).padding(12.dp),
+                    )
+                }
+                Text("Merchant Breakdown", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
                 val maxAmt = pulse.topMerchants.maxOf { it.totalMinor }.coerceAtLeast(1L)
                 pulse.topMerchants.forEach { m ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(m.merchant, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                            Text(Formatters.formatMinorCurrency(m.totalMinor, pulse.primaryCurrency), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.textMain)
+                            Text(Formatters.formatMinorCurrency(m.totalMinor, pulse.primaryCurrency), fontFamily = CheckFirstMonoFont, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.textMain)
                         }
                         LinearProgressIndicator(
                             progress = { (m.totalMinor.toFloat() / maxAmt.toFloat()).coerceIn(0f, 1f) },

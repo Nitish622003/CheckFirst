@@ -13,20 +13,27 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.DocumentScanner
@@ -39,6 +46,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -51,6 +59,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import app.checkfirst.shield.ui.theme.JakartaDisplayFont
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -262,6 +279,14 @@ private fun CheckFirstRootScreen(
             ?: 0
     }
     val guardActive = ui.nativeShield?.let { it.dnsActive || it.notifScannerEnabled || it.screenshotWatcherEnabled } == true
+    val hazeState = rememberHazeState()
+    val barBlurStyle = remember(p) {
+        HazeStyle(
+            backgroundColor = p.nav,
+            tint = HazeTint(p.nav.copy(alpha = 0.86f)),
+            blurRadius = 18.dp,
+        )
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -269,7 +294,44 @@ private fun CheckFirstRootScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(topBarTitle, fontWeight = FontWeight.Bold) },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            topBarTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = JakartaDisplayFont,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (ui.activeTab == MainTab.CHECK && !inSubView) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (guardActive) p.safeBg else p.accentSoft,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { vm.selectTab(MainTab.GUARD) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (guardActive) p.safeFg else p.accent),
+                                    )
+                                    Text(
+                                        if (guardActive) "Shield On" else "On-Device",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (guardActive) p.safeFg else p.accent,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
                 navigationIcon = {
                     if (inSubView) {
                         IconButton(onClick = { vm.navigateBack() }) {
@@ -280,9 +342,15 @@ private fun CheckFirstRootScreen(
                 actions = {
                     if (ui.profileSubView == ProfileSubView.NONE) {
                         IconButton(onClick = { vm.setProfileSheetVisible(true) }) {
-                            Surface(shape = CircleShape, color = p.subtle, modifier = Modifier.size(36.dp)) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.AccountCircle, contentDescription = "Profile menu", tint = p.textMain, modifier = Modifier.size(22.dp))
+                            Surface(shape = CircleShape, color = p.accentSoft, modifier = Modifier.size(36.dp)) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.semantics { contentDescription = "Profile menu" }) {
+                                    Text(
+                                        "CF",
+                                        fontFamily = JakartaDisplayFont,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 13.sp,
+                                        color = p.accent,
+                                    )
                                 }
                             }
                         }
@@ -296,7 +364,11 @@ private fun CheckFirstRootScreen(
         },
         bottomBar = {
             if (ui.profileSubView == ProfileSubView.NONE) {
-                NavigationBar(containerColor = p.nav, tonalElevation = 0.dp) {
+                NavigationBar(
+                    modifier = Modifier.hazeEffect(state = hazeState, style = barBlurStyle),
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                ) {
                     val navColors = NavigationBarItemDefaults.colors(
                         selectedIconColor = p.accent,
                         selectedTextColor = p.accent,
@@ -402,6 +474,7 @@ private fun CheckFirstRootScreen(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
+                .hazeSource(hazeState)
                 .background(p.canvas),
         ) {
             if (ui.storageError != null && ui.snapshot == null) {
@@ -412,107 +485,117 @@ private fun CheckFirstRootScreen(
                 ) {
                     androidx.compose.foundation.layout.Column(
                         modifier = Modifier.padding(20.dp),
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text("Encrypted Vault Unavailable", fontWeight = FontWeight.Bold, color = p.dangerFg)
                         Text(ui.storageError.orEmpty(), color = p.textMain)
                     }
                 }
-            } else if (ui.profileSubView != ProfileSubView.NONE) {
-                ProfileSettingsScreen(
-                    ui = ui,
-                    onNavigateSub = vm::openProfileSubView,
-                    onOpenThemeSheet = { vm.setThemeSheetVisible(true) },
-                    onSetPin = vm::setAppPin,
-                    onToggleBiometric = vm::setBiometricEnabled,
-                    onExportBackup = { pass ->
-                        vm.setTransientBackupPassphrase(pass)
-                        exportBackupLauncher.launch("checkfirst_vault.vaultbak")
-                    },
-                    onRestoreBackup = { pass ->
-                        vm.setTransientBackupPassphrase(pass)
-                        restoreBackupLauncher.launch(arrayOf("*/*"))
-                    },
-                    onOpenOnboarding = vm::reopenOnboarding,
-                    onRefreshNativeShield = vm::refreshNativeShield,
-                )
             } else {
-                when (ui.activeTab) {
-                    MainTab.CHECK -> CheckScreen(
-                        ui = ui,
-                        onInputChange = vm::setCheckInput,
-                        onModeChange = vm::setPreferredMode,
-                        onScanNow = { vm.runAnalysis() },
-                        onRunSample = { text, kind ->
-                            vm.setPreferredMode(kind)
-                            vm.runAnalysis(text, kind)
-                        },
-                        onPickPhotoOrPdf = {
-                            pendingDocSaveToVault = false
-                            docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
-                        },
-                        onOpenQr = { vm.setQrScannerVisible(true) },
-                        onPasteClipboard = {
-                            val clip = MediaAndApkBridge.readClipboardText(activity)
-                            if (clip == null) vm.showMessage("Clipboard is empty.") else vm.runAnalysis(clip, null)
-                        },
-                        onPickApk = { apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*")) },
-                        onOpenHistoryItem = { h -> vm.runAnalysis(h.fullText ?: h.snippet, h.kind) },
-                        onClearHistory = { vm.clearCheckHistory(null) },
-                        onSaveToVault = vm::saveActiveReportToVault,
-                        onTrackDeadlines = vm::trackHintsToRadar,
-                        onTrustOrBlockTarget = { target, kind -> vm.addTrustRule(target, kind) },
-                        onToast = vm::showMessage,
-                    )
+                AnimatedContent(
+                    targetState = Triple(ui.profileSubView, ui.activeTab, ui.activeReport != null || ui.activeQrResult != null),
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(140))
+                    },
+                    label = "screenTransition",
+                ) { (targetSubView, targetTab, _) ->
+                    if (targetSubView != ProfileSubView.NONE) {
+                        ProfileSettingsScreen(
+                            ui = ui.copy(profileSubView = targetSubView),
+                            onNavigateSub = vm::openProfileSubView,
+                            onOpenThemeSheet = { vm.setThemeSheetVisible(true) },
+                            onSetPin = vm::setAppPin,
+                            onToggleBiometric = vm::setBiometricEnabled,
+                            onExportBackup = { pass ->
+                                vm.setTransientBackupPassphrase(pass)
+                                exportBackupLauncher.launch("checkfirst_vault.vaultbak")
+                            },
+                            onRestoreBackup = { pass ->
+                                vm.setTransientBackupPassphrase(pass)
+                                restoreBackupLauncher.launch(arrayOf("*/*"))
+                            },
+                            onOpenOnboarding = vm::reopenOnboarding,
+                            onRefreshNativeShield = vm::refreshNativeShield,
+                        )
+                    } else {
+                        when (targetTab) {
+                            MainTab.CHECK -> CheckScreen(
+                                ui = ui,
+                                onInputChange = vm::setCheckInput,
+                                onModeChange = vm::setPreferredMode,
+                                onScanNow = { vm.runAnalysis() },
+                                onRunSample = { text, kind ->
+                                    vm.setPreferredMode(kind)
+                                    vm.runAnalysis(text, kind)
+                                },
+                                onPickPhotoOrPdf = {
+                                    pendingDocSaveToVault = false
+                                    docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
+                                },
+                                onOpenQr = { vm.setQrScannerVisible(true) },
+                                onPasteClipboard = {
+                                    val clip = MediaAndApkBridge.readClipboardText(activity)
+                                    if (clip == null) vm.showMessage("Clipboard is empty.") else vm.runAnalysis(clip, null)
+                                },
+                                onPickApk = { apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*")) },
+                                onOpenHistoryItem = { h -> vm.runAnalysis(h.fullText ?: h.snippet, h.kind) },
+                                onClearHistory = { vm.clearCheckHistory(null) },
+                                onSaveToVault = vm::saveActiveReportToVault,
+                                onTrackDeadlines = vm::trackHintsToRadar,
+                                onTrustOrBlockTarget = { target, kind -> vm.addTrustRule(target, kind) },
+                                onToast = vm::showMessage,
+                            )
 
-                    MainTab.RADAR -> RadarScreen(
-                        ui = ui,
-                        showAddSheet = showRadarAddSheet,
-                        onDismissAddSheet = { showRadarAddSheet = false },
-                        onScanBill = {
-                            pendingDocSaveToVault = true
-                            docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
-                        },
-                        onSaveDeadline = vm::saveDeadline,
-                        onToggleDone = vm::toggleDeadlineDone,
-                        onDeleteDeadlines = vm::deleteDeadlines,
-                        onShareFile = vm::shareCacheFile,
-                        onToast = vm::showMessage,
-                    )
+                            MainTab.RADAR -> RadarScreen(
+                                ui = ui,
+                                showAddSheet = showRadarAddSheet,
+                                onDismissAddSheet = { showRadarAddSheet = false },
+                                onScanBill = {
+                                    pendingDocSaveToVault = true
+                                    docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
+                                },
+                                onSaveDeadline = vm::saveDeadline,
+                                onToggleDone = vm::toggleDeadlineDone,
+                                onDeleteDeadlines = vm::deleteDeadlines,
+                                onShareFile = vm::shareCacheFile,
+                                onToast = vm::showMessage,
+                            )
 
-                    MainTab.GUARD -> GuardScreen(
-                        ui = ui,
-                        onOpenPermissions = { vm.openProfileSubView(ProfileSubView.PERMISSIONS) },
-                        onToggleDnsVpn = { enable ->
-                            val ok = MediaAndApkBridge.startOrStopDnsVpn(activity, enable) { consentIntent ->
-                                vpnConsentLauncher.launch(consentIntent)
-                            }
-                            if (ok) {
-                                vm.refreshNativeShield()
-                                vm.showMessage(if (enable) "DNS Shield On" else "DNS Shield Off")
-                            }
-                        },
-                        onToggleFlag = vm::setNativeBooleanFlag,
-                        onToggleAutoFile = vm::setAutoFileEnabled,
-                        onSweepScreenshots = vm::sweepScreenshotsNow,
-                        onPickApk = { apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*")) },
-                        onAddTrustRule = vm::addTrustRule,
-                        onRemoveTrustRule = vm::removeTrustRule,
-                        onSaveFeedUrl = vm::setCustomFeedUrl,
-                    )
+                            MainTab.GUARD -> GuardScreen(
+                                ui = ui,
+                                onOpenPermissions = { vm.openProfileSubView(ProfileSubView.PERMISSIONS) },
+                                onToggleDnsVpn = { enable ->
+                                    val ok = MediaAndApkBridge.startOrStopDnsVpn(activity, enable) { consentIntent ->
+                                        vpnConsentLauncher.launch(consentIntent)
+                                    }
+                                    if (ok) {
+                                        vm.refreshNativeShield()
+                                        vm.showMessage(if (enable) "DNS Shield On" else "DNS Shield Off")
+                                    }
+                                },
+                                onToggleFlag = vm::setNativeBooleanFlag,
+                                onToggleAutoFile = vm::setAutoFileEnabled,
+                                onSweepScreenshots = vm::sweepScreenshotsNow,
+                                onPickApk = { apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive", "*/*")) },
+                                onAddTrustRule = vm::addTrustRule,
+                                onRemoveTrustRule = vm::removeTrustRule,
+                                onSaveFeedUrl = vm::setCustomFeedUrl,
+                            )
 
-                    MainTab.VAULT -> VaultScreen(
-                        ui = ui,
-                        onQueryChange = vm::setVaultQuery,
-                        onFilterChange = vm::setVaultFilter,
-                        onTogglePinnedOnly = vm::toggleVaultPinnedOnly,
-                        onSaveDocument = vm::saveDocument,
-                        onDeleteDocuments = vm::deleteDocuments,
-                        onSendToCheck = { txt -> vm.runAnalysis(txt, null) },
-                        onSweepAutoInbox = vm::sweepScreenshotsNow,
-                        onShareFile = vm::shareCacheFile,
-                        onClearHistory = { vm.clearCheckHistory(null) },
-                    )
+                            MainTab.VAULT -> VaultScreen(
+                                ui = ui,
+                                onQueryChange = vm::setVaultQuery,
+                                onFilterChange = vm::setVaultFilter,
+                                onTogglePinnedOnly = vm::toggleVaultPinnedOnly,
+                                onSaveDocument = vm::saveDocument,
+                                onDeleteDocuments = vm::deleteDocuments,
+                                onSendToCheck = { txt -> vm.runAnalysis(txt, null) },
+                                onSweepAutoInbox = vm::sweepScreenshotsNow,
+                                onShareFile = vm::shareCacheFile,
+                                onClearHistory = { vm.clearCheckHistory(null) },
+                            )
+                        }
+                    }
                 }
             }
         }

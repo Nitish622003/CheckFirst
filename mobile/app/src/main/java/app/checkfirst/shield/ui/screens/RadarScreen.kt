@@ -24,12 +24,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AssignmentReturn
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +77,8 @@ import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.ui.components.CheckFirstCard
 import app.checkfirst.shield.ui.components.ConfirmClearAction
 import app.checkfirst.shield.ui.state.CheckFirstUiState
+import app.checkfirst.shield.ui.theme.CheckFirstMonoFont
+import app.checkfirst.shield.ui.theme.JakartaDisplayFont
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
 import kotlin.math.roundToLong
 
@@ -144,8 +151,15 @@ fun RadarScreen(
                         Column {
                             Text("Monthly Subscriptions", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
                             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(Formatters.formatMinorCurrency(monthlySubMinor), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = p.textMain)
-                                Text("/mo", style = MaterialTheme.typography.bodyMedium, color = p.textMuted, modifier = Modifier.padding(bottom = 3.dp))
+                                Text(
+                                    Formatters.formatMinorCurrency(monthlySubMinor),
+                                    fontFamily = JakartaDisplayFont,
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.8).sp,
+                                    color = p.textMain,
+                                )
+                                Text("/mo", style = MaterialTheme.typography.bodyMedium, color = p.textMuted, modifier = Modifier.padding(bottom = 4.dp))
                             }
                         }
                         Surface(
@@ -253,12 +267,32 @@ fun RadarScreen(
                     color = p.card,
                     border = androidx.compose.foundation.BorderStroke(p.borderWidth.takeIf { it > 0.dp } ?: 0.5.dp, p.borderLine),
                 ) {
+                    val typeIcon = when (item.deadlineType) {
+                        DeadlineType.SUBSCRIPTION -> Icons.Rounded.Subscriptions
+                        DeadlineType.TRIAL -> Icons.Rounded.Autorenew
+                        DeadlineType.RETURN -> Icons.AutoMirrored.Rounded.AssignmentReturn
+                        DeadlineType.WARRANTY -> Icons.Rounded.VerifiedUser
+                        DeadlineType.REFILL -> Icons.Rounded.Medication
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(pillFg))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (done) p.subtle else pillBg,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    typeIcon,
+                                    contentDescription = null,
+                                    tint = if (done) p.textMuted else pillFg,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 item.title,
@@ -290,7 +324,13 @@ fun RadarScreen(
                             }
                         }
                         item.amountMinor?.let { amt ->
-                            Text(Formatters.formatMinorCurrency(amt, item.currency), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = p.textMain)
+                            Text(
+                                Formatters.formatMinorCurrency(amt, item.currency),
+                                fontFamily = CheckFirstMonoFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = p.textMain,
+                            )
                         }
                         IconButton(onClick = { onToggleDone(item) }) {
                             Icon(

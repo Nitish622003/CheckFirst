@@ -1,6 +1,7 @@
 package app.checkfirst.shield.ui.screens
 
 import android.app.Activity
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -62,7 +64,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,7 +74,10 @@ import app.checkfirst.shield.core.engines.UserTrustList
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.native.NativeUrlFastGuard
 import app.checkfirst.shield.ui.components.CheckFirstCard
+import app.checkfirst.shield.ui.components.ExpressiveScallopBadge
 import app.checkfirst.shield.ui.state.CheckFirstUiState
+import app.checkfirst.shield.ui.theme.CheckFirstMonoFont
+import app.checkfirst.shield.ui.theme.JakartaDisplayFont
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
 
 @Composable
@@ -105,18 +109,54 @@ fun GuardScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Slim single subheader — avoids repeating "Device Guard" title shown in TopAppBar
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Links, alerts & on-device privacy", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
-                Surface(
-                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onOpenPermissions),
-                    color = p.subtle,
-                ) {
-                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = p.accent, modifier = Modifier.size(15.dp))
-                        Text("Permissions", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+            val readinessDone = if (native == null) 0 else listOf(native.isDefaultBrowserRole, native.notificationAccessGranted, native.dnsActive).count { it }
+            val animatedReadiness by animateFloatAsState(targetValue = (readinessDone / 3f).coerceIn(0.15f, 1f), label = "shield_readiness")
+            CheckFirstCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ExpressiveScallopBadge(
+                                icon = Icons.Rounded.Shield,
+                                bgColor = if (readinessDone >= 2) p.safeBg else p.accentSoft,
+                                iconTint = if (readinessDone >= 2) p.safeFg else p.accent,
+                                sizeDp = 44,
+                            )
+                            Column {
+                                Text(
+                                    if (readinessDone == 3) "Full Shield Active" else "On-Device Shield",
+                                    fontFamily = JakartaDisplayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    color = p.textMain,
+                                )
+                                Text("$readinessDone/3 protection layers enabled", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onOpenPermissions),
+                            color = p.subtle,
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = p.accent, modifier = Modifier.size(15.dp))
+                                Text("Permissions", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+                            }
+                        }
                     }
+                    LinearProgressIndicator(
+                        progress = { animatedReadiness },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
+                        color = if (readinessDone >= 2) p.safeFg else p.accent,
+                        trackColor = p.subtle,
+                    )
                 }
             }
         }
@@ -481,13 +521,13 @@ private fun GuardBlocklistSheet(
                 item { Text("Your Custom Rules", style = MaterialTheme.typography.labelMedium, color = p.textMuted) }
                 items(blocklist, key = { "block_$it" }) { d ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Block: $d", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.dangerFg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("Block: $d", fontFamily = CheckFirstMonoFont, fontSize = 13.sp, color = p.dangerFg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         TextButton(onClick = { onRemoveRule(d, TrustRuleKind.BLOCK) }) { Text("Remove") }
                     }
                 }
                 items(allowlist, key = { "allow_$it" }) { d ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Trust: $d", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.safeFg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("Trust: $d", fontFamily = CheckFirstMonoFont, fontSize = 13.sp, color = p.safeFg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         TextButton(onClick = { onRemoveRule(d, TrustRuleKind.ALLOW) }) { Text("Remove") }
                     }
                 }
@@ -507,7 +547,7 @@ private fun GuardBlocklistSheet(
             items(ThreatSeedList.SEED_THREAT_DOMAINS, key = { "seed_$it" }) { dom ->
                 val trusted = dom in allowSet
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(dom, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(dom, fontFamily = CheckFirstMonoFont, fontSize = 13.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         if (trusted) onRemoveRule(dom, TrustRuleKind.ALLOW) else onAddRule(dom, TrustRuleKind.ALLOW, null)
                     }) {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -80,7 +82,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,9 +100,11 @@ import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.native.NativeUrlFastGuard
 import app.checkfirst.shield.ui.components.CheckFirstCard
 import app.checkfirst.shield.ui.components.ConfirmClearAction
+import app.checkfirst.shield.ui.components.ExpressiveScallopBadge
 import app.checkfirst.shield.ui.components.RiskBadgePill
 import app.checkfirst.shield.ui.components.RiskGaugeCanvas
 import app.checkfirst.shield.ui.state.CheckFirstUiState
+import app.checkfirst.shield.ui.theme.CheckFirstMonoFont
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
 import kotlin.math.max
 import kotlin.math.roundToLong
@@ -213,21 +216,19 @@ private fun CheckHomeView(
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                ExpressiveScallopBadge(
+                    icon = Icons.Rounded.Security,
+                    bgColor = p.accentSoft,
+                    iconTint = p.accent,
+                    sizeDp = 46,
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Check before you act", style = MaterialTheme.typography.titleLarge, color = p.textMain)
-                    Text("Paste text, links, bills, or scan QR", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
-                }
-                Surface(shape = RoundedCornerShape(999.dp), color = p.accentSoft) {
-                    Text(
-                        "On-Device AI",
-                        color = p.accent,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
+                    Text("Paste suspicious texts, links, bills, contracts, or scan QR codes", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
                 }
             }
         }
@@ -389,17 +390,27 @@ private fun CheckHomeView(
                 CheckFirstCard {
                     Column {
                         history.take(5).forEachIndexed { idx, h ->
-                            val (_, fg, _) = p.riskColors(h.riskLevel)
+                            val (bg, fg, _) = p.riskColors(h.riskLevel)
+                            val kindIcon = when (h.kind) {
+                                CheckKind.SCAM -> Icons.Rounded.Security
+                                CheckKind.BILL_MATH -> Icons.AutoMirrored.Rounded.ReceiptLong
+                                CheckKind.FINE_PRINT -> Icons.Rounded.Gavel
+                                CheckKind.CARE -> Icons.Rounded.MedicalServices
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onOpenHistoryItem(h) }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.Top,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(modifier = Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(fg))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = bg, modifier = Modifier.size(40.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(kindIcon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(h.headline, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         "${h.kind.label} · ${Formatters.formatShortDate(h.analyzedAtUtc)} · ${h.snippet}",
@@ -409,10 +420,19 @@ private fun CheckHomeView(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Text("${h.score}%", color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Surface(shape = RoundedCornerShape(999.dp), color = bg) {
+                                    Text(
+                                        "${h.score}%",
+                                        fontFamily = CheckFirstMonoFont,
+                                        color = fg,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
                             }
                             if (idx < minOf(history.size, 5) - 1) {
-                                HorizontalDivider(color = p.borderLine)
+                                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = p.borderLine)
                             }
                         }
                     }
@@ -616,13 +636,13 @@ private fun ScanResultView(
                             Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = p.subtle) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text("Payee UPI ID", fontSize = 11.sp, color = p.textMuted)
-                                    Text(upi.payeeVpa, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain)
+                                    Text(upi.payeeVpa, fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain)
                                 }
                             }
                             Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = p.subtle) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text("Amount", fontSize = 11.sp, color = p.textMuted)
-                                    Text(upi.amount?.let { "₹$it" } ?: "Open / Editable", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain)
+                                    Text(upi.amount?.let { "₹$it" } ?: "Open / Editable", fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain)
                                 }
                             }
                         }
@@ -821,7 +841,7 @@ private fun ScanResultView(
                             ) {
                                 Icon(Icons.Rounded.Link, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(target, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(target, fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(u.reasons.firstOrNull().orEmpty(), fontSize = 12.sp, color = p.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                                 Surface(

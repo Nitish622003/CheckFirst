@@ -9,6 +9,7 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -33,6 +35,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
+import app.checkfirst.shield.ui.theme.JakartaDisplayFont
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -103,18 +117,65 @@ fun CheckFirstCard(
     content: @Composable () -> Unit,
 ) {
     val p = LocalCheckFirstPalette.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
+    val effectiveBorder = when {
+        p.borderWidth > 0.dp -> BorderStroke(p.borderWidth, p.borderLine)
+        else -> BorderStroke(0.5.dp, p.borderLine.copy(alpha = 0.55f))
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize()
             .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier),
         shape = shape,
         color = containerColor ?: p.card,
-        border = if (p.borderWidth > 0.dp) BorderStroke(p.borderWidth, p.borderLine) else null,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+        border = effectiveBorder,
+        tonalElevation = if (p.isDark) 2.dp else 0.dp,
+        shadowElevation = if (!p.isDark && p.borderWidth == 0.dp) 1.dp else 0.dp,
     ) {
         content()
+    }
+}
+
+private val SCALLOP_POLY by lazy {
+    RoundedPolygon.star(
+        numVerticesPerRadius = 8,
+        radius = 1f,
+        innerRadius = 0.80f,
+        rounding = CornerRounding(radius = 0.22f),
+    )
+}
+
+private val EXPRESSIVE_COOKIE_SHAPE: Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val androidPath = SCALLOP_POLY.toPath()
+        val matrix = android.graphics.Matrix()
+        matrix.setRectToRect(
+            android.graphics.RectF(-1f, -1f, 1f, 1f),
+            android.graphics.RectF(0f, 0f, size.width, size.height),
+            android.graphics.Matrix.ScaleToFit.CENTER,
+        )
+        androidPath.transform(matrix)
+        return Outline.Generic(androidPath.asComposePath())
+    }
+}
+
+@Composable
+fun ExpressiveScallopBadge(
+    icon: ImageVector,
+    bgColor: Color,
+    iconTint: Color,
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 52,
+) {
+    Surface(
+        shape = EXPRESSIVE_COOKIE_SHAPE,
+        color = bgColor,
+        modifier = modifier.size(sizeDp.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size((sizeDp * 0.48f).dp))
+        }
     }
 }
 
@@ -174,8 +235,15 @@ fun RiskGaugeCanvas(score: Int, risk: RiskLevel, modifier: Modifier = Modifier) 
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text = "$score", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = p.textMain)
-            Text(text = "Risk", fontSize = 11.sp, color = p.textMuted)
+            Text(
+                text = "$score",
+                fontFamily = JakartaDisplayFont,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = p.textMain,
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 24.sp),
+            )
+            Text(text = "RISK", fontSize = 10.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.Bold, color = p.textMuted)
         }
     }
 }
@@ -406,11 +474,12 @@ fun PinLockScreen(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(shape = RoundedCornerShape(20.dp), color = p.accentSoft, modifier = Modifier.size(64.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = p.accent, modifier = Modifier.size(34.dp))
-                    }
-                }
+                ExpressiveScallopBadge(
+                    icon = Icons.Rounded.Shield,
+                    bgColor = p.accentSoft,
+                    iconTint = p.accent,
+                    sizeDp = 72,
+                )
                 Text("Vault Locked", style = MaterialTheme.typography.headlineSmall, color = p.textMain)
                 Text("Enter your CheckFirst PIN or use Fingerprint unlock", style = MaterialTheme.typography.bodyMedium, color = p.textMuted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
@@ -485,7 +554,7 @@ private fun KeypadCircleButton(label: String, bg: Color, fg: Color, onClick: () 
         color = bg,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(label, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = fg)
+            Text(label, fontFamily = JakartaDisplayFont, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = fg)
         }
     }
 }
