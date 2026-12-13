@@ -44,11 +44,20 @@ object RadarEngine {
 
         val policyMatch = MERCHANT_POLICIES.firstOrNull { it.regex.containsMatchIn(text) }
         val merchant = policyMatch?.name
+            // Tier 2: labeled/UPI/GSTIN/email hints beat the first-line guess.
+            ?: Formatters.extractMerchantHint(text).takeIf { it.isNotEmpty() }
             ?: Regex("""^from:\s*(.+)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
                 .find(text)?.groupValues?.getOrNull(1)?.let { Formatters.formatCleanMerchant(it) }?.takeIf { it.isNotEmpty() }
             ?: text.lines().firstOrNull { l ->
                 val t = l.trim()
-                t.length in 3..42 && t.any { it.isLetter() } && "@" !in t
+                // Sanity: first-line merchant guesses must look like a name, not
+                // a date/time/price/poster headline fragment (common OCR junk).
+                t.length in 3..42 &&
+                    t.any { it.isLetter() } &&
+                    "@" !in t &&
+                    !Regex("""\d{1,2}:\d{2}""").containsMatchIn(t) &&
+                    !Regex("""^\s*[₹$€£]?\s*[\d,]+(?:\.\d+)?\s*$""").containsMatchIn(t) &&
+                    !Regex("""\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b""", RegexOption.IGNORE_CASE).containsMatchIn(t)
             }?.let { Formatters.formatCleanMerchant(it) }?.takeIf { it.isNotEmpty() }
 
         val currency = Formatters.detectCurrencySymbol(text)
@@ -494,37 +503,11 @@ object VaultSearchEngine {
 }
 
 object UnifiedAnalyzer {
-    private val PRICE_LINE = Regex("""(-?\s*[₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)\s*$""")
-    private val BILL_CUE = Regex("""\b(?:subtotal|grand\s*total|cgst|sgst|service\s*charge)\b""", RegexOption.IGNORE_CASE)
-    private val SCAM_SIGNAL = Regex(
-        """(?:https?|upi|intent)://|www\.|\b(?:otp|kyc|cvv|suspended|blocked|claim\s+prize|customs\s+fee|anydesk|teamviewer|quicksupport|rustdesk|trai|digital\s+arrest|customer\s*care)\b""",
-        RegexOption.IGNORE_CASE
-    )
-    private val FINE_PRINT_SIGNAL = Regex(
-        """\b(?:auto[- ]?renew|non[- ]?refundable|lock[- ]?in|sole\s+discretion|arbitration|security\s+deposit|terms\s+and\s+conditions|unless\s+cancelled)\b""",
-        RegexOption.IGNORE_CASE
-    )
-    private val CARE_CUE_CI = Regex(
-        """\b(?:rx|tablet|capsule|syrup|dosage|mg|mcg|hba1c|tsh|creatinine|hemoglobin|ldl|cholesterol|vitamin\s*d|refill|bd|tds|bid|tid)\b""",
-        RegexOption.IGNORE_CASE
-    )
-    private val CARE_CUE_CS = Regex("""\b(?:OD|HS|AC|PC)\b""")
 
-    fun detectCheckKind(text: String): CheckKind {
-        val priceLines = text.lines().count { PRICE_LINE.containsMatchIn(it.trim()) }
-        val hasScam = SCAM_SIGNAL.containsMatchIn(text)
-        val hasFinePrint = FINE_PRINT_SIGNAL.containsMatchIn(text)
-        val careMatches = CARE_CUE_CI.findAll(text).count() + CARE_CUE_CS.findAll(text).count()
+    /** Router (API-stable): delegates to the evidence-gated [DocumentClassifier]. */
+    fun detectCheckKind(text: String): CheckKind = DocumentClassifier.classify(text).toCheckKind()
 
-        return when {
-            priceLines >= 3 || BILL_CUE.containsMatchIn(text) -> CheckKind.BILL_MATH
-            careMatches >= 2 && !hasScam -> CheckKind.CARE
-            hasFinePrint && text.length > 90 -> CheckKind.FINE_PRINT
-            hasScam -> CheckKind.SCAM
-            text.length > 260 -> CheckKind.FINE_PRINT
-            else -> CheckKind.SCAM
-        }
-    }
+    fun classify(text: String): DocumentClassification = DocumentClassifier.classify(text)
 
     fun analyze(
         rawText: String,

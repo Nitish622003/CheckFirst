@@ -17,6 +17,10 @@ import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
+import javax.net.ssl.SSLSocketFactory
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ExecutorService
@@ -33,6 +37,15 @@ class LocalDnsShieldVpnService : VpnService() {
         private const val NOTIF_ID = 4102
         private const val UPSTREAM_PRIMARY = "1.1.1.2"
         private const val UPSTREAM_SECONDARY = "9.9.9.9"
+        // Encrypted forwarding (audit P3-11): DoH (RFC 8484) first via a
+        // protect()ed tunnel socket pinned to the resolver IP (SNI/hostname
+        // verification stays bound to the public hostname); plain UDP to the
+        // malware-blocking upstreams remains as fallback. Response transaction
+        // IDs are verified on both paths.
+        private const val DOH_PRIMARY_URL = "https://cloudflare-dns.com/dns-query"
+        private const val DOH_PRIMARY_IP = "1.1.1.1"
+        private const val DOH_SECONDARY_URL = "https://dns.quad9.net/dns-query"
+        private const val DOH_SECONDARY_IP = "9.9.9.9"
 
         val IS_RUNNING = AtomicBoolean(false)
     }
@@ -229,7 +242,11 @@ class LocalDnsShieldVpnService : VpnService() {
         }
         val query = ByteArray(len)
         System.arraycopy(packet, offset, query, 0, len)
-        return forwardUdpDns(query, UPSTREAM_PRIMARY) ?: forwardUdpDns(query, UPSTREAM_SECONDARY)
+        // Encrypted first, UDP fallback (audit P3-11).
+        return forwardDohDns(query, DOH_PRIMARY_URL, DOH_PRIMARY_IP)
+            ?: forwardDohDns(query, DOH_SECONDARY_URL, DOH_SECONDARY_IP)
+            ?: forwardUdpDns(query, UPSTREAM_PRIMARY)
+            ?: forwardUdpDns(query, UPSTREAM_SECONDARY)
     }
 
     private fun isBlocked(qName: String): Boolean {
@@ -263,7 +280,12 @@ class LocalDnsShieldVpnService : VpnService() {
         return sb.toString()
     }
 
+    private fun dnsTxId(packet: ByteArray): Int =
+        ((packet[0].toInt() and 0xFF) shl 8) or (packet[1].toInt() and 0xFF)
+
     private fun forwardUdpDns(query: ByteArray, resolverIp: String): ByteArray? {
+        if (query.size < 2) return null
+        val txId = dnsTxId(query)
         return runCatching {
             DatagramSocket().use { sock ->
                 protect(sock)
@@ -272,9 +294,67 @@ class LocalDnsShieldVpnService : VpnService() {
                 val resp = ByteArray(1400)
                 val pkt = DatagramPacket(resp, resp.size)
                 sock.receive(pkt)
-                resp.copyOf(pkt.length)
+                val bytes = resp.copyOf(pkt.length)
+                if (bytes.size >= 2 && dnsTxId(bytes) != txId) null else bytes
             }
         }.getOrNull()
+    }
+
+    /**
+     * DoH POST (RFC 8484) over a `protect()`ed socket pre-bound to the
+     * resolver IP, so the TLS connection never loops through our own VPN.
+     * Hostname/SNI verification stays bound to [dohUrl]'s public hostname.
+     */
+    private fun forwardDohDns(query: ByteArray, dohUrl: String, resolverIp: String): ByteArray? {
+        if (query.size < 2) return null
+        val txId = dnsTxId(query)
+        return runCatching {
+            val host = URL(dohUrl).host
+            val ipAddr = InetAddress.getByName(resolverIp)
+            val socket = Socket()
+            socket.connect(InetSocketAddress(ipAddr, 443), 2200)
+            if (!protect(socket)) { socket.close(); return@runCatching null }
+            socket.soTimeout = 2200
+            val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                .createSocket(socket, host, 443, true) as javax.net.ssl.SSLSocket
+            ssl.soTimeout = 2200
+            ssl.startHandshake()
+            // NOTE: never close the cipher streams here — closing the output
+            // stream closes the socket. Content-Length + Connection: close
+            // delimit the exchange; read until the server closes (or timeout).
+            ssl.outputStream.apply {
+                val body = buildString {
+                    append("POST /dns-query HTTP/1.1\r\n")
+                    append("Host: ").append(host).append("\r\n")
+                    append("Content-Type: application/dns-message\r\n")
+                    append("Accept: application/dns-message\r\n")
+                    append("Content-Length: ").append(query.size).append("\r\n")
+                    append("Connection: close\r\n\r\n")
+                }
+                write(body.toByteArray(Charsets.US_ASCII))
+                write(query)
+                flush()
+            }
+            val raw = ssl.inputStream.readBytes()
+            ssl.close()
+            val sep = raw.indexOf(byteArrayOf(13, 10, 13, 10))
+            if (sep < 0) return@runCatching null
+            val header = String(raw, 0, sep, Charsets.US_ASCII)
+            if (!header.startsWith("HTTP/1.1 200")) return@runCatching null
+            val bytes = raw.copyOfRange(sep + 4, raw.size)
+            if (bytes.size >= 2 && dnsTxId(bytes) != txId) null else bytes
+        }.getOrNull()
+    }
+
+    private fun ByteArray.indexOf(needle: ByteArray): Int {
+        if (needle.isEmpty() || size < needle.size) return -1
+        outer@ for (i in 0..size - needle.size) {
+            for (j in needle.indices) {
+                if (this[i + j] != needle[j]) continue@outer
+            }
+            return i
+        }
+        return -1
     }
 
     private fun ipChecksum(buf: ByteArray, offset: Int, len: Int): Int {

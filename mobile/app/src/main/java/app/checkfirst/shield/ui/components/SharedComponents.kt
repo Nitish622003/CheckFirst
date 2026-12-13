@@ -265,6 +265,8 @@ fun ConfirmClearAction(
     }
 
     if (showDialog) {
+        // ThemedSurface: dialog window must track the live palette/scheme.
+        ThemedSurface {
         AlertDialog(
             onDismissRequest = { showDialog = false },
             containerColor = p.card,
@@ -273,13 +275,14 @@ fun ConfirmClearAction(
             confirmButton = {
                 Button(
                     onClick = { showDialog = false; onConfirm() },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerSolidBg, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerSolidBg, contentColor = p.accentInk),
                 ) { Text("Clear") }
             },
             dismissButton = {
                 TextButton(onClick = { showDialog = false }) { Text("Cancel", color = p.textMuted) }
             },
         )
+        }
     }
 }
 
@@ -321,19 +324,11 @@ fun OnboardingBottomSheet(
     val pagerState = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    SheetScaffold(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = p.card,
+        bottomPadding = 24.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -417,7 +412,6 @@ fun OnboardingBottomSheet(
                     }
                 }
             }
-        }
     }
 }
 
@@ -426,18 +420,35 @@ fun PinLockScreen(
     biometricAvailable: Boolean,
     onPinAttempt: (String, (Boolean) -> Unit) -> Unit,
     onRequestBiometric: () -> Unit,
+    lockoutRemainingMs: Long = 0L,
+    attemptsLeft: Int = 5,
 ) {
     val p = LocalCheckFirstPalette.current
     var pin by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    val lockedOut = lockoutRemainingMs > 0L
+    var tickNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lockoutRemainingMs) {
+        while (lockoutRemainingMs > 0L && System.currentTimeMillis() < lockoutRemainingMs) {
+            tickNow = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000)
+        }
+        tickNow = System.currentTimeMillis()
+    }
+    val lockoutLabel = if (lockedOut) {
+        val remainSec = ((lockoutRemainingMs - tickNow).coerceAtLeast(0L) + 999L) / 1000L
+        val mins = remainSec / 60
+        val secs = remainSec % 60
+        if (mins > 0) "Locked · ${mins}m ${secs}s" else "Locked · ${secs}s"
+    } else null
 
     LaunchedEffect(biometricAvailable) {
         if (biometricAvailable) onRequestBiometric()
     }
 
     fun submitPin(candidate: String, silentIfFour: Boolean = false) {
-        if (checking || candidate.length < 4) return
+        if (checking || lockedOut || candidate.length < 4) return
         checking = true
         onPinAttempt(candidate) { ok ->
             checking = false
@@ -452,7 +463,7 @@ fun PinLockScreen(
     }
 
     fun appendDigit(digit: String) {
-        if (checking) return
+        if (checking || lockedOut) return
         errorMsg = null
         if (pin.length < 8) {
             val next = pin + digit
@@ -499,6 +510,14 @@ fun PinLockScreen(
                 }
                 errorMsg?.let { msg ->
                     Text(msg, color = p.dangerFg, style = MaterialTheme.typography.bodySmall)
+                }
+                if (lockoutLabel != null) {
+                    Text(lockoutLabel, color = p.dangerFg, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                } else if (attemptsLeft in 1..2) {
+                    Text(
+                        "$attemptsLeft attempt${if (attemptsLeft == 1) "" else "s"} left before cooldown",
+                        color = p.warnFg, style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
 
@@ -580,6 +599,9 @@ fun QrScannerDialog(
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // ThemedSurface: dialog window must track the live palette/scheme
+        // (buttons below relied on Material defaults = unthemed).
+        ThemedSurface {
         Surface(
             modifier = Modifier.fillMaxSize().padding(16.dp),
             shape = RoundedCornerShape(24.dp),
@@ -601,7 +623,7 @@ fun QrScannerDialog(
                 }
 
                 Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.Black),
+                    modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.canvas),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (hasCameraPerm) {
@@ -663,7 +685,7 @@ fun QrScannerDialog(
                         )
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(24.dp)) {
-                            Text("Camera permission needed for live QR scan.", color = Color.White, textAlign = TextAlign.Center)
+                            Text("Camera permission needed for live QR scan.", color = p.textMain, textAlign = TextAlign.Center)
                             Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) {
                                 Text("Enable Camera")
                             }
@@ -690,6 +712,7 @@ fun QrScannerDialog(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -13,7 +13,9 @@ enum class ThemeId(val wireId: String) {
     VELVET_OXBLOOD("velvet-oxblood"),
     ATELIER_IVORY("atelier-ivory"),
     SWISS_COBALT("swiss-cobalt"),
-    CLARITY_MAX("clarity-max");
+    CLARITY_MAX("clarity-max"),
+    MIDNIGHT_VELVET("midnight-velvet"),
+    SAGE_CALM("sage-calm");
 
     companion object {
         fun fromWireId(id: String?): ThemeId =
@@ -164,6 +166,26 @@ object ThemeCatalog {
             swatches = listOf(0xFFFFFFFF, 0xFFF4F6FB, 0xFF000000, 0xFF0033CC),
             craftNotes = "Designed for bright sunlight and maximum readability.",
         ),
+        ThemeMeta(
+            id = ThemeId.MIDNIGHT_VELVET,
+            name = "Midnight Velvet",
+            era = "Deep Emerald Night",
+            tagline = "Rich emerald-black canvas with mint highlights",
+            tierLabel = "Ultra-Luxury",
+            isDark = true,
+            swatches = listOf(0xFF07120E, 0xFF0E1E16, 0xFFE8F5EE, 0xFF34D399),
+            craftNotes = "Deep green-black surfaces, luminous mint accent.",
+        ),
+        ThemeMeta(
+            id = ThemeId.SAGE_CALM,
+            name = "Sage Calm",
+            era = "Soft Botanical Light",
+            tagline = "Pale sage paper with deep forest ink",
+            tierLabel = "Modern UI",
+            isDark = false,
+            swatches = listOf(0xFFF2F5EF, 0xFFFFFFFF, 0xFF22301F, 0xFF4C7A57),
+            craftNotes = "Calm botanical light theme, forest-green accent.",
+        ),
     )
 
     fun metaFor(id: ThemeId): ThemeMeta = ALL.firstOrNull { it.id == id } ?: ALL.first()
@@ -268,6 +290,17 @@ data class DocumentRecord(
     val createdAtUtc: String,
     val updatedAtUtc: String,
     val deletedAtUtc: String? = null,
+    // Kotlin-local preview (cacheDir JPEG path). Web parity field is `imagePreviewDataUrl`
+    // (data URL) below — different stores, both persisted; serializer emits each when present.
+    val previewPath: String? = null,
+    // Web-parity fields (types.ts): 384-dim MiniLM embedding (null until neural port lands),
+    // content hash (opaque today — nothing computes it yet), and the web preview data URL.
+    val embedding: List<Double>? = null,
+    val fileHash: String? = null,
+    val imagePreviewDataUrl: String? = null,
+    // Wire parity with web `DocumentRecord.schemaVersion` (types.ts) — always 2 in both builds.
+    // Placed LAST so existing positional constructions keep binding correctly.
+    val schemaVersion: Int = 2,
 )
 
 data class ScoredDocument(
@@ -289,6 +322,10 @@ data class DeadlineRecord(
     val createdAtUtc: String,
     val updatedAtUtc: String,
     val deletedAtUtc: String? = null,
+    val remindOffsetsSec: List<Long> = listOf(-172800L, -14400L),
+    // Wire parity with web `DeadlineRecord.schemaVersion` (types.ts) — always 2 in both builds.
+    // Placed LAST so existing positional constructions keep binding correctly.
+    val schemaVersion: Int = 2,
 )
 
 data class CheckHistoryRecord(

@@ -10,6 +10,7 @@ import android.util.Base64
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import app.checkfirst.shield.core.domain.AutoCapturedItem
+import app.checkfirst.shield.data.KeystoreEnvelope
 import app.checkfirst.shield.core.domain.ThemeCatalog
 import app.checkfirst.shield.core.domain.ThemeId
 import app.checkfirst.shield.core.engines.ThreatSeedList
@@ -56,7 +57,7 @@ object NativeUrlFastGuard {
     }
 
     const val THREAT_FEED_PUBLIC_KEY_B64 =
-        "MCowBQYDK2VwAyEAHrgUulo6zyh7mRp0uo8uiFmyP+OJWpsQ4/p1/vV+PDk="
+        "MCowBQYDK2VwAyEAtoew1NOEA7REtuKLxu9BVc546TQHwYr9lvH3QbQQYdw="
 
     val BASE_SEED_DOMAINS: Set<String> = ThreatSeedList.SEED_THREAT_DOMAINS.toSet()
 
@@ -255,7 +256,7 @@ object NativeUrlFastGuard {
         val bitCount = obj.optInt("bitCount", 0)
         val hashCount = obj.optInt("hashCount", 0)
         val bloomB64 = obj.optString("bloomBase64")
-        val signatureB64 = obj.optString("signatureBase64")
+        val signatureB64 = obj.optString("signatureB64")
 
         if (algo != "Ed25519" || schemaVersion != 1 || generatedAtUtc.isEmpty() ||
             sourceCount < 0 || domainCount < 0 || bitCount !in 1024..4_194_304 || hashCount !in 1..12 ||
@@ -267,10 +268,18 @@ object NativeUrlFastGuard {
         if (bloomBytes.size < (bitCount + 7) / 8) return false
 
         val p = prefs(context)
-        val prevGenMs = p.getString(KEY_FEED_GENERATED_AT, null)?.let {
+        val incomingGenMs = app.checkfirst.shield.core.utils.Formatters.parseUtcMillis(generatedAtUtc) ?: return false
+        // Freshness window (audit P3-9): reject feeds dated >24h in the future
+        // (clock-skew/signer-error poison) or >30d stale (indefinite replay).
+        val nowMs = System.currentTimeMillis()
+        if (incomingGenMs > nowMs + 24L * 60L * 60L * 1000L) return false
+        if (nowMs - incomingGenMs > 30L * 24L * 60L * 60L * 1000L) return false
+        // Rollback guard: ignore a stored timestamp that is itself implausibly
+        // far in the future so one bad signer run can't brick updates forever.
+        val storedGenMs = p.getString(KEY_FEED_GENERATED_AT, null)?.let {
             app.checkfirst.shield.core.utils.Formatters.parseUtcMillis(it)
         }
-        val incomingGenMs = app.checkfirst.shield.core.utils.Formatters.parseUtcMillis(generatedAtUtc) ?: return false
+        val prevGenMs = storedGenMs?.takeIf { it <= nowMs + 24L * 60L * 60L * 1000L }
         if (prevGenMs != null && incomingGenMs < prevGenMs) return false
 
         val canonical = buildString {
@@ -429,6 +438,38 @@ object NativeUrlFastGuard {
         return runCatching { context.startActivity(launch); true }.getOrDefault(false)
     }
 
+    // Auto-capture queue TTL (audit P1-3): stale captures are pruned on
+    // append/drain so queued OCR/notification text never lingers at rest.
+    private const val AUTO_QUEUE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+    private const val AUTO_QUEUE_KEY_PREFIX = "CF_KSTORE_v1:"
+    private const val AUTO_QUEUE_ENC_PREFIX = AUTO_QUEUE_KEY_PREFIX
+
+    /**
+     * Decodes the stored auto-capture queue. New writes are Keystore-sealed
+     * (audit P1-3); legacy plaintext JSON from older builds is still readable
+     * exactly once (migration), then gone — drain always rewrites the key.
+     * Corrupt/undecryptable payloads fail closed to an empty queue.
+     */
+    private fun decodeAutoQueue(raw: String?): String {
+        val stored = raw?.takeIf { it.isNotBlank() } ?: return "[]"
+        val plain = if (stored.startsWith(AUTO_QUEUE_ENC_PREFIX)) {
+            runCatching { KeystoreEnvelope.unseal(stored) }.getOrNull() ?: return "[]"
+        } else {
+            stored // legacy plaintext migration path (pre-fix builds)
+        }
+        return plain.takeIf { it.trimStart().startsWith("[") } ?: "[]"
+    }
+
+    private fun pruneStaleQueue(arr: JSONArray, nowMs: Long): JSONArray {
+        val kept = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val created = o.optLong("createdAtMs", nowMs)
+            if (nowMs - created <= AUTO_QUEUE_TTL_MS) kept.put(o)
+        }
+        return kept
+    }
+
     fun appendAutoCaptureItem(
         context: Context,
         kind: String,
@@ -439,36 +480,48 @@ object NativeUrlFastGuard {
     ) {
         synchronized(QUEUE_LOCK) {
             val p = prefs(context)
-            val arr = runCatching { JSONArray(p.getString(KEY_AUTO_QUEUE, "[]")) }.getOrNull() ?: JSONArray()
-            for (i in 0 until arr.length()) {
-                if (arr.optJSONObject(i)?.optString("sourceTag") == sourceTag) return
+            val nowMs = System.currentTimeMillis()
+            val decoded = decodeAutoQueue(p.getString(KEY_AUTO_QUEUE, null))
+            val existing = pruneStaleQueue(
+                runCatching { JSONArray(decoded) }.getOrNull() ?: JSONArray(),
+                nowMs,
+            )
+            for (i in 0 until existing.length()) {
+                if (existing.optJSONObject(i)?.optString("sourceTag") == sourceTag) return
             }
             val item = JSONObject().apply {
                 put("kind", kind)
                 put("title", title.take(120))
                 put("text", text.take(4000))
                 put("sourceTag", sourceTag)
-                put("createdAtMs", System.currentTimeMillis())
+                put("createdAtMs", nowMs)
                 if (!imageUri.isNullOrEmpty()) put("imageUri", imageUri)
             }
-            arr.put(item)
-            val trimmed = if (arr.length() > 30) {
-                JSONArray().apply { for (i in (arr.length() - 30) until arr.length()) put(arr.get(i)) }
+            existing.put(item)
+            val trimmed = if (existing.length() > 30) {
+                JSONArray().apply { for (i in (existing.length() - 30) until existing.length()) put(existing.get(i)) }
             } else {
-                arr
+                existing
             }
-            p.edit().putString(KEY_AUTO_QUEUE, trimmed.toString()).apply()
+            // Fail closed (audit P1-3): if Keystore sealing fails, drop the
+            // capture entirely — never fall back to plaintext at rest.
+            val sealed = runCatching { KeystoreEnvelope.seal(trimmed.toString()) }.getOrNull() ?: return
+            p.edit().putString(KEY_AUTO_QUEUE, sealed).apply()
         }
     }
 
     fun drainAutoCaptureItems(context: Context): List<AutoCapturedItem> {
-        val raw = synchronized(QUEUE_LOCK) {
+        val decoded = synchronized(QUEUE_LOCK) {
             val p = prefs(context)
-            val current = p.getString(KEY_AUTO_QUEUE, "[]") ?: "[]"
+            val current = decodeAutoQueue(p.getString(KEY_AUTO_QUEUE, null))
             p.edit().putString(KEY_AUTO_QUEUE, "[]").apply()
             current
         }
-        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        val nowMs = System.currentTimeMillis()
+        val arr = pruneStaleQueue(
+            runCatching { JSONArray(decoded) }.getOrNull() ?: return emptyList(),
+            nowMs,
+        )
         val out = mutableListOf<AutoCapturedItem>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue

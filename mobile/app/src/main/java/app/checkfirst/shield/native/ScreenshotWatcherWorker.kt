@@ -172,6 +172,8 @@ class ScreenshotWatcherWorker(
         val pi = PendingIntent.getActivity(ctx, 4042, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(ctx, AUTO_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+            // Lockscreen privacy (audit P2-7).
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentTitle("CheckFirst Auto-Filed $count Screenshot${if (count == 1) "" else "s"}")
             .setContentText("Extracted text & deadlines privately into your local Vault.")
             .setAutoCancel(true)

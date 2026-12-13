@@ -24,6 +24,6 @@ jobs:
         run: |
           git config user.name "checkfirst-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add public/threat-feed.json src/core/engines/threatFeedKey.ts
+          git add public/threat-feed.json src/core/engines/threatFeedKey.ts mobile/app/src/main/java/app/checkfirst/shield/native/NativeUrlFastGuard.kt android/app/src/main/java/app/checkfirst/shield/NativeUrlFastGuard.java
           git diff --staged --quiet || git commit -m "chore: update daily Ed25519 signed threat feed"
           git push

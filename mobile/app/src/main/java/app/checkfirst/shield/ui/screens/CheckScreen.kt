@@ -30,18 +30,21 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -56,9 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -91,20 +91,39 @@ import app.checkfirst.shield.core.domain.AnalysisReport
 import app.checkfirst.shield.core.domain.CheckHistoryRecord
 import app.checkfirst.shield.core.domain.CheckKind
 import app.checkfirst.shield.core.domain.QrInspectionResult
+import app.checkfirst.shield.core.domain.RiskLevel
 import app.checkfirst.shield.core.domain.UserTrustLists
 import app.checkfirst.shield.core.engines.ActionDraftEngine
+import app.checkfirst.shield.core.engines.DocumentClassifier
 import app.checkfirst.shield.core.engines.TrustRuleKind
 import app.checkfirst.shield.core.engines.UserTrustList
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.native.NativeUrlFastGuard
+import app.checkfirst.shield.ui.components.AppCard
+import app.checkfirst.shield.ui.components.CfChip
+import app.checkfirst.shield.ui.components.CfTextField
 import app.checkfirst.shield.ui.components.CheckFirstCard
+import app.checkfirst.shield.ui.components.CfIconTile
 import app.checkfirst.shield.ui.components.ConfirmClearAction
 import app.checkfirst.shield.ui.components.ExpressiveScallopBadge
+import app.checkfirst.shield.ui.components.GroupDivider
+import app.checkfirst.shield.ui.components.GroupedCard
+import app.checkfirst.shield.ui.components.ListRow
+import app.checkfirst.shield.ui.components.MoneyText
 import app.checkfirst.shield.ui.components.RiskBadgePill
 import app.checkfirst.shield.ui.components.RiskGaugeCanvas
+import app.checkfirst.shield.ui.components.ScoreBar
+import app.checkfirst.shield.ui.components.ScreenScaffold
+import app.checkfirst.shield.ui.components.SectionLabel
+import app.checkfirst.shield.ui.components.SegmentedRow
+import app.checkfirst.shield.ui.components.StaggerItem
+import app.checkfirst.shield.ui.components.cfButton
+import app.checkfirst.shield.ui.components.pressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import app.checkfirst.shield.ui.state.CheckFirstUiState
 import app.checkfirst.shield.ui.theme.CheckFirstMonoFont
+import app.checkfirst.shield.ui.theme.JakartaDisplayFont
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
 import kotlin.math.max
 import kotlin.math.roundToLong
@@ -159,14 +178,17 @@ fun CheckScreen(
     onTrackDeadlines: () -> Unit,
     onTrustOrBlockTarget: (String, TrustRuleKind) -> Unit,
     onToast: (String) -> Unit,
+    onDictate: () -> Unit = {},
 ) {
     val report = ui.activeReport
     if (report != null) {
         ScanResultView(
             report = report,
+            rawText = ui.checkInputText,
             qrResult = ui.activeQrResult,
             trustLists = ui.snapshot?.trustLists ?: UserTrustLists(),
             isGatekeeperInterrupt = ui.isGatekeeperInterrupt,
+            anomalies = ui.vaultAnomalies,
             onSaveToVault = onSaveToVault,
             onTrackDeadlines = onTrackDeadlines,
             onTrustOrBlockTarget = onTrustOrBlockTarget,
@@ -185,6 +207,7 @@ fun CheckScreen(
             onPickApk = onPickApk,
             onOpenHistoryItem = onOpenHistoryItem,
             onClearHistory = onClearHistory,
+            onDictate = onDictate,
         )
     }
 }
@@ -202,40 +225,32 @@ private fun CheckHomeView(
     onPickApk: () -> Unit,
     onOpenHistoryItem: (CheckHistoryRecord) -> Unit,
     onClearHistory: () -> Unit,
+    onDictate: () -> Unit = {},
 ) {
     val p = LocalCheckFirstPalette.current
     val haptic = LocalHapticFeedback.current
     val history = remember(ui.snapshot?.checkHistory) {
         ui.snapshot?.checkHistory?.filter { it.deletedAtUtc == null }.orEmpty()
     }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    ScreenScaffold(bottom = 24.dp) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ExpressiveScallopBadge(
-                    icon = Icons.Rounded.Security,
-                    bgColor = p.accentSoft,
-                    iconTint = p.accent,
-                    sizeDp = 46,
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "Check before you act",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = p.textMain,
                 )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Check before you act", style = MaterialTheme.typography.titleLarge, color = p.textMain)
-                    Text("Paste suspicious texts, links, bills, contracts, or scan QR codes", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
-                }
+                Text(
+                    "Paste a suspicious message, link, bill, or contract — it never leaves this device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = p.textMuted,
+                )
             }
         }
 
         if (ui.isProcessingMedia) {
             item {
-                CheckFirstCard(containerColor = p.accentSoft) {
+                AppCard(containerColor = p.accentSoft) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(ui.processingLabel, style = MaterialTheme.typography.labelLarge, color = p.accent)
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = p.accent, trackColor = p.card)
@@ -245,65 +260,16 @@ private fun CheckHomeView(
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickActionTile(
-                    icon = Icons.Rounded.UploadFile,
-                    label = "Photo / PDF",
-                    bg = p.subtle,
-                    fg = p.accent,
-                    modifier = Modifier.weight(1f),
-                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPickPhotoOrPdf() },
-                )
-                QuickActionTile(
-                    icon = Icons.Rounded.QrCodeScanner,
-                    label = "QR Scan",
-                    bg = p.subtle,
-                    fg = p.accent,
-                    modifier = Modifier.weight(1f),
-                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onOpenQr() },
-                )
-                QuickActionTile(
-                    icon = Icons.Rounded.ContentPaste,
-                    label = "Paste Clip",
-                    bg = p.subtle,
-                    fg = p.accent,
-                    modifier = Modifier.weight(1f),
-                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPasteClipboard() },
-                )
-                QuickActionTile(
-                    icon = Icons.Rounded.WarningAmber,
-                    label = ".APK Guard",
-                    bg = p.dangerBg,
-                    fg = p.dangerFg,
-                    modifier = Modifier.weight(1f),
-                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPickApk() },
-                )
-            }
-        }
+            AppCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("New check", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                    SegmentedRow(
+                        options = CHECK_MODES,
+                        selected = ui.preferredMode,
+                        onSelect = onModeChange,
+                    )
 
-        item {
-            CheckFirstCard {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        CHECK_MODES.forEachIndexed { idx, (kind, label) ->
-                            SegmentedButton(
-                                selected = ui.preferredMode == kind,
-                                onClick = { onModeChange(kind) },
-                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = CHECK_MODES.size),
-                                icon = {},
-                                colors = SegmentedButtonDefaults.colors(
-                                    activeContainerColor = p.accentSoft,
-                                    activeContentColor = p.accent,
-                                    inactiveContainerColor = p.subtle,
-                                    inactiveContentColor = p.textMuted,
-                                ),
-                            ) {
-                                Text(label, fontSize = 12.sp, maxLines = 1)
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
+                    CfTextField(
                         value = ui.checkInputText,
                         onValueChange = onInputChange,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 98.dp, max = 180.dp),
@@ -322,30 +288,78 @@ private fun CheckHomeView(
                                 }
                             }
                         },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = p.subtle,
-                            unfocusedContainerColor = p.subtle,
-                            focusedBorderColor = p.accent,
-                            unfocusedBorderColor = Color.Transparent,
-                            focusedTextColor = p.textMain,
-                            unfocusedTextColor = p.textMain,
-                        ),
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 6,
                     )
 
-                    Button(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onScanNow()
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Scan Now", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        cfButton(
+                            label = "Scan Now",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onScanNow()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDictate()
+                            },
+                            modifier = Modifier.height(50.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (ui.isDictating) p.dangerFg else p.accent),
+                        ) {
+                            Icon(
+                                if (ui.isDictating) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = if (ui.isDictating) "Stop dictation" else "Voice dictation",
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (ui.isDictating) "Listening…" else "Dictate", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
+                }
+            }
+        }
+
+        item {
+            Text("Other ways to check", style = MaterialTheme.typography.titleSmall, color = p.textMain)
+        }
+
+        item {
+            GroupedCard {
+                Column {
+                    SourceRow(
+                        icon = Icons.Rounded.UploadFile,
+                        label = "Photo / PDF",
+                        subtitle = "OCR a bill or receipt",
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPickPhotoOrPdf() },
+                    )
+                    GroupDivider()
+                    SourceRow(
+                        icon = Icons.Rounded.QrCodeScanner,
+                        label = "QR Scan",
+                        subtitle = "Inspect before opening",
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onOpenQr() },
+                    )
+                    GroupDivider()
+                    SourceRow(
+                        icon = Icons.Rounded.ContentPaste,
+                        label = "Paste Clip",
+                        subtitle = "Analyze clipboard text",
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPasteClipboard() },
+                    )
+                    GroupDivider()
+                    SourceRow(
+                        icon = Icons.Rounded.WarningAmber,
+                        label = ".APK Guard",
+                        subtitle = "Permissions & signing certificate",
+                        iconContainerColor = p.dangerBg,
+                        iconTint = p.dangerFg,
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPickApk() },
+                    )
                 }
             }
         }
@@ -360,10 +374,9 @@ private fun CheckHomeView(
             ) {
                 Text("Samples:", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
                 SAMPLES.forEach { sample ->
-                    AssistChip(
+                    CfChip(
+                        label = sample.label,
                         onClick = { onRunSample(sample.text, sample.kind) },
-                        label = { Text(sample.label, fontSize = 12.sp) },
-                        shape = RoundedCornerShape(999.dp),
                     )
                 }
             }
@@ -387,7 +400,7 @@ private fun CheckHomeView(
             }
 
             item {
-                CheckFirstCard {
+                GroupedCard {
                     Column {
                         history.take(5).forEachIndexed { idx, h ->
                             val (bg, fg, _) = p.riskColors(h.riskLevel)
@@ -397,42 +410,29 @@ private fun CheckHomeView(
                                 CheckKind.FINE_PRINT -> Icons.Rounded.Gavel
                                 CheckKind.CARE -> Icons.Rounded.MedicalServices
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenHistoryItem(h) }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(shape = RoundedCornerShape(12.dp), color = bg, modifier = Modifier.size(40.dp)) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(kindIcon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+                            ListRow(
+                                icon = kindIcon,
+                                iconContainerColor = bg,
+                                iconTint = fg,
+                                title = h.headline,
+                                // Declutter: kind + date only. The snippet used to be
+                                // concatenated here and wrapped into a 3-line wall;
+                                // tap opens the full extracted text anyway.
+                                subtitle = "${h.kind.label} · ${Formatters.formatShortDate(h.analyzedAtUtc)}",
+                                onClick = { onOpenHistoryItem(h) },
+                                trailing = {
+                                    Surface(shape = RoundedCornerShape(999.dp), color = bg) {
+                                        MoneyText(
+                                            text = "${h.score}%",
+                                            fontSize = 12,
+                                            color = fg,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
                                     }
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(h.headline, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${h.kind.label} · ${Formatters.formatShortDate(h.analyzedAtUtc)} · ${h.snippet}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = p.textMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Surface(shape = RoundedCornerShape(999.dp), color = bg) {
-                                    Text(
-                                        "${h.score}%",
-                                        fontFamily = CheckFirstMonoFont,
-                                        color = fg,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
+                                },
+                            )
                             if (idx < minOf(history.size, 5) - 1) {
-                                HorizontalDivider(modifier = Modifier.padding(start = 68.dp), color = p.borderLine)
+                                GroupDivider()
                             }
                         }
                     }
@@ -443,43 +443,35 @@ private fun CheckHomeView(
 }
 
 @Composable
-private fun QuickActionTile(
+private fun SourceRow(
     icon: ImageVector,
     label: String,
-    bg: Color,
-    fg: Color,
-    modifier: Modifier = Modifier,
+    subtitle: String,
+    iconContainerColor: Color? = null,
+    iconTint: Color? = null,
     onClick: () -> Unit,
 ) {
     val p = LocalCheckFirstPalette.current
-    Column(
-        modifier = modifier.semantics(mergeDescendants = true) {
-            role = Role.Button
-            contentDescription = label
-        },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
-            shape = RoundedCornerShape(14.dp),
-            color = bg,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
-            }
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium, fontSize = 11.sp, color = p.textMain, maxLines = 1)
-    }
+    ListRow(
+        icon = icon,
+        iconContainerColor = iconContainerColor,
+        iconTint = iconTint,
+        title = label,
+        subtitle = subtitle,
+        onClick = onClick,
+        trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.textMuted) },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScanResultView(
     report: AnalysisReport,
+    rawText: String = "",
     qrResult: QrInspectionResult?,
     trustLists: UserTrustLists,
     isGatekeeperInterrupt: Boolean,
+    anomalies: List<app.checkfirst.shield.core.engines.VaultAnomalyAlert> = emptyList(),
     onSaveToVault: () -> Unit,
     onTrackDeadlines: () -> Unit,
     onTrustOrBlockTarget: (String, TrustRuleKind) -> Unit,
@@ -506,14 +498,10 @@ private fun ScanResultView(
     }
     var splitWays by remember(report.id) { mutableIntStateOf(1) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    ScreenScaffold(bottom = 32.dp) {
         if (isGatekeeperInterrupt) {
             item {
-                CheckFirstCard(containerColor = p.warnBg) {
+                AppCard(containerColor = p.warnBg) {
                     Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Security, contentDescription = null, tint = p.warnFg)
                         Text("CheckFirst Link Gatekeeper intercepted this link before opening a browser.", style = MaterialTheme.typography.bodySmall, color = p.warnFg)
@@ -593,23 +581,65 @@ private fun ScanResultView(
             }
         }
 
-        // HERO VERDICT + ENSEMBLE GAUGE
+        // VERDICT + ENSEMBLE GAUGE — risk color carries the meaning (safe/warn/danger from palette)
         item {
-            CheckFirstCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val (riskBg, riskFg, _) = p.riskColors(report.riskLevel)
+            AppCard(containerColor = riskBg) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        RiskBadgePill(report.riskLevel)
-                        Text(report.kind.label, style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (report.riskLevel == RiskLevel.LOW) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = riskFg,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                report.riskLevel.label.uppercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = riskFg,
+                            )
+                        }
+                        Text(report.kind.label, style = MaterialTheme.typography.labelMedium, color = riskFg.copy(alpha = 0.85f))
                     }
                     Text(report.headline, style = MaterialTheme.typography.headlineSmall, color = p.textMain)
-                    Surface(shape = RoundedCornerShape(14.dp), color = p.subtle) {
-                        Text(report.summary, style = MaterialTheme.typography.bodyMedium, color = p.textMain, modifier = Modifier.fillMaxWidth().padding(12.dp))
-                    }
+                    Text(report.summary, style = MaterialTheme.typography.bodyMedium, color = p.textMain)
+                    HorizontalDivider(color = riskFg.copy(alpha = 0.25f))
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         RiskGaugeCanvas(report.score, report.riskLevel)
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ScoreRow("Rules", report.ensemble.deterministicScore, p.accent)
-                            ScoreRow("Bayes ML (${report.ensemble.mlLabel})", report.ensemble.mlScore, p.warnFg)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ScoreBar("Rules", report.ensemble.deterministicScore, p.accent)
+                            ScoreBar("Bayes ML (${report.ensemble.mlLabel})", report.ensemble.mlScore, p.warnFg)
+                        }
+                    }
+                }
+            }
+        }
+
+        // VAULT ANOMALY ALERTS (duplicate charge / price hike vs history)
+        anomalies.forEach { alert ->
+            item {
+                val isHigh = alert.severity == "high"
+                AppCard(containerColor = if (isHigh) p.dangerBg else p.warnBg) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = if (isHigh) p.dangerFg else p.warnFg,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                alert.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isHigh) p.dangerFg else p.warnFg,
+                            )
+                            Text(alert.detail, style = MaterialTheme.typography.bodySmall, color = p.textMain)
                         }
                     }
                 }
@@ -619,7 +649,7 @@ private fun ScanResultView(
         // UPI BREAKDOWN CARD
         report.upiSummary?.let { upi ->
             item {
-                CheckFirstCard {
+                AppCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -636,13 +666,13 @@ private fun ScanResultView(
                             Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = p.subtle) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text("Payee UPI ID", fontSize = 11.sp, color = p.textMuted)
-                                    Text(upi.payeeVpa, fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain)
+                                    MoneyText(text = upi.payeeVpa, fontSize = 13, bold = false)
                                 }
                             }
                             Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = p.subtle) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text("Amount", fontSize = 11.sp, color = p.textMuted)
-                                    Text(upi.amount?.let { "₹$it" } ?: "Open / Editable", fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain)
+                                    MoneyText(text = upi.amount?.let { "₹$it" } ?: "Open / Editable", fontSize = 13, bold = false)
                                 }
                             }
                         }
@@ -655,7 +685,7 @@ private fun ScanResultView(
         // QR PAYLOAD DETAILS (WI-FI / TEL / SMS / INTENT)
         if (qrResult != null && (qrResult.wifiSsid != null || qrResult.actionableWarnings.isNotEmpty())) {
             item {
-                CheckFirstCard {
+                AppCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("QR Details · ${qrResult.kind.name}", style = MaterialTheme.typography.titleMedium, color = p.textMain)
                         qrResult.wifiSsid?.let { ssid ->
@@ -669,8 +699,56 @@ private fun ScanResultView(
             }
         }
 
-        // INTERACTIVE BILL MATH & SPLITTER
-        report.mathSummary?.let { math ->
+        // WHY THIS TYPE? — classifier evidence (accuracy transparency)
+        item {
+            val classification = remember(report.id, rawText) {
+                DocumentClassifier.classify(rawText.ifBlank { report.summary })
+            }
+            AppCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Info, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
+                        Text("Why this type?", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                    }
+                    Text(
+                        "${DocumentClassifier.friendlyLabel(classification)} · ${DocumentClassifier.confidenceLabel(classification)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = p.accent,
+                    )
+                    if (classification.evidence.isEmpty()) {
+                        Text("No strong cues found — treated as a message/link check. Review the extracted text below.", fontSize = 12.sp, color = p.textMuted)
+                    } else {
+                        classification.evidence.forEach { ev ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                                Text("•", color = p.accent, fontWeight = FontWeight.Bold)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(ev.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.textMain)
+                                    if (ev.evidence.isNotBlank()) {
+                                        Text("\"${ev.evidence}\"", fontSize = 12.sp, color = p.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (classification.needsReview) {
+                        Text(
+                            "Low confidence: this was NOT auto-saved as a bill. Check the extracted text and use Save only if the type looks right.",
+                            fontSize = 12.sp,
+                            color = p.warnFg,
+                        )
+                    }
+                    Text(
+                        "Extracted ${rawText.length} chars · ${classification.priceLineCount} price line(s) · ${classification.itemLineCount} item line(s) · ${classification.billTotalCueCount} total cue(s)",
+                        fontSize = 11.sp,
+                        color = p.textMuted,
+                    )
+                }
+            }
+        }
+
+        // INTERACTIVE BILL MATH & SPLITTER — only when real items were extracted
+        // (an empty bill audit on a poster was the "random output" bug).
+        report.mathSummary?.takeIf { it.items.isNotEmpty() }?.let { math ->
             val currentItems = math.items.map { item ->
                 item.copy(included = includedMap[item.id] ?: item.included)
             }
@@ -680,7 +758,7 @@ private fun ScanResultView(
             val perPerson = (fairTotal.toDouble() / splitWays.toDouble()).roundToLong()
 
             item {
-                CheckFirstCard {
+                AppCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Interactive Bill Audit & Split", style = MaterialTheme.typography.titleMedium, color = p.textMain)
                         currentItems.forEach { lineItem ->
@@ -695,9 +773,10 @@ private fun ScanResultView(
                                         Text("Optional / Extra Charge", fontSize = 11.sp, color = p.warnFg)
                                     }
                                 }
-                                Text(
-                                    Formatters.formatMinorCurrency(lineItem.totalMinor, math.currency),
-                                    fontWeight = FontWeight.SemiBold,
+                                MoneyText(
+                                    text = Formatters.formatMinorCurrency(lineItem.totalMinor, math.currency),
+                                    fontSize = 13,
+                                    bold = false,
                                     color = if (lineItem.included) p.textMain else p.textMuted,
                                     modifier = Modifier.padding(end = 8.dp),
                                 )
@@ -783,7 +862,7 @@ private fun ScanResultView(
         // CARE RX SUMMARY
         report.careSummary?.let { care ->
             item {
-                CheckFirstCard {
+                AppCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.MedicalServices, contentDescription = null, tint = p.accent)
@@ -828,46 +907,34 @@ private fun ScanResultView(
         // URL X-RAY LIST WITH TRUST / BLOCK BUTTONS
         if (report.urlXRay.isNotEmpty()) {
             item {
-                CheckFirstCard {
+                GroupedCard {
                     Column {
                         report.urlXRay.forEachIndexed { idx, u ->
                             val target = u.upiDetails?.payeeVpa ?: u.rootDomain.ifEmpty { u.rawUrl }
                             val isTrusted = UserTrustList.matchesRuleSet(target, trustLists.allowlist)
                             val isBlocked = UserTrustList.matchesRuleSet(target, trustLists.blocklist)
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Rounded.Link, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(target, fontFamily = CheckFirstMonoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textMain, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(u.reasons.firstOrNull().orEmpty(), fontSize = 12.sp, color = p.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                                Surface(
-                                    modifier = Modifier
-                                        .heightIn(min = 40.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .clickable { onTrustOrBlockTarget(target, TrustRuleKind.ALLOW) },
-                                    color = if (isTrusted) p.accent else p.safeBg,
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                        Text(if (isTrusted) "Trusted" else "Trust", color = if (isTrusted) p.accentInk else p.safeFg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            ListRow(
+                                icon = Icons.Rounded.Link,
+                                title = target,
+                                subtitle = u.reasons.firstOrNull().orEmpty(),
+                                trailing = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        CfChip(
+                                            label = if (isTrusted) "Trusted" else "Trust",
+                                            selected = isTrusted,
+                                            onClick = { onTrustOrBlockTarget(target, TrustRuleKind.ALLOW) },
+                                        )
+                                        CfChip(
+                                            label = if (isBlocked) "Blocked" else "Block",
+                                            selected = isBlocked,
+                                            selectedContainerColor = p.dangerSolidBg,
+                                            selectedContentColor = Color.White,
+                                            onClick = { onTrustOrBlockTarget(target, TrustRuleKind.BLOCK) },
+                                        )
                                     }
-                                }
-                                Surface(
-                                    modifier = Modifier
-                                        .heightIn(min = 40.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .clickable { onTrustOrBlockTarget(target, TrustRuleKind.BLOCK) },
-                                    color = if (isBlocked) p.dangerSolidBg else p.dangerBg,
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                        Text(if (isBlocked) "Blocked" else "Block", color = if (isBlocked) Color.White else p.dangerFg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                            if (idx < report.urlXRay.size - 1) HorizontalDivider(color = p.borderLine)
+                                },
+                            )
+                            if (idx < report.urlXRay.size - 1) GroupDivider()
                         }
                     }
                 }
@@ -876,7 +943,7 @@ private fun ScanResultView(
 
         // FINDINGS LIST
         item {
-            CheckFirstCard {
+            AppCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Detected Signals", style = MaterialTheme.typography.titleMedium, color = p.textMain)
                     if (report.findings.isEmpty()) {
@@ -902,7 +969,7 @@ private fun ScanResultView(
         // SUGGESTED REPLY
         report.suggestedReply?.let { reply ->
             item {
-                CheckFirstCard {
+                AppCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Suggested Clarification Message", style = MaterialTheme.typography.titleMedium, color = p.textMain)
                         Text(reply, fontSize = 13.sp, color = p.textMuted)

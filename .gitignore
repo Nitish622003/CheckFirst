@@ -39,6 +39,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+*.ps1
+*.sh
 
 # Mobile / Capacitor Build Artifacts (for Phase 3)
 android/.gradle/
@@ -58,6 +60,12 @@ ios/App/build/
 *.aab
 *.ipa
 
+# Agent verify scratch logs (safe to delete anytime)
+_verify*.log
+_jdk*.log
+_jlink*.log
+_cleanup.log
+
 # Bundled Offline AI Assets (auto-populated via npm install / prebuild)
 public/models/
 public/ort-wasm/
@@ -65,6 +73,13 @@ public/ocr/
 
 # OS & Editor Files
 .DS_Store
+_qa-g4.xml
+_qa-gs.xml
+_qa-guard.xml
+_qa-guard2.xml
+_qa-guard3.xml
+_qa-ui.xml
+_qa-ui2.xml
 Thumbs.db
 desktop.ini
 .vscode/
@@ -74,3 +89,5 @@ desktop.ini
 *.njsproj
 *.sln
 *.sw?
+*.png
+

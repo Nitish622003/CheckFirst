@@ -17,6 +17,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,6 +104,7 @@ import app.checkfirst.shield.ui.screens.VaultScreen
 import app.checkfirst.shield.ui.state.CheckFirstViewModel
 import app.checkfirst.shield.ui.state.MainTab
 import app.checkfirst.shield.ui.state.ProfileSubView
+import app.checkfirst.shield.ui.theme.CfMotion
 import app.checkfirst.shield.ui.theme.CheckFirstTheme
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
 
@@ -118,7 +120,9 @@ class MainActivity : AppCompatActivity() {
 
         setContent {
             val ui by vm.ui.collectAsStateWithLifecycle()
-            val themeId = ui.snapshot?.preferences?.themeId ?: ThemeId.THEME
+            // Live preview: while the picker is open, paint the previewed theme
+            // without persisting; Done commits, swipe-dismiss rolls back.
+            val themeId = ui.themePreviewId ?: ui.snapshot?.preferences?.themeId ?: ThemeId.THEME
             val flagSecure = ui.nativeShield?.flagSecureEnabled ?: true
 
             LaunchedEffect(ui.ready, themeId, flagSecure) {
@@ -144,13 +148,22 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Auto-relock after 60s in background when a PIN is set (audit P1-1).
+        vm.onAppResumed()
         vm.refreshNativeShield()
         vm.drainNativeAutoCaptures()
     }
 
+    override fun onStop() {
+        super.onStop()
+        vm.onAppBackgrounded()
+    }
+
     private fun promptBiometricUnlock() {
         val manager = BiometricManager.from(this)
-        if (manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK) != BiometricManager.BIOMETRIC_SUCCESS) {
+        // STRONG-only for vault unlock (audit P2-6): WEAK face-class
+        // authenticators are not accepted to open the encrypted Vault.
+        if (manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
             return
         }
         val executor = ContextCompat.getMainExecutor(this)
@@ -180,6 +193,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Unlock CheckFirst")
             .setSubtitle("Verify fingerprint or face to open your private Vault")
             .setNegativeButtonText("Use PIN")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build()
         prompt.authenticate(info)
     }
@@ -223,6 +237,46 @@ private fun CheckFirstRootScreen(
             vm.setTransientBackupPassphrase("")
         }
     }
+    // Voice dictation (2026-12-12): RECORD_AUDIO permission → RecognizerIntent → append to Check input.
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        vm.setDictating(false)
+        if (res.resultCode == Activity.RESULT_OK) {
+            val texts = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+            val transcript = texts?.firstOrNull()?.trim().orEmpty()
+            if (transcript.isNotEmpty()) vm.appendDictatedText(transcript)
+            vm.showMessage(if (transcript.isEmpty()) "No speech recognized — try again." else "Dictated text added.")
+        }
+    }
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            vm.setDictating(false)
+            vm.showMessage("Microphone permission denied — dictation unavailable.")
+        }
+    }
+    fun launchDictation() {
+        if (ui.isDictating) {
+            vm.setDictating(false)
+            return
+        }
+        val ctx = activity
+        val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx, android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+            micPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak your bill, message or link…")
+            putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        }
+        vm.setDictating(true)
+        runCatching { speechLauncher.launch(intent) }
+            .onFailure { vm.setDictating(false); vm.showMessage("Voice input is not available on this device.") }
+    }
+
     val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             vm.restoreBackupFromUri(uri)
@@ -236,7 +290,7 @@ private fun CheckFirstRootScreen(
         val result = snackbarHostState.showSnackbar(
             message = req.message,
             actionLabel = req.undoLabel,
-            duration = SnackbarDuration.Short,
+            duration = SnackbarDuration.Long,
         )
         if (result == SnackbarResult.ActionPerformed) req.onUndo?.invoke()
         vm.clearSnackbar()
@@ -247,8 +301,9 @@ private fun CheckFirstRootScreen(
     }
 
     val biometricHardwareReady = remember(activity) {
+        // STRONG-only availability mirrors promptBiometricUnlock (audit P2-6).
         BiometricManager.from(activity).canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+            BiometricManager.Authenticators.BIOMETRIC_STRONG
         ) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
@@ -257,6 +312,8 @@ private fun CheckFirstRootScreen(
             biometricAvailable = biometricHardwareReady && (ui.snapshot?.preferences?.biometricEnabled ?: true),
             onPinAttempt = vm::verifyPinAsync,
             onRequestBiometric = onTriggerBiometric,
+            lockoutRemainingMs = ui.pinLockoutRemainingMs,
+            attemptsLeft = ui.pinAttemptsLeft,
         )
         return
     }
@@ -264,7 +321,9 @@ private fun CheckFirstRootScreen(
     val inSubView = ui.profileSubView != ProfileSubView.NONE || (ui.activeTab == MainTab.CHECK && (ui.activeReport != null || ui.activeQrResult != null))
     val topBarTitle = when {
         ui.profileSubView == ProfileSubView.OVERVIEW -> "Profile & Settings"
-        ui.profileSubView == ProfileSubView.PERMISSIONS -> "Permissions & Shield"
+        ui.profileSubView == ProfileSubView.PROTECTION -> "Protection & Shield"
+        ui.profileSubView == ProfileSubView.PRIVACY -> "Privacy & Data"
+        ui.profileSubView == ProfileSubView.PERMISSIONS -> "Permissions & Revoke"
         ui.profileSubView == ProfileSubView.BACKUPS -> "Security & Backups"
         ui.activeTab == MainTab.CHECK && (ui.activeReport != null || ui.activeQrResult != null) -> "Scan Result"
         ui.activeTab == MainTab.CHECK -> "CheckFirst"
@@ -298,9 +357,10 @@ private fun CheckFirstRootScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             topBarTitle,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.headlineSmall,
                             fontFamily = JakartaDisplayFont,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = p.textMain,
                         )
                         if (ui.activeTab == MainTab.CHECK && !inSubView) {
                             Surface(
@@ -495,7 +555,8 @@ private fun CheckFirstRootScreen(
                 AnimatedContent(
                     targetState = Triple(ui.profileSubView, ui.activeTab, ui.activeReport != null || ui.activeQrResult != null),
                     transitionSpec = {
-                        fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(140))
+                        fadeIn(animationSpec = CfMotion.emphasizedDecelTween<Float>(320)) togetherWith
+                            fadeOut(animationSpec = CfMotion.emphasizedAccelTween<Float>(180))
                     },
                     label = "screenTransition",
                 ) { (targetSubView, targetTab, _) ->
@@ -516,6 +577,22 @@ private fun CheckFirstRootScreen(
                             },
                             onOpenOnboarding = vm::reopenOnboarding,
                             onRefreshNativeShield = vm::refreshNativeShield,
+                            onToggleFlag = vm::setNativeBooleanFlag,
+                            onToggleAutoFile = vm::setAutoFileEnabled,
+                            onToggleDnsVpn = { enable ->
+                                val ok = MediaAndApkBridge.startOrStopDnsVpn(activity, enable) { consentIntent ->
+                                    vpnConsentLauncher.launch(consentIntent)
+                                }
+                                if (ok) {
+                                    vm.refreshNativeShield()
+                                    vm.showMessage(if (enable) "DNS Shield On" else "DNS Shield Off")
+                                }
+                            },
+                            onSweepScreenshots = vm::sweepScreenshotsNow,
+                            onSaveFeedUrl = vm::setCustomFeedUrl,
+                            onClearHistory = { vm.clearCheckHistory(null) },
+                            onClearDocuments = { vm.deleteDocuments(null) },
+                            onClearDeadlines = { vm.deleteDeadlines(null) },
                         )
                     } else {
                         when (targetTab) {
@@ -544,6 +621,7 @@ private fun CheckFirstRootScreen(
                                 onTrackDeadlines = vm::trackHintsToRadar,
                                 onTrustOrBlockTarget = { target, kind -> vm.addTrustRule(target, kind) },
                                 onToast = vm::showMessage,
+                                onDictate = { launchDictation() },
                             )
 
                             MainTab.RADAR -> RadarScreen(
@@ -611,8 +689,9 @@ private fun CheckFirstRootScreen(
 
     if (ui.showThemeSheet) {
         ChooseThemeBottomSheet(
-            activeTheme = ui.snapshot?.preferences?.themeId ?: ThemeId.THEME,
-            onSelectTheme = vm::selectTheme,
+            activeTheme = ui.themePreviewId ?: ui.snapshot?.preferences?.themeId ?: ThemeId.THEME,
+            onSelectTheme = { vm.previewTheme(it) },
+            onDone = { vm.commitThemePreview() },
             onDismiss = { vm.setThemeSheetVisible(false) },
         )
     }

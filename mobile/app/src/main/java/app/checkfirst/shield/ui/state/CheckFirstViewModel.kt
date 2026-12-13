@@ -16,17 +16,23 @@ import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.domain.DeadlineStatus
 import app.checkfirst.shield.core.domain.DocType
 import app.checkfirst.shield.core.domain.DocumentRecord
-import app.checkfirst.shield.core.domain.ExtractedDeadlineHint
 import app.checkfirst.shield.core.domain.QrInspectionResult
 import app.checkfirst.shield.core.domain.ThemeId
 import app.checkfirst.shield.core.domain.UserTrustLists
+import app.checkfirst.shield.core.engines.AnomalyEngine
+import app.checkfirst.shield.core.engines.AutoFilingEngine
+import app.checkfirst.shield.core.engines.DetectedContentKind
+import app.checkfirst.shield.core.engines.DocumentClassifier
 import app.checkfirst.shield.core.engines.QrGuard
 import app.checkfirst.shield.core.engines.TrustRuleKind
 import app.checkfirst.shield.core.engines.UnifiedAnalyzer
+import app.checkfirst.shield.core.engines.VaultAnomalyAlert
+import app.checkfirst.shield.core.utils.AuthRateLimiter
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.data.CheckFirstRepository
 import app.checkfirst.shield.data.VaultSnapshot
 import app.checkfirst.shield.data.VaultStorageException
+import app.checkfirst.shield.native.DeadlineNotifier
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.native.NativeShieldSnapshot
 import app.checkfirst.shield.native.NativeUrlFastGuard
@@ -43,7 +49,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class MainTab { CHECK, RADAR, GUARD, VAULT }
-enum class ProfileSubView { NONE, OVERVIEW, PERMISSIONS, BACKUPS }
+enum class ProfileSubView { NONE, OVERVIEW, PERMISSIONS, BACKUPS, PROTECTION, PRIVACY }
 
 data class SnackbarRequest(
     val id: Long = System.currentTimeMillis(),
@@ -75,6 +81,11 @@ data class CheckFirstUiState(
     val vaultPinnedOnly: Boolean = false,
     val nativeShield: NativeShieldSnapshot? = null,
     val snackbar: SnackbarRequest? = null,
+    val vaultAnomalies: List<VaultAnomalyAlert> = emptyList(),
+    val pinLockoutRemainingMs: Long = 0L,
+    val pinAttemptsLeft: Int = AuthRateLimiter.DEFAULT_MAX_ATTEMPTS,
+    val isDictating: Boolean = false,
+    val themePreviewId: ThemeId? = null,
 )
 
 class CheckFirstViewModel(application: Application) : AndroidViewModel(application) {
@@ -84,6 +95,14 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     private var pendingIncomingIntent: Intent? = null
     private var transientBackupPassphrase: String = ""
+
+    // Auto-relock (audit P1-1, web parity 60s grace): set when the app leaves
+    // the foreground; a resume after the grace period re-locks if a PIN is set.
+    private var backgroundedAtMs: Long = 0L
+
+    companion object {
+        private const val AUTO_RELOCK_GRACE_MS = 60_000L
+    }
 
     init {
         viewModelScope.launch {
@@ -118,10 +137,36 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun onUnlockedSideEffects() {
+        // Re-arm Radar alarms on every unlock (cheap; covers missed cancel/reschedule paths).
+        DeadlineNotifier.ensureChannel(getApplication())
+        _ui.value.snapshot?.deadlines
+            ?.filter { it.status == DeadlineStatus.ACTIVE && it.deletedAtUtc == null }
+            ?.forEach { DeadlineNotifier.schedule(getApplication(), it) }
         drainNativeAutoCaptures()
         val deferred = pendingIncomingIntent
         pendingIncomingIntent = null
         if (deferred != null) handleIncomingIntent(deferred)
+    }
+
+    /** Called from `MainActivity.onStop` — starts the auto-relock grace clock. */
+    fun onAppBackgrounded() {
+        backgroundedAtMs = System.currentTimeMillis()
+    }
+
+    /**
+     * Called from `MainActivity.onResume` — relocks after the grace period
+     * when a PIN is set (audit P1-1). Intents arriving while locked are
+     * already deferred by [handleIncomingIntent] and replayed on unlock.
+     */
+    fun onAppResumed() {
+        val bgAt = backgroundedAtMs
+        backgroundedAtMs = 0L
+        if (bgAt <= 0L) return
+        if (System.currentTimeMillis() - bgAt < AUTO_RELOCK_GRACE_MS) return
+        val ui = _ui.value
+        if (!ui.ready || ui.isLocked) return
+        if (ui.snapshot?.preferences?.pinHash.isNullOrBlank()) return
+        _ui.update { it.copy(isLocked = true) }
     }
 
     fun selectTab(tab: MainTab) {
@@ -149,7 +194,29 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setThemeSheetVisible(open: Boolean) {
-        _ui.update { it.copy(showThemeSheet = open) }
+        if (!open) {
+            // Leaving the picker: end preview (Done already persisted; swipe-
+            // dismiss without Done rolls back to the persisted theme).
+            val preview = _ui.value.themePreviewId
+            val persisted = _ui.value.snapshot?.preferences?.themeId
+            _ui.update { it.copy(showThemeSheet = false, themePreviewId = null) }
+            if (preview != null && preview != persisted) {
+                val snap = _ui.value.snapshot ?: return
+                _ui.update { it.copy(snapshot = snap.copy(preferences = snap.preferences.copy(themeId = persisted ?: ThemeId.THEME))) }
+            }
+            return
+        }
+        _ui.update { it.copy(showThemeSheet = true) }
+    }
+
+    fun previewTheme(themeId: ThemeId) {
+        _ui.update { it.copy(themePreviewId = themeId) }
+    }
+
+    fun commitThemePreview() {
+        val preview = _ui.value.themePreviewId
+        _ui.update { it.copy(themePreviewId = null, showThemeSheet = false) }
+        if (preview != null) selectTheme(preview)
     }
 
     fun setQrScannerVisible(open: Boolean) {
@@ -177,9 +244,14 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectTheme(themeId: ThemeId) {
+        // Optimistic persist: repaint now, write to Vault async.
+        _ui.update { state ->
+            val snap = state.snapshot ?: return@update state
+            state.copy(snapshot = snap.copy(preferences = snap.preferences.copy(themeId = themeId)))
+        }
         viewModelScope.launch {
             val updated = repo.updatePreferences { it.copy(themeId = themeId) }
-            _ui.update { it.copy(snapshot = updated, showThemeSheet = false) }
+            _ui.update { it.copy(snapshot = updated) }
         }
     }
 
@@ -215,7 +287,12 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         _ui.update { it.copy(activeReport = null, activeQrResult = null, isGatekeeperInterrupt = false) }
     }
 
-    fun runAnalysis(rawText: String = _ui.value.checkInputText, mode: CheckKind? = _ui.value.preferredMode, fromGatekeeper: Boolean = false) {
+    fun runAnalysis(
+        rawText: String = _ui.value.checkInputText,
+        mode: CheckKind? = _ui.value.preferredMode,
+        fromGatekeeper: Boolean = false,
+        allowAutoFile: Boolean = true,
+    ) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) {
             showMessage("Paste text, a link, or scan an item first.")
@@ -232,6 +309,15 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     trustLists = trust,
                 )
             }
+            val snap = _ui.value.snapshot
+            val anomalies = if (snap != null) {
+                AnomalyEngine.detectVaultAnomalies(
+                    candidateText = trimmed,
+                    candidateReport = report,
+                    existingDocs = snap.documents,
+                    existingDeadlines = snap.deadlines,
+                )
+            } else emptyList()
             _ui.update {
                 it.copy(
                     activeTab = MainTab.CHECK,
@@ -240,9 +326,17 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     activeReport = report,
                     activeQrResult = null,
                     isGatekeeperInterrupt = fromGatekeeper,
+                    vaultAnomalies = anomalies,
                 )
             }
             recordHistory(report, trimmed)
+            // Guided auto-file (web parity): file transactional/serviceable items automatically.
+            // External exported intents (SEND/PROCESS_TEXT/VIEW from other apps) pass
+            // allowAutoFile=false — analysis/history only, never silent Vault writes (audit P1-2).
+            val autoFileOn = _ui.value.snapshot?.preferences?.autoFileEnabled ?: true
+            if (allowAutoFile && autoFileOn && !fromGatekeeper) {
+                maybeAutoFile(trimmed, report)
+            }
         }
     }
 
@@ -283,10 +377,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun inspectPickedFileUri(uri: Uri, saveIntoVault: Boolean = false) {
+    fun inspectPickedFileUri(uri: Uri, saveIntoVault: Boolean = false, allowAutoFile: Boolean = true) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             _ui.update { it.copy(isProcessingMedia = true, processingLabel = "Running on-device ML Kit OCR...") }
+            val previewPath = withContext(Dispatchers.IO) { MediaAndApkBridge.savePreviewThumbnail(app, uri) }
             val (name, extracted) = MediaAndApkBridge.extractTextFromFileUri(app, uri)
             _ui.update { it.copy(isProcessingMedia = false, processingLabel = "") }
             if (extracted.isBlank()) {
@@ -294,9 +389,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
             if (saveIntoVault) {
-                saveScannedDocAndReport(extracted, titleHint = name.substringBeforeLast('.'))
+                saveScannedDocAndReport(extracted, titleHint = name.substringBeforeLast('.'), previewPath = previewPath)
             } else {
-                runAnalysis(extracted, _ui.value.preferredMode)
+                // External SEND/VIEW file shares pass allowAutoFile=false (audit P1-2):
+                // OCR + analyze only — never silent Vault writes from another app.
+                runAnalysis(extracted, _ui.value.preferredMode, allowAutoFile = allowAutoFile)
             }
         }
     }
@@ -355,11 +452,20 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     fun saveActiveReportToVault() {
         val rep = _ui.value.activeReport ?: return
         val raw = _ui.value.checkInputText.ifBlank { rep.summary }
-        val docType = when (rep.kind) {
-            CheckKind.BILL_MATH -> if ((rep.mathSummary?.items?.size ?: 0) > 0) DocType.RECEIPT else DocType.BILL
-            CheckKind.FINE_PRINT -> DocType.CONTRACT
-            CheckKind.CARE -> DocType.OTHER
-            CheckKind.SCAM -> DocType.MESSAGE
+        // Classifier-first typing (fixes poster -> bill): only confident bills
+        // with real items become receipts/bills; everything else stays OTHER/MESSAGE.
+        val classification = DocumentClassifier.classify(raw)
+        val docType = when {
+            classification.kind == DetectedContentKind.BILL_OR_RECEIPT && classification.isConfident ->
+                if ((rep.mathSummary?.items?.size ?: 0) > 0) DocType.RECEIPT else AutoFilingEngine.inferDocTypeFromText(raw, rep.kind)
+            classification.kind == DetectedContentKind.TICKET -> DocType.TICKET
+            classification.kind == DetectedContentKind.CONTRACT_OR_TERMS -> DocType.CONTRACT
+            classification.kind == DetectedContentKind.EVENT_OR_POSTER -> DocType.OTHER
+            classification.kind == DetectedContentKind.UNKNOWN -> DocType.OTHER
+            rep.kind == CheckKind.BILL_MATH && (rep.mathSummary?.items?.isNotEmpty() == true) -> DocType.RECEIPT
+            rep.kind == CheckKind.FINE_PRINT -> DocType.CONTRACT
+            rep.kind == CheckKind.CARE -> DocType.OTHER
+            else -> DocType.MESSAGE
         }
         val title = rep.mathSummary?.items?.firstOrNull()?.label ?: rep.headline
         val amount = rep.mathSummary?.expectedTotalMinor
@@ -382,20 +488,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun ExtractedDeadlineHint.toDeadlineRecord(nowUtc: String): DeadlineRecord = DeadlineRecord(
-        id = Formatters.newId(),
-        deadlineType = deadlineType,
-        title = title,
-        merchant = merchant,
-        amountMinor = amountMinor,
-        currency = currency,
-        billingCycle = billingCycle,
-        dueAtUtc = dueAtUtc,
-        createdAtUtc = nowUtc,
-        updatedAtUtc = nowUtc,
-    )
-
-    private suspend fun saveScannedDocAndReport(text: String, titleHint: String) {
+    private suspend fun saveScannedDocAndReport(text: String, titleHint: String, previewPath: String? = null) {
         val app = getApplication<Application>()
         val trust = _ui.value.snapshot?.trustLists ?: UserTrustLists()
         val rep = withContext(Dispatchers.Default) {
@@ -406,10 +499,21 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 trustLists = trust,
             )
         }
-        val docType = when (rep.kind) {
-            CheckKind.BILL_MATH -> DocType.BILL
-            CheckKind.FINE_PRINT -> DocType.CONTRACT
-            else -> DocType.RECEIPT
+        // Classifier-first typing for scanned files: never default posters to RECEIPT.
+        val classification = DocumentClassifier.classify(text)
+        val docType = when {
+            classification.kind == DetectedContentKind.BILL_OR_RECEIPT && classification.isConfident -> {
+                val inferred = AutoFilingEngine.inferDocTypeFromText(text, rep.kind)
+                if (inferred == DocType.BILL || inferred == DocType.RECEIPT) inferred else DocType.RECEIPT
+            }
+            classification.kind == DetectedContentKind.TICKET -> DocType.TICKET
+            classification.kind == DetectedContentKind.CONTRACT_OR_TERMS -> DocType.CONTRACT
+            classification.kind == DetectedContentKind.EVENT_OR_POSTER -> DocType.OTHER
+            classification.kind == DetectedContentKind.UNKNOWN -> DocType.OTHER
+            rep.kind == CheckKind.BILL_MATH && (rep.mathSummary?.items?.isNotEmpty() == true) -> DocType.RECEIPT
+            rep.kind == CheckKind.FINE_PRINT -> DocType.CONTRACT
+            rep.kind == CheckKind.CARE -> DocType.OTHER
+            else -> DocType.OTHER
         }
         val now = Formatters.nowUtcIso()
         val doc = DocumentRecord(
@@ -421,28 +525,82 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             currency = rep.mathSummary?.currency ?: "INR",
             createdAtUtc = now,
             updatedAtUtc = now,
+            previewPath = previewPath,
         )
-        val deadlines = rep.deadlineHints.map { it.toDeadlineRecord(now) }
+        val deadlines = AutoFilingEngine.buildAutoDeadlines(rep, doc.id, _ui.value.snapshot?.deadlines.orEmpty(), text)
         val snap = repo.saveDocumentAndDeadlines(doc, deadlines)
+        deadlines.forEach { DeadlineNotifier.schedule(app, it) }
         _ui.update { it.copy(snapshot = snap) }
-        showMessage("Extracted & saved to Vault${if (deadlines.isNotEmpty()) " (+${deadlines.size} Radar reminder)" else ""}.")
+        val kindLabel = DocumentClassifier.friendlyLabel(classification)
+        val confLabel = DocumentClassifier.confidenceLabel(classification)
+        showMessage(
+            "Saved to Vault as $kindLabel ($confLabel)" +
+                if (deadlines.isNotEmpty()) " (+${deadlines.size} Radar reminder)" else "" +
+                if (classification.needsReview) " — please review the extracted text." else "."
+        )
     }
 
     fun trackHintsToRadar() {
         val rep = _ui.value.activeReport ?: return
-        if (rep.deadlineHints.isEmpty()) return
-        val now = Formatters.nowUtcIso()
-        val records = rep.deadlineHints.map { it.toDeadlineRecord(now) }
+        val snap0 = _ui.value.snapshot ?: return
+        val records = AutoFilingEngine.buildAutoDeadlines(rep, null, snap0.deadlines, _ui.value.checkInputText)
+        if (records.isEmpty()) {
+            showMessage("Those reminders are already tracked in Radar.")
+            return
+        }
         viewModelScope.launch {
             val snap = repo.saveDeadlines(records)
+            records.forEach { DeadlineNotifier.schedule(getApplication(), it) }
             _ui.update { it.copy(snapshot = snap) }
             showMessage("Added ${records.size} reminder${if (records.size == 1) "" else "s"} to Radar.")
         }
     }
 
+    /**
+     * Web-parity guided auto-file: dedupe vs Vault, scam-excluding decision,
+     * then save doc + deadlines atomically with alarm scheduling.
+     */
+    private suspend fun maybeAutoFile(text: String, report: AnalysisReport) {
+        val snap = _ui.value.snapshot ?: return
+        if (AutoFilingEngine.hasMatchingDocument(snap.documents, text)) return
+        val decision = AutoFilingEngine.shouldAutoFileAnalysis(text, report)
+        if (!decision.shouldSaveDocument && !decision.shouldTrackDeadlines) {
+            // Honest feedback instead of silent/random behaviour: tell the user
+            // WHY nothing was filed (poster / unknown / no bill lines).
+            decision.reviewReason?.let { reason -> showMessage(reason) }
+            return
+        }
+        var docId: String? = null
+        var doc: DocumentRecord? = null
+        if (decision.shouldSaveDocument) {
+            doc = AutoFilingEngine.buildAutoVaultDocument(text, report, decision)
+            docId = doc.id
+        }
+        val newDeadlines = if (decision.shouldTrackDeadlines) {
+            AutoFilingEngine.buildAutoDeadlines(report, docId, snap.deadlines, text)
+        } else emptyList()
+        val updated = when {
+            doc != null && newDeadlines.isNotEmpty() -> repo.saveDocumentAndDeadlines(doc, newDeadlines)
+            doc != null -> repo.saveDocument(doc)
+            newDeadlines.isNotEmpty() -> repo.saveDeadlines(newDeadlines)
+            else -> return
+        }
+        newDeadlines.forEach { DeadlineNotifier.schedule(getApplication(), it) }
+        _ui.update { it.copy(snapshot = updated) }
+        val parts = mutableListOf<String>()
+        if (doc != null) parts += "1 Vault item"
+        if (newDeadlines.isNotEmpty()) parts += "${newDeadlines.size} Radar reminder${if (newDeadlines.size == 1) "" else "s"}"
+        showMessage("Auto-filed: ${parts.joinToString(" + ")}.")
+    }
+
     fun saveDeadline(dl: DeadlineRecord) {
         viewModelScope.launch {
             val snap = repo.saveDeadline(dl)
+            if (dl.status == DeadlineStatus.ACTIVE && dl.deletedAtUtc == null) {
+                DeadlineNotifier.schedule(getApplication(), dl)
+            } else {
+                DeadlineNotifier.cancel(getApplication(), dl.id)
+            }
             _ui.update { it.copy(snapshot = snap) }
             showMessage("Reminder saved to Radar.")
         }
@@ -452,6 +610,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         val next = if (dl.status == DeadlineStatus.DONE) DeadlineStatus.ACTIVE else DeadlineStatus.DONE
         viewModelScope.launch {
             val snap = repo.updateDeadlineStatus(dl.id, next)
+            if (next == DeadlineStatus.ACTIVE) {
+                DeadlineNotifier.schedule(getApplication(), dl.copy(status = next))
+            } else {
+                DeadlineNotifier.cancel(getApplication(), dl.id)
+            }
             _ui.update { it.copy(snapshot = snap) }
             showMessage(if (next == DeadlineStatus.DONE) "Marked \"${dl.title}\" done." else "Reopened \"${dl.title}\".")
         }
@@ -460,11 +623,14 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     fun deleteDeadlines(ids: Set<String>? = null) {
         viewModelScope.launch {
             val (deletedIds, snap) = repo.softDeleteDeadlines(ids)
+            deletedIds.forEach { DeadlineNotifier.cancel(getApplication(), it) }
             _ui.update { it.copy(snapshot = snap) }
             if (deletedIds.isNotEmpty()) {
                 showMessage("Removed ${deletedIds.size} reminder${if (deletedIds.size == 1) "" else "s"}", "Undo") {
                     viewModelScope.launch {
                         val restored = repo.restoreDeadlines(deletedIds)
+                        restored.deadlines.filter { it.id in deletedIds && it.status == DeadlineStatus.ACTIVE }
+                            .forEach { DeadlineNotifier.schedule(getApplication(), it) }
                         _ui.update { it.copy(snapshot = restored) }
                     }
                 }
@@ -541,6 +707,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         NativeUrlFastGuard.prefs(app).edit().putBoolean(key, value).apply()
         if (key == NativeUrlFastGuard.KEY_SCREENSHOT_WATCHER) {
             if (value) ScreenshotWatcherWorker.schedulePeriodic(app) else ScreenshotWatcherWorker.cancelPeriodic(app)
+            if (!value) NativeUrlFastGuard.prefs(app).edit().remove(NativeUrlFastGuard.KEY_AUTO_QUEUE).apply()
         }
         if (key == NativeUrlFastGuard.KEY_FEED_SYNC) {
             if (value) ThreatFeedSyncWorker.scheduleDaily(app) else ThreatFeedSyncWorker.cancel(app)
@@ -599,6 +766,15 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     if (item.kind == "screenshot_ocr") {
                         saveScannedDocAndReport(item.text, item.title)
                     } else {
+                        val rep = withContext(Dispatchers.Default) {
+                            UnifiedAnalyzer.analyze(
+                                rawText = item.text,
+                                preferredKind = CheckKind.SCAM,
+                                isKnownThreatDomain = { NativeUrlFastGuard.isHostBlocked(app, it) },
+                                trustLists = _ui.value.snapshot?.trustLists ?: UserTrustLists(),
+                            )
+                        }
+                        maybeAutoFile(item.text, rep)
                         runAnalysis(item.text, CheckKind.SCAM)
                     }
                 }
@@ -609,20 +785,59 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun verifyPinAsync(pin: String, onResult: (Boolean) -> Unit) {
+        val app = getApplication<Application>()
         val hash = _ui.value.snapshot?.preferences?.pinHash
         viewModelScope.launch {
+            val state0 = AuthRateLimiter.getState(app)
+            if (state0.locked) {
+                _ui.update {
+                    it.copy(
+                        pinLockoutRemainingMs = state0.remainingMs,
+                        pinAttemptsLeft = 0,
+                    )
+                }
+                showMessage(AuthRateLimiter.buildAttemptFailureMessage("Incorrect PIN.", state0))
+                onResult(false)
+                return@launch
+            }
             val ok = withContext(Dispatchers.Default) { VaultBackupCrypto.verifyPin(pin, hash) }
             if (ok) {
-                _ui.update { it.copy(isLocked = false) }
+                AuthRateLimiter.reset(app)
+                _ui.update { it.copy(isLocked = false, pinLockoutRemainingMs = 0L, pinAttemptsLeft = AuthRateLimiter.DEFAULT_MAX_ATTEMPTS) }
                 onUnlockedSideEffects()
+            } else {
+                val state = AuthRateLimiter.recordFailedAttempt(app)
+                _ui.update {
+                    it.copy(
+                        pinLockoutRemainingMs = state.remainingMs,
+                        pinAttemptsLeft = state.remainingAttempts,
+                    )
+                }
+                showMessage(AuthRateLimiter.buildAttemptFailureMessage("Incorrect PIN.", state))
             }
             onResult(ok)
         }
     }
 
     fun unlockWithBiometric() {
-        _ui.update { it.copy(isLocked = false) }
+        // Defense-in-depth (audit P2-6): only a PIN-protected, biometric-enabled
+        // vault may be biometric-unlocked; never bypass an absent PIN.
+        val prefs = _ui.value.snapshot?.preferences ?: return
+        if (prefs.pinHash.isNullOrBlank() || !prefs.biometricEnabled) return
+        AuthRateLimiter.reset(getApplication())
+        _ui.update { it.copy(isLocked = false, pinLockoutRemainingMs = 0L, pinAttemptsLeft = AuthRateLimiter.DEFAULT_MAX_ATTEMPTS) }
         onUnlockedSideEffects()
+    }
+
+    fun appendDictatedText(transcript: String) {
+        val clean = transcript.trim()
+        if (clean.isEmpty()) return
+        val cur = _ui.value.checkInputText
+        _ui.update { it.copy(checkInputText = if (cur.isBlank()) clean else "$cur\n$clean", isDictating = false) }
+    }
+
+    fun setDictating(active: Boolean) {
+        _ui.update { it.copy(isDictating = active) }
     }
 
     fun setAppPin(pin: String?) {
@@ -716,10 +931,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
                 if (data.scheme == "checkfirst" && data.host == "action") {
+                    // External deep links are navigation hints only (audit P3-12):
+                    // never route into Vault, and never while locked (deferred above).
                     when (data.getQueryParameter("tab")) {
                         "radar" -> selectTab(MainTab.RADAR)
                         "guard", "shield" -> selectTab(MainTab.GUARD)
-                        "vault" -> selectTab(MainTab.VAULT)
                         else -> selectTab(MainTab.CHECK)
                     }
                     when (data.getQueryParameter("tool")) {
@@ -732,14 +948,14 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 if (mime == "application/vnd.android.package-archive") {
                     inspectPickedApkUri(data)
                 } else {
-                    runAnalysis(data.toString(), CheckKind.SCAM, fromGatekeeper = fromGatekeeper)
+                    runAnalysis(data.toString(), CheckKind.SCAM, fromGatekeeper = fromGatekeeper, allowAutoFile = false)
                 }
             }
             Intent.ACTION_SEND -> {
                 val mime = intent.type.orEmpty()
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)
                 if (!text.isNullOrBlank()) {
-                    runAnalysis(text, null)
+                    runAnalysis(text, null, allowAutoFile = false)
                     return
                 }
                 val streamUri = if (Build.VERSION.SDK_INT >= 33) {
@@ -749,11 +965,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 } ?: return
                 if (mime == "application/vnd.android.package-archive") inspectPickedApkUri(streamUri)
-                else inspectPickedFileUri(streamUri, saveIntoVault = false)
+                else inspectPickedFileUri(streamUri, saveIntoVault = false, allowAutoFile = false)
             }
             Intent.ACTION_PROCESS_TEXT -> {
                 val sel = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
-                if (!sel.isNullOrBlank()) runAnalysis(sel, null)
+                if (!sel.isNullOrBlank()) runAnalysis(sel, null, allowAutoFile = false)
             }
         }
     }

@@ -16,27 +16,36 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhonelinkLock
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,7 +87,16 @@ import androidx.compose.ui.unit.sp
 import app.checkfirst.shield.core.domain.ThemeCatalog
 import app.checkfirst.shield.core.domain.ThemeId
 import app.checkfirst.shield.native.MediaAndApkBridge
+import app.checkfirst.shield.native.NativeUrlFastGuard
+import app.checkfirst.shield.ui.components.CfIconTile
+import app.checkfirst.shield.ui.components.CfTextField
 import app.checkfirst.shield.ui.components.CheckFirstCard
+import app.checkfirst.shield.ui.components.ConfirmClearAction
+import app.checkfirst.shield.ui.components.GroupDivider
+import app.checkfirst.shield.ui.components.GroupedCard
+import app.checkfirst.shield.ui.components.ListRow
+import app.checkfirst.shield.ui.components.ScreenScaffold
+import app.checkfirst.shield.ui.components.SheetScaffold
 import app.checkfirst.shield.ui.state.CheckFirstUiState
 import app.checkfirst.shield.ui.state.ProfileSubView
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
@@ -92,8 +110,12 @@ fun ProfileBottomSheet(
 ) {
     val p = LocalCheckFirstPalette.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.card) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    SheetScaffold(
+        onDismiss = onDismiss,
+        sheetState = sheetState,
+        title = "Local Profile",
+        subtitle = "Offline Keystore Vault",
+    ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = p.accent, modifier = Modifier.size(44.dp)) {
                     Box(contentAlignment = Alignment.Center) {
@@ -101,8 +123,8 @@ fun ProfileBottomSheet(
                     }
                 }
                 Column {
-                    Text("Local Profile", style = MaterialTheme.typography.titleMedium, color = p.textMain)
-                    Text("Offline Keystore Vault", fontSize = 12.sp, color = p.textMuted)
+                    Text("CheckFirst stays on this device", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                    Text("No account or cloud sync is required.", fontSize = 12.sp, color = p.textMuted)
                 }
             }
             Surface(
@@ -131,7 +153,6 @@ fun ProfileBottomSheet(
                     Text("Settings & Security", fontWeight = FontWeight.SemiBold, color = p.accent)
                 }
             }
-        }
     }
 }
 
@@ -140,26 +161,32 @@ fun ProfileBottomSheet(
 fun ChooseThemeBottomSheet(
     activeTheme: ThemeId,
     onSelectTheme: (ThemeId) -> Unit,
+    onDone: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val p = LocalCheckFirstPalette.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.card) {
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-            contentPadding = PaddingValues(bottom = 32.dp),
+    SheetScaffold(
+        onDismiss = onDismiss,
+        sheetState = sheetState,
+        title = "Choose Theme",
+        subtitle = "${ThemeCatalog.ALL.size} styles · tap to preview live",
+        trailing = {
+            Button(
+                onClick = onDone,
+                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
+            ) { Text("Done") }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
-                Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Palette, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
-                        Text("Choose Theme", style = MaterialTheme.typography.titleMedium, color = p.textMain)
-                    }
-                    Text("${ThemeCatalog.ALL.size} styles", fontSize = 12.sp, color = p.textMuted)
-                }
-            }
-            items(ThemeCatalog.ALL, key = { it.id.wireId }) { meta ->
+            ThemeCatalog.ALL.forEach { meta ->
                 val isSelected = meta.id == activeTheme
                 Surface(
                     modifier = Modifier
@@ -173,6 +200,7 @@ fun ChooseThemeBottomSheet(
                 ) {
                     Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            val sw = meta.swatches
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = p.subtle,
@@ -180,12 +208,12 @@ fun ChooseThemeBottomSheet(
                             ) {
                                 Column(modifier = Modifier.padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(meta.swatches[0])))
-                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(meta.swatches[1])))
+                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(sw.getOrElse(0) { 0xFF808080 })))
+                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(sw.getOrElse(1) { 0xFF808080 })))
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(meta.swatches[2])))
-                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(meta.swatches[3])))
+                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(sw.getOrElse(2) { 0xFF808080 })))
+                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(sw.getOrElse(3) { 0xFF808080 })))
                                     }
                                 }
                             }
@@ -224,6 +252,14 @@ fun ProfileSettingsScreen(
     onRestoreBackup: (String) -> Unit,
     onOpenOnboarding: () -> Unit,
     onRefreshNativeShield: () -> Unit,
+    onToggleFlag: (String, Boolean, String) -> Unit = { _, _, _ -> },
+    onToggleAutoFile: (Boolean) -> Unit = {},
+    onToggleDnsVpn: (Boolean) -> Unit = {},
+    onSweepScreenshots: () -> Unit = {},
+    onSaveFeedUrl: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {},
+    onClearDocuments: () -> Unit = {},
+    onClearDeadlines: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -234,46 +270,229 @@ fun ProfileSettingsScreen(
     var backupPassphrase by remember { mutableStateOf("") }
     var passphraseVisible by remember { mutableStateOf(false) }
     var confirmRemovePin by remember { mutableStateOf(false) }
+    var feedUrlDraft by remember(native?.feedUrl) { mutableStateOf(native?.feedUrl.orEmpty()) }
 
     DisposableEffect(Unit) {
         onDispose { backupPassphrase = "" }
     }
 
-    val mediaPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val mediaPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         onRefreshNativeShield()
-        if (!granted) MediaAndApkBridge.openAppDetailsSettings(context)
+        if (results.values.any { !it }) MediaAndApkBridge.openAppDetailsSettings(context)
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().imePadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    val cameraMicPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        onRefreshNativeShield()
+    }
+
+    fun requestPermissions(permissions: Array<String>) {
+        cameraMicPermLauncher.launch(permissions)
+    }
+
+    val mediaPerm: String = if (Build.VERSION.SDK_INT >= 33) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    val notifPerm: String = Manifest.permission.POST_NOTIFICATIONS
+
+    ScreenScaffold(bottom = 36.dp) {
         when (ui.profileSubView) {
             ProfileSubView.PERMISSIONS -> {
                 item { Text("Native Android Permissions", style = MaterialTheme.typography.titleLarge, color = p.textMain) }
                 item {
-                    CheckFirstCard {
+                    Text(
+                        "Android controls special access (default apps, notification access, VPN). Tap Revoke / Manage to turn those off in system settings. Runtime permissions (camera, mic, photos, notifications) can be granted here or revoked in App info.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = p.textMuted,
+                    )
+                }
+                item {
+                    GroupedCard {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PermissionStatusRow("Default Link App", native?.isDefaultBrowserRole == true) {
-                                (context as? Activity)?.let { MediaAndApkBridge.openDefaultLinkHandlerSettings(it) }
+                            PermissionStatusRow(
+                                title = "Default Link App",
+                                detail = "Opens tapped links through CheckFirst first",
+                                granted = native?.isDefaultBrowserRole == true,
+                                onGrantOrRevoke = { (context as? Activity)?.let { MediaAndApkBridge.openDefaultLinkHandlerSettings(it) } },
+                            )
+                            GroupDivider()
+                            PermissionStatusRow(
+                                title = "Alert Guard Notification Access",
+                                detail = "Screens WhatsApp/SMS alerts privately in RAM",
+                                granted = native?.notificationAccessGranted == true,
+                                onGrantOrRevoke = { MediaAndApkBridge.openNotificationListenerSettings(context) },
+                            )
+                            GroupDivider()
+                            PermissionStatusRow(
+                                title = "Photos & Media (Screenshot OCR)",
+                                detail = "Lets Screenshot Auto-Scan read recent screenshots",
+                                granted = native?.mediaPermissionGranted == true,
+                                onGrantOrRevoke = {
+                                    if (native?.mediaPermissionGranted == true) MediaAndApkBridge.openAppDetailsSettings(context)
+                                    else mediaPermLauncher.launch(arrayOf(mediaPerm))
+                                },
+                            )
+                            GroupDivider()
+                            PermissionStatusRow(
+                                title = "Camera (QR Scan)",
+                                detail = "Live QR scanning in Check",
+                                granted = native?.cameraPermissionGranted == true,
+                                onGrantOrRevoke = {
+                                    if (native?.cameraPermissionGranted == true) MediaAndApkBridge.openAppDetailsSettings(context)
+                                    else requestPermissions(arrayOf(Manifest.permission.CAMERA))
+                                },
+                            )
+                            GroupDivider()
+                            PermissionStatusRow(
+                                title = "Microphone (Dictation)",
+                                detail = "Voice-to-text in Check",
+                                granted = native?.micPermissionGranted == true,
+                                onGrantOrRevoke = {
+                                    if (native?.micPermissionGranted == true) MediaAndApkBridge.openAppDetailsSettings(context)
+                                    else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                },
+                            )
+                            GroupDivider()
+                            PermissionStatusRow(
+                                title = "App Notifications",
+                                detail = "Radar due-soon reminders",
+                                granted = native?.notificationsGranted ?: true,
+                                onGrantOrRevoke = {
+                                    if (native?.notificationsGranted == true) MediaAndApkBridge.openNotificationSettings(context)
+                                    else requestPermissions(arrayOf(notifPerm))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            ProfileSubView.PROTECTION -> {
+                item { Text("Protection & Shield", style = MaterialTheme.typography.titleLarge, color = p.textMain) }
+                item {
+                    GroupedCard {
+                        Column {
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.Wifi,
+                                title = "DNS Scam Blocker",
+                                subtitle = "Blocks scam sites on-device via local loopback VPN",
+                                checked = native?.dnsActive == true,
+                                onCheckedChange = onToggleDnsVpn,
+                            )
+                            GroupDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.PhonelinkLock,
+                                title = "Safe-Link Relay",
+                                subtitle = "Checks tapped links before opening a browser",
+                                checked = native?.silentPassEnabled ?: true,
+                                onCheckedChange = { onToggleFlag(NativeUrlFastGuard.KEY_SILENT_PASS, it, if (it) "Safe-Link Relay On" else "Safe-Link Relay Off") },
+                            )
+                            GroupDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.NotificationsActive,
+                                title = "Notification Guard",
+                                subtitle = "Screens WhatsApp/SMS alerts privately in RAM",
+                                checked = native?.notifScannerEnabled ?: false,
+                                onCheckedChange = { onToggleFlag(NativeUrlFastGuard.KEY_NOTIF_SCANNER, it, if (it) "Notification Guard On" else "Notification Guard Off") },
+                            )
+                            GroupDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.CameraAlt,
+                                title = "Screenshot Auto-Scan",
+                                subtitle = "Extracts bills & trial dates via ML Kit OCR",
+                                checked = native?.screenshotWatcherEnabled ?: false,
+                                onCheckedChange = { onToggleFlag(NativeUrlFastGuard.KEY_SCREENSHOT_WATCHER, it, if (it) "Screenshot Auto-Scan On" else "Screenshot Auto-Scan Off") },
+                            )
+                            GroupDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.Refresh,
+                                title = "Threat-Feed Sync",
+                                subtitle = "${native?.verifiedFeedCount ?: 297} signed domains verified · daily background update",
+                                checked = native?.feedSyncEnabled ?: true,
+                                onCheckedChange = { onToggleFlag(NativeUrlFastGuard.KEY_FEED_SYNC, it, if (it) "Threat-Feed Sync On" else "Threat-Feed Sync Off") },
+                            )
+                        }
+                    }
+                }
+                item {
+                    GroupedCard {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Custom signed threat feed", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                CfTextField(
+                                    value = feedUrlDraft,
+                                    onValueChange = { feedUrlDraft = it },
+                                    label = { Text("HTTPS feed URL (optional)") },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = { onSaveFeedUrl(feedUrlDraft) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
+                                ) { Text("Save") }
                             }
-                            HorizontalDivider(color = p.borderLine)
-                            PermissionStatusRow("Alert Guard Notification Access", native?.notificationAccessGranted == true) {
-                                MediaAndApkBridge.openNotificationListenerSettings(context)
+                            OutlinedButton(onClick = onSweepScreenshots, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Scan Screenshots Now")
                             }
-                            HorizontalDivider(color = p.borderLine)
-                            PermissionStatusRow("Photos & Media (Screenshot OCR)", native?.mediaPermissionGranted == true) {
-                                if (native?.mediaPermissionGranted == true) {
-                                    MediaAndApkBridge.openAppDetailsSettings(context)
-                                } else {
-                                    val perm = if (Build.VERSION.SDK_INT >= 33) {
-                                        Manifest.permission.READ_MEDIA_IMAGES
-                                    } else {
-                                        Manifest.permission.READ_EXTERNAL_STORAGE
-                                    }
-                                    mediaPermLauncher.launch(perm)
-                                }
+                        }
+                    }
+                }
+            }
+
+            ProfileSubView.PRIVACY -> {
+                item { Text("Privacy & Data", style = MaterialTheme.typography.titleLarge, color = p.textMain) }
+                item {
+                    GroupedCard {
+                        Column {
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.Bolt,
+                                title = "Auto-Save Bills & Dates",
+                                subtitle = "Files scanned receipts & trials into Vault automatically",
+                                checked = prefs?.autoFileEnabled ?: true,
+                                onCheckedChange = onToggleAutoFile,
+                            )
+                            GroupDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.PrivacyTip,
+                                title = "Screen Privacy Lock",
+                                subtitle = "Hides CheckFirst in Android recents (FLAG_SECURE)",
+                                checked = native?.flagSecureEnabled ?: true,
+                                onCheckedChange = { onToggleFlag(NativeUrlFastGuard.KEY_FLAG_SECURE, it, if (it) "Screen Privacy Lock On" else "Screen Privacy Lock Off") },
+                            )
+                        }
+                    }
+                }
+                item {
+                    val docCount = ui.snapshot?.documents.orEmpty().count { it.deletedAtUtc == null }
+                    val dlCount = ui.snapshot?.deadlines.orEmpty().count { it.deletedAtUtc == null }
+                    val histCount = ui.snapshot?.checkHistory.orEmpty().count { it.deletedAtUtc == null }
+                    GroupedCard {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Your data on this device", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                            Text("$docCount Vault documents · $dlCount Radar reminders · $histCount checks on record", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                            Text("Clears are confirmed and reversible with Undo where available. Export an encrypted backup first if you need a copy.", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ConfirmClearAction(
+                                    label = "Clear Checks",
+                                    dialogTitle = "Clear Check History?",
+                                    dialogMessage = "Removes $histCount entries from Recent Checks. You can Undo right after.",
+                                    onConfirm = onClearHistory,
+                                )
+                                ConfirmClearAction(
+                                    label = "Clear Vault",
+                                    dialogTitle = "Clear Vault?",
+                                    dialogMessage = "Removes $docCount documents from your Vault. Temporary Undo is offered.",
+                                    onConfirm = onClearDocuments,
+                                )
+                                ConfirmClearAction(
+                                    label = "Clear Radar",
+                                    dialogTitle = "Clear Radar?",
+                                    dialogMessage = "Removes $dlCount reminders. Temporary Undo is offered.",
+                                    onConfirm = onClearDeadlines,
+                                )
                             }
                         }
                     }
@@ -283,21 +502,20 @@ fun ProfileSettingsScreen(
             ProfileSubView.BACKUPS -> {
                 item { Text("App PIN & Encrypted Backups", style = MaterialTheme.typography.titleLarge, color = p.textMain) }
                 item {
-                    CheckFirstCard {
+                    GroupedCard {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = p.accent)
                                 Text(if (prefs?.pinHash != null) "App PIN Lock Active" else "Set Local App PIN (4–8 digits)", fontWeight = FontWeight.SemiBold, color = p.textMain)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
+                                CfTextField(
                                     value = pinDraft,
                                     onValueChange = { pinDraft = it.filter { c -> c.isDigit() }.take(8) },
                                     label = { Text("PIN (4–8 digits)") },
                                     visualTransformation = PasswordVisualTransformation(),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                     modifier = Modifier.weight(1f),
-                                    singleLine = true,
                                 )
                                 Button(
                                     enabled = pinDraft.length >= 4,
@@ -307,7 +525,7 @@ fun ProfileSettingsScreen(
                             if (prefs?.pinHash != null) {
                                 TextButton(onClick = { confirmRemovePin = true }) { Text("Remove PIN Lock", color = p.dangerFg) }
                             }
-                            HorizontalDivider(color = p.borderLine)
+                            GroupDivider()
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = p.accent)
@@ -316,16 +534,16 @@ fun ProfileSettingsScreen(
                                         Text("Hardware-backed Android BiometricPrompt", fontSize = 12.sp, color = p.textMuted)
                                     }
                                 }
-                                Switch(checked = prefs?.biometricEnabled ?: true, onCheckedChange = onToggleBiometric)
+                                app.checkfirst.shield.ui.components.CfSwitch(checked = prefs?.biometricEnabled ?: true, onCheckedChange = onToggleBiometric)
                             }
                         }
                     }
                 }
                 item {
-                    CheckFirstCard {
+                    GroupedCard {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("PBKDF2 AES-256-GCM .vaultbak", style = MaterialTheme.typography.titleMedium, color = p.textMain)
-                            OutlinedTextField(
+                            CfTextField(
                                 value = backupPassphrase,
                                 onValueChange = { backupPassphrase = it },
                                 label = { Text("Backup passphrase (min 4 chars)") },
@@ -340,7 +558,6 @@ fun ProfileSettingsScreen(
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
@@ -378,17 +595,46 @@ fun ProfileSettingsScreen(
 
             else -> {
                 item {
-                    CheckFirstCard {
+                    GroupedCard {
                         Column {
-                            SettingsNavRow(Icons.Rounded.Palette, "Appearance & Theme", "${ThemeCatalog.metaFor(prefs?.themeId ?: ThemeId.THEME).name} · ${ThemeCatalog.ALL.size} styles", onOpenThemeSheet)
-                            HorizontalDivider(color = p.borderLine)
+                            SettingsNavRow(Icons.Rounded.Palette, "Appearance & Theme", "${ThemeCatalog.metaFor(prefs?.themeId ?: ThemeId.THEME).name} · ${ThemeCatalog.ALL.size} styles · live preview") { onOpenThemeSheet() }
+                            GroupDivider()
+                            SettingsNavRow(Icons.Rounded.Shield, "Protection & Shield", "DNS shield, Safe-Link Relay, Notification Guard, Screenshot Auto-Scan, Threat-Feed Sync") {
+                                onNavigateSub(ProfileSubView.PROTECTION)
+                            }
+                            GroupDivider()
+                            SettingsNavRow(Icons.Rounded.PrivacyTip, "Privacy & Data", "Auto-save, Screen Privacy Lock, clear checks / Vault / Radar") {
+                                onNavigateSub(ProfileSubView.PRIVACY)
+                            }
+                            GroupDivider()
                             SettingsNavRow(Icons.Rounded.Lock, "Security & Backups", "App PIN, Fingerprint & .vaultbak export") {
                                 onNavigateSub(ProfileSubView.BACKUPS)
                             }
-                            HorizontalDivider(color = p.borderLine)
-                            SettingsNavRow(Icons.Rounded.Shield, "Permissions & Shield", "Link Gatekeeper, Alert Guard & Media access") {
+                            GroupDivider()
+                            SettingsNavRow(Icons.Rounded.Settings, "Permissions & Revoke", "Default apps, media, camera, mic, notifications — grant or revoke") {
                                 onNavigateSub(ProfileSubView.PERMISSIONS)
                             }
+                        }
+                    }
+                }
+                item {
+                    val docCount = ui.snapshot?.documents.orEmpty().count { it.deletedAtUtc == null }
+                    val dlCount = ui.snapshot?.deadlines.orEmpty().count { it.deletedAtUtc == null }
+                    val histCount = ui.snapshot?.checkHistory.orEmpty().count { it.deletedAtUtc == null }
+                    GroupedCard {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("On this device", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                            Text("$docCount documents · $dlCount reminders · $histCount checks", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                            Text(
+                                if (prefs?.pinHash != null) "PIN lock active" else "No PIN set — anyone with your phone can open CheckFirst",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (prefs?.pinHash != null) p.safeFg else p.warnFg,
+                            )
+                            Text(
+                                "${native?.verifiedFeedCount ?: 297} signed threat domains · offline seed list active",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.textMuted,
+                            )
                         }
                     }
                 }
@@ -402,6 +648,8 @@ fun ProfileSettingsScreen(
     }
 
     if (confirmRemovePin) {
+        // ThemedSurface: dialog window must track the live palette/scheme.
+        app.checkfirst.shield.ui.components.ThemedSurface {
         AlertDialog(
             onDismissRequest = { confirmRemovePin = false },
             containerColor = p.card,
@@ -410,13 +658,14 @@ fun ProfileSettingsScreen(
             confirmButton = {
                 Button(
                     onClick = { confirmRemovePin = false; onSetPin(null) },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerSolidBg, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.dangerSolidBg, contentColor = p.accentInk),
                 ) { Text("Remove PIN") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRemovePin = false }) { Text("Cancel", color = p.textMuted) }
             },
         )
+        }
     }
 }
 
@@ -428,34 +677,69 @@ private fun SettingsNavRow(
     onClick: () -> Unit,
 ) {
     val p = LocalCheckFirstPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Surface(shape = RoundedCornerShape(12.dp), color = p.accentSoft, modifier = Modifier.size(40.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
-            }
+    ListRow(
+        icon = icon,
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.textMuted) },
+    )
+}
+
+@Composable
+private fun PermissionStatusRow(
+    title: String,
+    detail: String,
+    granted: Boolean,
+    onGrantOrRevoke: () -> Unit,
+) {
+    val p = LocalCheckFirstPalette.current
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, color = p.textMain, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(detail, fontSize = 12.sp, color = p.textMuted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(
+                if (granted) "Granted" else "Not granted",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (granted) p.safeFg else p.textMuted,
+            )
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain)
-            Text(subtitle, fontSize = 12.sp, color = p.textMuted)
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (granted) p.safeBg else p.subtle,
+            modifier = Modifier.clickable(onClick = onGrantOrRevoke),
+        ) {
+            Text(
+                if (granted) "Revoke / Manage" else "Grant",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (granted) p.safeFg else p.accent,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.textMuted)
     }
 }
 
 @Composable
-private fun PermissionStatusRow(label: String, granted: Boolean, onAction: () -> Unit) {
+private fun SettingsToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
     val p = LocalCheckFirstPalette.current
-    Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onAction), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, fontWeight = FontWeight.SemiBold, color = p.textMain)
-            Text(if (granted) "Granted" else "Tap to configure", fontSize = 12.sp, color = if (granted) p.safeFg else p.textMuted)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CfIconTile(icon = icon)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = p.textMain, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = p.textMuted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        Surface(shape = RoundedCornerShape(999.dp), color = if (granted) p.safeBg else p.subtle) {
-            Text(if (granted) "Active" else "Setup", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (granted) p.safeFg else p.textMain, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-        }
+        app.checkfirst.shield.ui.components.CfSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -1,5 +1,6 @@
 package app.checkfirst.shield.native
 
+import android.Manifest
 import android.app.Activity
 import android.app.role.RoleManager
 import android.content.ClipData
@@ -9,8 +10,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.net.VpnService
@@ -20,16 +27,21 @@ import android.provider.CalendarContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import app.checkfirst.shield.core.domain.AnalysisReport
 import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.engines.ApkInspector
+import app.checkfirst.shield.core.engines.OcrVariantChooser
 import app.checkfirst.shield.core.utils.Formatters
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,10 +62,69 @@ data class NativeShieldSnapshot(
     val flagSecureEnabled: Boolean,
     val feedUrl: String,
     val verifiedFeedCount: Int,
+    val cameraPermissionGranted: Boolean = false,
+    val micPermissionGranted: Boolean = false,
+    val notificationsGranted: Boolean = true,
 )
 
 object MediaAndApkBridge {
-    private const val MAX_PDF_OCR_PAGES = 4
+    /**
+     * Raster-OCR page cap. Kotlin/PdfRenderer (like web's scanned-PDF path,
+     * `MAX_SCANNED_PDF_OCR_PAGES = 4` in localOcrAdapter.ts) renders pages to bitmaps because
+     * there is no embedded text layer — but leases/invoices commonly run 6–12 pages, so 12 is
+     * the balance point. Worst case is bounded by the per-page 14 s recognizer timeout
+     * (~168 s for a pathological PDF); normal pages OCR in ~1 s each on Dispatchers.IO.
+     * Web's 35-page allowance applies only to its text-layer (pdf.js) path, which Kotlin lacks.
+     */
+    private const val MAX_PDF_OCR_PAGES = 12
+
+    // Input-size caps (audit P2-4): reject oversized picked/shared files BEFORE
+    // decode/copy so a decompression bomb can't OOM the process. 20MB mirrors
+    // web `MAX_FILE_BYTES` (localOcrAdapter.ts). Unknown size (-1) is allowed
+    // through but bounded by the sampled decode below.
+    private const val MAX_INPUT_BYTES = 20L * 1024L * 1024L
+    private const val MAX_APK_BYTES = 200L * 1024L * 1024L
+    private const val MAX_BITMAP_DIMENSION = 4096
+
+    /** Declared byte size via OpenableColumns, or -1 when the provider hides it. */
+    private fun declaredSizeBytes(context: Context, uri: Uri): Long = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+        } ?: -1L
+    }.getOrDefault(-1L)
+
+    /**
+     * Bounded bitmap decode (audit P2-4): two-pass bounds read, then decode
+     * with power-of-two sampling so the longest edge stays ≤4096px — a
+     * 200MP "image" can no longer allocate gigabytes. Null on failure/oversize.
+     */
+    private fun decodeBitmapBounded(context: Context, uri: Uri): Bitmap? {
+        if (declaredSizeBytes(context, uri).let { it > MAX_INPUT_BYTES }) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (longest / sample > MAX_BITMAP_DIMENSION) sample = sample shl 1
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }
+
+    /** Bounded stream copy (audit P2-4): aborts past [maxBytes]; caller deletes partial output. */
+    private fun copyBounded(input: java.io.InputStream, out: java.io.File, maxBytes: Long): Boolean {
+        val buf = ByteArray(8192)
+        var total = 0L
+        out.outputStream().use { dst ->
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return false
+                dst.write(buf, 0, n)
+            }
+        }
+        return true
+    }
 
     fun readShieldSnapshot(context: Context): NativeShieldSnapshot {
         val p = NativeUrlFastGuard.prefs(context)
@@ -81,6 +152,9 @@ object MediaAndApkBridge {
             flagSecureEnabled = p.getBoolean(NativeUrlFastGuard.KEY_FLAG_SECURE, true),
             feedUrl = p.getString(NativeUrlFastGuard.KEY_FEED_URL, "") ?: "",
             verifiedFeedCount = p.getInt(NativeUrlFastGuard.KEY_FEED_VERIFIED_COUNT, 297),
+            cameraPermissionGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+            micPermissionGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            notificationsGranted = NotificationManagerCompat.from(context).areNotificationsEnabled(),
         )
     }
 
@@ -104,8 +178,272 @@ object MediaAndApkBridge {
         return privateRoots.none { root -> canonical == root || canonical.startsWith(root + File.separator) }
     }
 
+    /**
+     * OCR preprocessing (parity with web `imagePreprocessor.ts`): upscale small
+     * images to at least 1600px on the long edge, grayscale + contrast stretch
+     * around mid-gray, then a light 3x3 sharpen convolution. ML Kit's
+     * recognizer works far better on high-contrast luminance with enough
+     * pixels per glyph; receipts/posters photographed off-angle/low-light or
+     * downscaled by chat apps gain noticeably. Returns a NEW bitmap — caller
+     * recycles. Best-effort: on any failure returns the source bitmap
+     * reference (call sites pass freshly-decoded/owned bitmaps).
+     */
+    private fun enhanceForOcr(src: Bitmap): Bitmap = runCatching {
+        val base = upscaleForOcr(src)
+        val contrasted = applyGrayscaleContrast(base)
+        val sharpened = sharpenBitmap(contrasted)
+        if (sharpened !== contrasted) contrasted.recycle()
+        if (base !== src && base !== contrasted) base.recycle()
+        sharpened
+    }.getOrDefault(src)
+
+    private fun upscaleForOcr(src: Bitmap, minLongEdge: Int = 1600, maxLongEdge: Int = 2600): Bitmap {
+        val longest = maxOf(src.width, src.height)
+        if (longest <= 0) return src
+        val target = when {
+            longest < minLongEdge -> minLongEdge
+            longest <= maxLongEdge -> longest
+            else -> maxLongEdge
+        }
+        if (target == longest) return src
+        val scale = target.toFloat() / longest.toFloat()
+        val w = (src.width * scale).toInt().coerceAtLeast(1)
+        val h = (src.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(src, w, h, true)
+    }
+
+    private fun applyGrayscaleContrast(src: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val c = 1.22f // contrast (slightly stronger than before for poster scans)
+        val t = (1f - c) * 128f // brightness pivot at mid-gray
+        val m = ColorMatrix(
+            floatArrayOf(
+                0.299f * c, 0.587f * c, 0.114f * c, 0f, t,
+                0.299f * c, 0.587f * c, 0.114f * c, 0f, t,
+                0.299f * c, 0.587f * c, 0.114f * c, 0f, t,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(m) }
+        Canvas(out).drawBitmap(src, 0f, 0f, paint)
+        return out
+    }
+
+    /** Light unsharp-style 3x3 convolution: [0,-1,0; -1,5,-1; 0,-1,0]. Skips tiny images. */
+    private fun sharpenBitmap(src: Bitmap, amount: Float = 0.7f): Bitmap = runCatching {
+        val w = src.width
+        val h = src.height
+        if (w < 8 || h < 8) return src
+        val srcPx = IntArray(w * h)
+        src.getPixels(srcPx, 0, w, 0, 0, w, h)
+        val outPx = IntArray(w * h)
+        fun px(x: Int, y: Int): Int {
+            val cx = x.coerceIn(0, w - 1)
+            val cy = y.coerceIn(0, h - 1)
+            return srcPx[cy * w + cx]
+        }
+        fun channel(v: Int, shift: Int): Float = ((v ushr shift) and 0xFF).toFloat()
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val center = px(x, y)
+                val up = px(x, y - 1)
+                val down = px(x, y + 1)
+                val left = px(x - 1, y)
+                val right = px(x + 1, y)
+                fun sharpened(shift: Int): Int {
+                    val cVal = channel(center, shift)
+                    val neigh = (channel(up, shift) + channel(down, shift) + channel(left, shift) + channel(right, shift)) * 0.25f
+                    val v = cVal + (cVal - neigh) * amount
+                    return v.toInt().coerceIn(0, 255)
+                }
+                val r = sharpened(16)
+                val g = sharpened(8)
+                val b = sharpened(0)
+                val a = channel(center, 24).toInt().coerceIn(0, 255)
+                outPx[y * w + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(outPx, 0, w, 0, 0, w, h)
+        out
+    }.getOrDefault(src)
+
+    /**
+     * Tier 1 helpers ----------------------------------------------------------------
+     */
+
+    /** Rotates a bitmap by [degrees] (0/90/180/270). Returns src when 0/no-op. */
+    private fun rotateBitmap(src: Bitmap, degrees: Int): Bitmap {
+        val normalized = ((degrees % 360) + 360) % 360
+        if (normalized == 0 || src.width <= 0 || src.height <= 0) return src
+        val matrix = Matrix().apply { postRotate(normalized.toFloat()) }
+        return runCatching { Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true) }
+            .getOrDefault(src)
+    }
+
+    /** EXIF orientation degrees for a gallery [uri] (0 when unreadable/flat). */
+    private fun exifRotationDegrees(context: Context, uri: Uri): Int {
+        val stream = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull() ?: return 0
+        return stream.use {
+            val exif = runCatching { ExifInterface(it) }.getOrNull() ?: return 0
+            when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                else -> 0
+            }
+        }
+    }
+
+    /**
+     * Tier 1 layout reconstruction: rebuilds reading order from ML Kit
+     * blocks/lines/elements + bounding boxes instead of flattened `res.text`.
+     * Lines sort top→bottom; same-row fragments (vertical overlap >50% of
+     * the shorter) merge left→right so columnar "label ... price" pairs
+     * arrive as one line for BillMath. Falls back to [Text.getText].
+     */
+    private fun reconstructLayoutText(result: Text): String {
+        val lines = mutableListOf<Pair<Rect, String>>()
+        for (block in result.textBlocks) {
+            for (line in block.lines) {
+                val rect = line.boundingBox ?: continue
+                val text = line.elements.joinToString(" ") { it.text }.trim()
+                    .ifBlank { line.text.trim() }
+                if (text.isNotEmpty()) lines += rect to text
+            }
+        }
+        if (lines.isEmpty()) return result.text.trim()
+
+        val sorted = lines.sortedWith(compareBy<Pair<Rect, String>> { it.first.top }.thenBy { it.first.left })
+        val merged = mutableListOf<Pair<Rect, StringBuilder>>()
+        for ((rect, text) in sorted) {
+            val row = merged.lastOrNull { (rowRect, _) ->
+                val overlapTop = maxOf(rowRect.top, rect.top)
+                val overlapBottom = minOf(rowRect.bottom, rect.bottom)
+                val overlap = overlapBottom - overlapTop
+                val shorter = minOf(rowRect.height(), rect.height()).coerceAtLeast(1)
+                overlap.toFloat() / shorter.toFloat() > 0.5f
+            }
+            if (row != null) {
+                val (rowRect, builder) = row
+                rowRect.union(rect)
+                builder.append(' ').append(text)
+            } else {
+                merged += Rect(rect) to StringBuilder(text)
+            }
+        }
+        return merged
+            .sortedWith(compareBy<Pair<Rect, StringBuilder>> { it.first.top }.thenBy { it.first.left })
+            .joinToString("\n") { it.second.toString().trim() }
+            .trim()
+    }
+
+    /**
+     * Tier 1 binarization: Otsu-thresholded black-on-white copy of [src].
+     * Helps glossy/low-light receipts where grayscale contrast alone fails.
+     * Returns src itself for tiny/uniform images (check identity before recycle).
+     */
+    private fun binarizeBitmap(src: Bitmap): Bitmap = runCatching {
+        val w = src.width; val h = src.height
+        if (w < 8 || h < 8) return src
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val hist = IntArray(256)
+        val gray = IntArray(w * h)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val g = (((p ushr 16) and 0xFF) * 299 + ((p ushr 8) and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
+            gray[i] = g
+            hist[g]++
+        }
+        val total = w * h
+        var sum = 0L
+        for (i in 0..255) sum += i.toLong() * hist[i]
+        var sumB = 0L; var wB = 0; var maxVar = -1.0; var threshold = 128
+        for (i in 0..255) {
+            wB += hist[i]
+            if (wB == 0) continue
+            val wF = total - wB
+            if (wF == 0) break
+            sumB += i.toLong() * hist[i]
+            val mB = sumB.toDouble() / wB
+            val mF = (sum - sumB).toDouble() / wF
+            val between = wB.toDouble() * wF * (mB - mF) * (mB - mF)
+            if (between > maxVar) { maxVar = between; threshold = i }
+        }
+        val out = IntArray(w * h)
+        for (i in pixels.indices) {
+            out[i] = if (gray[i] > threshold) Color.WHITE else Color.BLACK
+        }
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(out, 0, w, 0, 0, w, h)
+        bmp
+    }.getOrDefault(src)
+
+    /** One OCR pass over [bitmap] → layout-reconstructed text ("" on failure). */
+    private fun ocrBitmap(recognizer: TextRecognizer, bitmap: Bitmap, timeoutSeconds: Long = 15L): String =
+        runCatching {
+            val res = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), timeoutSeconds, TimeUnit.SECONDS)
+            reconstructLayoutText(res)
+        }.getOrDefault("")
+
+    /**
+     * Tier 1 multi-pass OCR: enhanced (primary) → raw → binarized → rotated.
+     * When primary passes yield ≥40 chars, [OcrVariantChooser] referees by
+     * bill arithmetic. Rotation trials (90/180/270) run only when every
+     * upright pass is sparse (<40 chars): cheap OSD without a model.
+     * [src] must be an owned bitmap; caller recycles it.
+     */
+    private fun ocrImageWithFallbacks(recognizer: TextRecognizer, src: Bitmap): String {
+        val candidates = mutableListOf<String>()
+
+        val enhanced = enhanceForOcr(src)
+        try {
+            val enhancedText = ocrBitmap(recognizer, enhanced, 15L)
+            if (enhancedText.isNotBlank()) candidates += enhancedText
+        } finally {
+            if (enhanced !== src) enhanced.recycle()
+        }
+
+        val rawText = ocrBitmap(recognizer, src, 15L)
+        if (rawText.isNotBlank()) candidates += rawText
+
+        // Fast path: enough text already — referee between the two passes.
+        val bestUpright = candidates.maxOfOrNull { it.length } ?: 0
+        if (bestUpright >= 40) {
+            return OcrVariantChooser.chooseBest(candidates)
+        }
+
+        val binarized = binarizeBitmap(src)
+        try {
+            val binText = ocrBitmap(recognizer, binarized, 15L)
+            if (binText.isNotBlank()) candidates += binText
+        } finally {
+            if (binarized !== src) binarized.recycle()
+        }
+
+        var bestSoFar = candidates.maxOfOrNull { it.length } ?: 0
+        if (bestSoFar < 40) {
+            for (degrees in listOf(90, 180, 270)) {
+                val rotated = rotateBitmap(src, degrees)
+                try {
+                    val rotatedText = ocrBitmap(recognizer, rotated, 15L)
+                    if (rotatedText.isNotBlank()) candidates += rotatedText
+                    if (rotatedText.length > bestSoFar) bestSoFar = rotatedText.length
+                    if (bestSoFar >= 40) break
+                } finally {
+                    if (rotated !== src) rotated.recycle()
+                }
+            }
+        }
+
+        return if (candidates.isEmpty()) "" else OcrVariantChooser.chooseBest(candidates)
+    }
+
     suspend fun extractTextFromFileUri(context: Context, uri: Uri): Pair<String, String> = withContext(Dispatchers.IO) {
         if (!isSafeExternalUri(context, uri)) return@withContext "blocked" to ""
+        // Pre-decode size gate (audit P2-4): oversized files never reach a decoder.
+        if (declaredSizeBytes(context, uri).let { it > MAX_INPUT_BYTES }) return@withContext resolveDisplayName(context, uri) to ""
         val name = resolveDisplayName(context, uri)
         val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.US)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -125,8 +463,15 @@ object MediaAndApkBridge {
                                     try {
                                         Canvas(bmp).drawColor(Color.WHITE)
                                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                        val res = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)), 14, TimeUnit.SECONDS)
-                                        if (res.text.isNotBlank()) sb.appendLine(res.text.trim())
+                                        val enhanced = enhanceForOcr(bmp)
+                                        try {
+                                            // Tier 1: layout-reconstructed text (was res.text).
+                                            val res = Tasks.await(recognizer.process(InputImage.fromBitmap(enhanced, 0)), 14, TimeUnit.SECONDS)
+                                            val pageText = reconstructLayoutText(res)
+                                            if (pageText.isNotBlank()) sb.appendLine(pageText)
+                                        } finally {
+                                            if (enhanced !== bmp) enhanced.recycle()
+                                        }
                                     } finally {
                                         bmp.recycle()
                                     }
@@ -139,13 +484,89 @@ object MediaAndApkBridge {
             }
 
             val text = runCatching {
-                val input = InputImage.fromFilePath(context, uri)
-                Tasks.await(recognizer.process(input), 15, TimeUnit.SECONDS).text.trim()
+                // Tier 1: decode → EXIF auto-rotate → multi-pass OCR
+                // (enhanced/raw/binarized/rotation) with layout reconstruction
+                // and arithmetic refereeing between candidate readings.
+                // Bounded decode (audit P2-4): samples gigapixel inputs down.
+                val decoded = decodeBitmapBounded(context, uri)
+                if (decoded != null) {
+                    val rotation = exifRotationDegrees(context, uri)
+                    val src = if (rotation != 0) {
+                        val rotated = rotateBitmap(decoded, rotation)
+                        if (rotated !== decoded) decoded.recycle()
+                        rotated
+                    } else decoded
+                    try {
+                        ocrImageWithFallbacks(recognizer, src)
+                    } finally {
+                        src.recycle()
+                    }
+                } else {
+                    val input = InputImage.fromFilePath(context, uri)
+                    val res = Tasks.await(recognizer.process(input), 15, TimeUnit.SECONDS)
+                    reconstructLayoutText(res)
+                }
             }.getOrDefault("")
             name to text
         } finally {
             runCatching { recognizer.close() }
         }
+    }
+
+    /**
+     * Downscaled JPEG thumbnail for Vault previews (web-parity `imagePreviewDataUrl`).
+     * Images: decode + scale to ≤480px. PDFs: first page via PdfRenderer. Stored in
+     * cacheDir/previews; returns absolute path or null. Best-effort — never throws.
+     */
+    suspend fun savePreviewThumbnail(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!isSafeExternalUri(context, uri)) return@withContext null
+            val name = resolveDisplayName(context, uri)
+            val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.US)
+            val dir = File(context.cacheDir, "previews").apply { mkdirs() }
+            val out = File(dir, "prev_${System.currentTimeMillis()}.jpg")
+
+            val bmp: Bitmap? = if (mime.contains("pdf") || name.lowercase(Locale.US).endsWith(".pdf")) {
+                var rendered: Bitmap? = null
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        if (renderer.pageCount > 0) {
+                            renderer.openPage(0).use { page ->
+                                val w = (page.width * 2).coerceIn(400, 1200)
+                                val h = (page.height * 2).coerceIn(400, 1600)
+                                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                Canvas(b).drawColor(Color.WHITE)
+                                page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                rendered = b
+                            }
+                        }
+                    }
+                }
+                rendered
+            } else {
+                // Bounded decode (audit P2-4) — thumbnails need far less than OCR.
+                run {
+                    val src = decodeBitmapBounded(context, uri)
+                    if (src == null) null else {
+                        val longest = maxOf(src.width, src.height)
+                        if (longest <= 480) src else {
+                            val scale = 480f / longest.toFloat()
+                            Bitmap.createScaledBitmap(
+                                src,
+                                (src.width * scale).toInt().coerceAtLeast(1),
+                                (src.height * scale).toInt().coerceAtLeast(1),
+                                true,
+                            ).also { if (it !== src) src.recycle() }
+                        }
+                    }
+                }
+            }
+
+            if (bmp == null) return@withContext null
+            out.outputStream().use { stream -> bmp.compress(Bitmap.CompressFormat.JPEG, 72, stream) }
+            bmp.recycle()
+            out.absolutePath
+        }.getOrNull()
     }
 
     suspend fun decodeQrFromImageUri(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
@@ -182,12 +603,19 @@ object MediaAndApkBridge {
             }
         }
 
-        // Also resolve PackageArchiveInfo via temp cache copy for exact package name & signing cert SHA-256
+        // Also resolve PackageArchiveInfo via temp cache copy for exact package name & signing cert SHA-256.
+        // Bounded copy (audit P2-4): oversized APKs abort instead of filling cache.
+        if (declaredSizeBytes(context, uri).let { it > MAX_APK_BYTES }) {
+            return@withContext ApkInspector.buildApkRiskReport(name, emptyList(), zipBombFlag = true)
+        }
         val tempFile = File(context.cacheDir, "inspect_${System.currentTimeMillis()}.apk")
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use { src ->
-                tempFile.outputStream().use { dst -> src.copyTo(dst) }
-            }
+        try {
+            val copiedOk = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { src ->
+                    copyBounded(src, tempFile, MAX_APK_BYTES)
+                } ?: false
+            }.getOrDefault(false)
+            check(copiedOk) { "APK inspection copy aborted (oversized/unreadable)." }
             val flags = PackageManager.GET_PERMISSIONS or
                 @Suppress("DEPRECATION")
                 if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
@@ -207,8 +635,9 @@ object MediaAndApkBridge {
                         .joinToString("") { "%02x".format(it) }
                 }
             }
+        } finally {
+            tempFile.delete()
         }
-        tempFile.delete()
 
         ApkInspector.buildApkRiskReport(
             fileName = name,
@@ -242,8 +671,23 @@ object MediaAndApkBridge {
     }
 
     suspend fun shareCacheFile(context: Context, fileName: String, mimeType: String, content: String) {
+        // Filename hygiene (audit P3-10): basename-only, no traversal/separators,
+        // plus a stale-share sweep so exports don't linger in cache forever.
+        val safeName = fileName
+            .substringAfterLast(File.separatorChar)
+            .substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "checkfirst_export.txt"
         val uri = withContext(Dispatchers.IO) {
-            val file = File(context.cacheDir, fileName)
+            val cacheRoot = context.cacheDir.canonicalFile
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            cacheRoot.listFiles()?.forEach { stale ->
+                if (stale.isFile && stale.name != safeName && stale.lastModified() < cutoff) {
+                    runCatching { stale.delete() }
+                }
+            }
+            val file = File(cacheRoot, safeName)
+            check(file.canonicalFile.parentFile == cacheRoot) { "Refusing unsafe share path." }
             file.writeText(content, Charsets.UTF_8)
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }
@@ -252,7 +696,7 @@ object MediaAndApkBridge {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, fileName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(intent, safeName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun insertCalendarEvent(context: Context, deadline: DeadlineRecord): Boolean {
@@ -284,6 +728,16 @@ object MediaAndApkBridge {
             }
         }
         runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+    }
+
+    fun openNotificationSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            openAppDetailsSettings(context)
+        }
     }
 
     fun openAppDetailsSettings(context: Context) {

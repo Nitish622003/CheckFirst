@@ -2,7 +2,10 @@ package app.checkfirst.shield.core.engines
 
 import app.checkfirst.shield.core.crypto.VaultBackupCrypto
 import app.checkfirst.shield.core.domain.BillingCycle
+import app.checkfirst.shield.core.domain.CheckHistoryRecord
 import app.checkfirst.shield.core.domain.CheckKind
+import app.checkfirst.shield.core.engines.BillMathEngine
+import app.checkfirst.shield.core.engines.OcrVariantChooser
 import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.domain.DeadlineStatus
 import app.checkfirst.shield.core.domain.DeadlineType
@@ -13,6 +16,7 @@ import app.checkfirst.shield.core.domain.RiskLevel
 import app.checkfirst.shield.core.domain.ThemeId
 import app.checkfirst.shield.core.domain.UserTrustLists
 import app.checkfirst.shield.core.utils.Formatters
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -194,11 +198,323 @@ class CoreEnginesTest {
     }
 
     @Test
+    fun anomalyDetectsDuplicateChargeWithinSevenDays() {
+        val now = java.time.Instant.parse("2026-11-29T10:00:00Z").toEpochMilli()
+        val twoDaysAgo = java.time.Instant.ofEpochMilli(now - 2 * 86_400_000L).toString()
+        val docs = listOf(
+            DocumentRecord(
+                id = "doc-bistro-1", docType = DocType.BILL, title = "Spice Garden Bistro Receipt #401",
+                merchant = "Spice Garden Bistro", rawText = "Spice Garden Bistro\nOrder #401\nGrand Total ₹1,490",
+                amountMinor = 149_000, currency = "INR", docDateUtc = twoDaysAgo,
+                createdAtUtc = twoDaysAgo, updatedAtUtc = twoDaysAgo,
+            ),
+        )
+        val dup = AnomalyEngine.detectVaultAnomalies(
+            candidateText = "Spice Garden Bistro\nOrder #402\nGrand Total ₹1,490",
+            existingDocs = docs, referenceDateMs = now,
+        )
+        assertTrue(dup.any { it.kind == AnomalyKind.DUPLICATE_CHARGE && it.severity == "high" })
+
+        // Same exact raw text must NOT self-flag.
+        val selfCheck = AnomalyEngine.detectVaultAnomalies(
+            candidateText = docs[0].rawText, existingDocs = docs, referenceDateMs = now,
+        )
+        assertTrue(selfCheck.isEmpty())
+    }
+
+    @Test
+    fun anomalyDetectsPriceHikeAtLeast12Percent() {
+        val now = java.time.Instant.parse("2026-11-29T10:00:00Z").toEpochMilli()
+        val thirtyDaysAgo = java.time.Instant.ofEpochMilli(now - 30 * 86_400_000L).toString()
+        val docs = listOf(
+            DocumentRecord(
+                id = "doc-net-1", docType = DocType.BILL, title = "Act Fibernet Monthly Plan",
+                merchant = "Act Fibernet", rawText = "Act Fibernet Invoice Sept\nTotal ₹1,099",
+                amountMinor = 109_900, currency = "INR", docDateUtc = thirtyDaysAgo,
+                createdAtUtc = thirtyDaysAgo, updatedAtUtc = thirtyDaysAgo,
+            ),
+        )
+        val hikes = AnomalyEngine.detectVaultAnomalies(
+            candidateText = "Act Fibernet Monthly Plan\nInvoice Nov\nTotal ₹1,399",
+            existingDocs = docs, referenceDateMs = now,
+        )
+        assertTrue(hikes.any { it.kind == AnomalyKind.PRICE_HIKE && (it.deltaPct ?: 0) >= 27 })
+    }
+
+    @Test
+    fun autoFilingExcludesScamLuresAndDedupesDeadlines() {
+        val ticketText = "IRCTC PNR 641-9920144 Vande Bharat Express Coach C2 Seat 18 Total ₹1,575"
+        val ticketReport = UnifiedAnalyzer.analyze(ticketText)
+        val decision = AutoFilingEngine.shouldAutoFileAnalysis(ticketText, ticketReport)
+        assertTrue(decision.shouldSaveDocument)
+        assertEquals(DocType.TICKET, decision.docType)
+
+        val doc = AutoFilingEngine.buildAutoVaultDocument(ticketText, ticketReport, decision, sourceTag = "auto:1")
+        assertTrue(AutoFilingEngine.hasMatchingDocument(listOf(doc), ticketText, sourceTag = "auto:1"))
+
+        val scamText = "URGENT: Your SBI KYC is blocked! Verify immediately at http://sbi-yono-update.xyz"
+        val scamReport = UnifiedAnalyzer.analyze(scamText, CheckKind.SCAM)
+        assertFalse(AutoFilingEngine.shouldAutoFileAnalysis(scamText, scamReport).shouldSaveDocument)
+
+        val trialText = "Notion Plus 14-day free trial. Renews monthly unless cancelled."
+        val trialReport = UnifiedAnalyzer.analyze(trialText, CheckKind.FINE_PRINT)
+        val created1 = AutoFilingEngine.buildAutoDeadlines(trialReport, null, emptyList(), trialText)
+        val created2 = AutoFilingEngine.buildAutoDeadlines(trialReport, null, created1, trialText)
+        assertTrue(created1.isNotEmpty())
+        assertTrue(created2.isEmpty())
+        // Auto-built deadlines carry reminder offsets for the notifier.
+        assertTrue(created1.all { it.remindOffsetsSec.isNotEmpty() })
+    }
+
+    @Test
+    fun rateLimiterMessageAndDurationFormatting() {
+        assertEquals("45s", app.checkfirst.shield.core.utils.AuthRateLimiter.formatCooldownDuration(45_000))
+        assertEquals("1m", app.checkfirst.shield.core.utils.AuthRateLimiter.formatCooldownDuration(60_000))
+        assertEquals("1m 30s", app.checkfirst.shield.core.utils.AuthRateLimiter.formatCooldownDuration(90_000))
+        val unlocked = app.checkfirst.shield.core.utils.AuthRateLimiter.RateLimitState(false, 4, 1, 0, 0, 0)
+        assertTrue(
+            app.checkfirst.shield.core.utils.AuthRateLimiter
+                .buildAttemptFailureMessage("Incorrect PIN.", unlocked)
+                .contains("1 attempt left"),
+        )
+    }
+
+    @Test
     fun vaultBackupCryptoRejectsOutOfBoundsPinIterationsAndWrongVersion() {
         assertFalse(VaultBackupCrypto.verifyPin("1234", "pbkdf2_v2:1:AAAA:AAAA"))
         assertFalse(VaultBackupCrypto.verifyPin("1234", "pbkdf2_v2:99999999:AAAA:AAAA"))
         val badVersion = """{"magic":"CHECKFIRST_VAULTBAK","schemaVersion":99,"iterations":10000,"saltB64":"AAAA","ivB64":"AAAA","ciphertextB64":"AAAA"}"""
         val res = runCatching { VaultBackupCrypto.decryptBackupJson(badVersion, "secret-pass") }
         assertTrue(res.isFailure)
+    }
+
+    @Test
+    fun snapshotMigrationDefaultsMatchWebRecordShape() {
+        // Web snapshot records carry schemaVersion=2 (types.ts). Kotlin defaults must match so
+        // pre-migration snapshots and web exports load into the same shape (parser defaults to 2).
+        val doc = DocumentRecord(
+            id = "doc-1",
+            docType = DocType.BILL,
+            title = "Test Bill",
+            rawText = "Total ₹500",
+            createdAtUtc = "2026-12-12T00:00:00Z",
+            updatedAtUtc = "2026-12-12T00:00:00Z",
+        )
+        assertEquals(2, doc.schemaVersion)
+        assertEquals(null, doc.embedding)
+        assertEquals(null, doc.fileHash)
+        assertEquals(null, doc.imagePreviewDataUrl)
+
+        val dl = DeadlineRecord(
+            id = "dl-1",
+            deadlineType = DeadlineType.TRIAL,
+            title = "Trial",
+            dueAtUtc = "2026-12-19T00:00:00Z",
+            createdAtUtc = "2026-12-12T00:00:00Z",
+            updatedAtUtc = "2026-12-12T00:00:00Z",
+        )
+        assertEquals(2, dl.schemaVersion)
+        assertTrue(dl.remindOffsetsSec == listOf(-172800L, -14400L))
+    }
+
+    @Test
+    fun snapshotMigrationPreservesWebParityFieldsThroughCopy() {
+        // Web→Kotlin→web round-trip: fields arriving from a web export must survive Kotlin
+        // copies (soft-delete/restore/edit paths all go through copy()) untouched.
+        val emb = List(384) { it * 0.001 }
+        val doc = DocumentRecord(
+            id = "doc-2",
+            schemaVersion = 2,
+            docType = DocType.RECEIPT,
+            title = "Web Export Doc",
+            rawText = "Web-exported receipt text",
+            createdAtUtc = "2026-12-12T00:00:00Z",
+            updatedAtUtc = "2026-12-12T00:00:00Z",
+            embedding = emb,
+            fileHash = "sha256:abc123",
+            imagePreviewDataUrl = "data:image/jpeg;base64,/9j/abc",
+        )
+        val softDeleted = doc.copy(deletedAtUtc = "2026-12-12T01:00:00Z", updatedAtUtc = "2026-12-12T01:00:00Z")
+        assertEquals(emb, softDeleted.embedding)
+        assertEquals(384, softDeleted.embedding?.size)
+        assertEquals("sha256:abc123", softDeleted.fileHash)
+        assertEquals("data:image/jpeg;base64,/9j/abc", softDeleted.imagePreviewDataUrl)
+        assertEquals(2, softDeleted.schemaVersion)
+
+        val renamed = softDeleted.copy(title = "Renamed", deletedAtUtc = null)
+        assertEquals(emb, renamed.embedding)
+        assertEquals("sha256:abc123", renamed.fileHash)
+    }
+
+    @Test
+    fun posterWithPricesIsEventNotBillAndIsNotAutoFiled() {
+        val poster = """
+            TechFest 2026 — Join us for a full-day workshop!
+            Early Bird ₹499
+            Student Pass ₹299
+            General Admission ₹799
+            12 Dec 2026 · 10:00 AM · Venue: Innovation Hub
+            Speaker: Dr. Meera Shah · Agenda: AI, cloud, careers
+            Register now at techfest.example.com
+        """.trimIndent()
+        val classification = DocumentClassifier.classify(poster)
+        assertEquals(DetectedContentKind.EVENT_OR_POSTER, classification.kind)
+        assertTrue(classification.evidence.isNotEmpty())
+        assertEquals(DocType.OTHER, classification.toDocType())
+
+        val report = UnifiedAnalyzer.analyze(poster)
+        assertEquals(CheckKind.SCAM, report.kind)
+        val decision = AutoFilingEngine.shouldAutoFileAnalysis(poster, report)
+        assertFalse(decision.shouldSaveDocument)
+        assertTrue(decision.needsReview)
+        assertNotNull(decision.reviewReason)
+    }
+
+    @Test
+    fun realBillStillClassifiesAsBillWithItems() {
+        val bill = """
+            Spice Garden Bistro
+            Paneer Tikka Masala  420
+            Butter Naan x2  240
+            Fresh Lime Soda  180
+            Service Charge 10%  84
+            CGST + SGST 5%  42
+            Grand Total  966
+        """.trimIndent()
+        val classification = DocumentClassifier.classify(bill)
+        assertEquals(DetectedContentKind.BILL_OR_RECEIPT, classification.kind)
+        assertTrue(classification.isConfident)
+        assertTrue(classification.itemLineCount >= 2)
+        assertEquals(CheckKind.BILL_MATH, UnifiedAnalyzer.detectCheckKind(bill))
+    }
+
+    @Test
+    fun unknownShortTextNeedsReviewInsteadOfGuessing() {
+        val vague = "See you tomorrow at the usual place"
+        val classification = DocumentClassifier.classify(vague)
+        assertEquals(DetectedContentKind.UNKNOWN, classification.kind)
+        assertTrue(classification.needsReview)
+        val report = UnifiedAnalyzer.analyze(vague)
+        val decision = AutoFilingEngine.shouldAutoFileAnalysis(vague, report)
+        assertFalse(decision.shouldSaveDocument)
+        assertTrue(decision.needsReview)
+    }
+
+    @Test
+    fun insightsEngineAggregatesTrendSharesAndEvidence() {
+        val nowMs = System.currentTimeMillis()
+        val docs = listOf(
+            DocumentRecord(
+                id = "i1", docType = DocType.RECEIPT, title = "Amazon Order", merchant = "Amazon",
+                rawText = "Amazon invoice total", amountMinor = 100_000, currency = "INR",
+                docDateUtc = Formatters.daysAgoIso(2, nowMs), createdAtUtc = Formatters.daysAgoIso(2, nowMs), updatedAtUtc = Formatters.daysAgoIso(2, nowMs),
+            ),
+            DocumentRecord(
+                id = "i2", docType = DocType.BILL, title = "Electricity Bill", merchant = "Tata Power",
+                rawText = "Electricity bill total", amountMinor = 50_000, currency = "INR",
+                docDateUtc = Formatters.daysAgoIso(40, nowMs), createdAtUtc = Formatters.daysAgoIso(40, nowMs), updatedAtUtc = Formatters.daysAgoIso(40, nowMs),
+            ),
+        )
+        val deadlines = listOf(
+            DeadlineRecord(
+                id = "idl1", documentId = null, deadlineType = DeadlineType.SUBSCRIPTION, title = "Spotify",
+                merchant = "Spotify", amountMinor = 17_900, currency = "INR", billingCycle = BillingCycle.MONTHLY,
+                dueAtUtc = Formatters.daysFromNowIso(1, nowMs), status = DeadlineStatus.ACTIVE,
+                createdAtUtc = Formatters.daysAgoIso(5, nowMs), updatedAtUtc = Formatters.daysAgoIso(5, nowMs),
+            ),
+        )
+        val history = listOf(
+            CheckHistoryRecord(
+                id = "ih1", kind = CheckKind.SCAM, riskLevel = RiskLevel.HIGH, score = 90,
+                headline = "High risk", summary = "Scam link", snippet = "x",
+                analyzedAtUtc = Formatters.daysAgoIso(1, nowMs),
+            ),
+        )
+        val insights = InsightsEngine.compute(docs, deadlines, history, nowMs)
+        assertEquals(6, insights.monthlyTrend.size)
+        assertEquals("INR", insights.primaryCurrency)
+        assertTrue(insights.monthlyTrend.sumOf { it.totalMinor } >= 150_000L)
+        assertTrue(insights.merchantShares.isNotEmpty())
+        assertEquals("Amazon", insights.merchantShares.first().merchant)
+        assertEquals(1, insights.radarDueSoonCount)
+        assertEquals(17_900L, insights.activeSubscriptionMonthlyMinor)
+        assertTrue(insights.insights.all { it.evidence.isNotBlank() })
+        assertTrue(insights.insights.any { it.title.contains("due soon", ignoreCase = true) })
+    }
+
+    @Test
+    fun billMathParsesTableRowsAndOrphanLabelPriceLines() {
+        val text = """
+            Cafe Mocha House
+            Cold Coffee 2 x 210 = 420
+            Garlic Bread
+            180
+            Grand Total 600
+        """.trimIndent()
+        val summary = UnifiedAnalyzer.analyze(text).mathSummary!!
+        assertEquals(60000L, summary.printedTotalMinor)
+        assertEquals(60000L, summary.expectedTotalMinor)
+        assertEquals(2, summary.items.count { !it.isFee })
+        val coffee = summary.items.first { it.label.contains("Cold Coffee") }
+        assertEquals(2, coffee.qty)
+        assertEquals(21000L, coffee.unitMinor)
+        assertEquals(42000L, coffee.totalMinor)
+        val bread = summary.items.first { it.label.contains("Garlic Bread") }
+        assertEquals(18000L, bread.totalMinor)
+    }
+
+    @Test
+    fun billMathRepairsOcrDigitConfusionsInAmountsOnly() {
+        val text = """
+            Corner Store
+            Notebook 1O0
+            Pen S0
+            Total 150
+        """.trimIndent()
+        val summary = UnifiedAnalyzer.analyze(text).mathSummary!!
+        assertEquals(15000L, summary.expectedTotalMinor)
+        assertEquals(15000L, summary.printedTotalMinor)
+        // Labels must pass through untouched (repair is numeric-context only).
+        assertTrue(summary.items.any { it.label.contains("Notebook") })
+        assertTrue(summary.items.any { it.label.contains("Pen") })
+    }
+
+    @Test
+    fun ocrVariantChooserPrefersReconcilingVariant() {
+        val good = "Item A 100\nItem B 200\nGrand Total 300"
+        val bad = "Item A 100\nItem B 999\nGrand Total 300"
+        assertEquals(good, OcrVariantChooser.chooseBest(listOf(bad, good)))
+        assertTrue(
+            OcrVariantChooser.score(BillMathEngine.analyzeBillMath(good).mathSummary)
+                < OcrVariantChooser.score(BillMathEngine.analyzeBillMath(bad).mathSummary)
+        )
+    }
+
+    @Test
+    fun flexibleDateHandlesOrdinalsMonthDayAndWeekdays() {
+        val ref = LocalDate.of(2026, 12, 12) // Saturday
+        assertEquals(LocalDate.of(2026, 12, 15), Formatters.parseFlexibleDate("15 Dec", ref))
+        assertEquals(LocalDate.of(2026, 12, 15), Formatters.parseFlexibleDate("Dec 15th, 2026", ref))
+        assertEquals(LocalDate.of(2026, 12, 14), Formatters.parseFlexibleDate("next Monday", ref))
+        assertEquals(LocalDate.of(2026, 12, 22), Formatters.parseFlexibleDate("within 10 days", ref))
+        assertEquals(LocalDate.of(2027, 1, 5), Formatters.parseFlexibleDate("5 Jan", ref))
+        assertEquals(null, Formatters.parseFlexibleDate("garbage text", ref))
+    }
+
+    @Test
+    fun merchantHintPrefersLabeledGstinAndUpiPayee() {
+        assertEquals(
+            "Spice Garden Bistro",
+            Formatters.extractMerchantHint("Sold by: Spice Garden Bistro, MG Road\nTotal 966"),
+        )
+        assertEquals(
+            "Azure Retail Pvt Ltd",
+            Formatters.extractMerchantHint("Azure Retail Pvt Ltd\nGSTIN: 29ABCDE1234F1Z5\nInvoice total 500"),
+        )
+        assertEquals(
+            "Corner Store",
+            Formatters.extractMerchantHint("upi://pay?pa=corner@okhdfc&pn=Corner%20Store&am=250"),
+        )
+        assertEquals("", Formatters.extractMerchantHint("Just a plain message with no merchant at all"))
     }
 }

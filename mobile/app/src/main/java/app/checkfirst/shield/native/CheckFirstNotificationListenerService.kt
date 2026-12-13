@@ -123,6 +123,16 @@ class CheckFirstNotificationListenerService : NotificationListenerService() {
         val header = if (sender.isNotEmpty()) "CheckFirst Warning · $sender" else "CheckFirst Scam Warning"
         val n = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            // Lockscreen privacy (audit P2-7): private visibility + redacted
+            // public version — never leak the flagged message on the lockscreen.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle("CheckFirst Scam Warning")
+                    .setContentText("Suspicious message flagged — open CheckFirst to review.")
+                    .build()
+            )
             .setContentTitle(header)
             .setContentText(reason)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$reason\nTap to verify inside CheckFirst before replying or paying."))

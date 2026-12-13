@@ -49,10 +49,47 @@ data class CheckFirstPalette(
     val dangerSolidBg: Color
         get() = if (isDark) Color(0xFFB91C1C) else dangerFg
 
-    fun riskColors(risk: RiskLevel): Triple<Color, Color, Color> = when (risk) {
-        RiskLevel.LOW -> Triple(safeBg, safeFg, safeBorder)
-        RiskLevel.WARN -> Triple(warnBg, warnFg, warnBorder)
-        RiskLevel.HIGH -> Triple(dangerBg, dangerFg, dangerBorder)
+    /**
+     * Risk surfaces tinted by the theme accent so theme changes visibly refresh
+     * verdict/deadline colors while safe/caution/danger stay instantly readable.
+     * Light themes: accentSoft blended in. Dark themes: keep deep night tints so
+     * accent ink stays legible — only the foreground shifts with the accent.
+     */
+    fun riskColors(risk: RiskLevel): Triple<Color, Color, Color> {
+        fun blend(base: Color, tint: Color, amount: Float): Color = Color(
+            red = base.red + (tint.red - base.red) * amount,
+            green = base.green + (tint.green - base.green) * amount,
+            blue = base.blue + (tint.blue - base.blue) * amount,
+            alpha = base.alpha,
+        )
+        if (isDark) {
+            val fg = when (risk) {
+                RiskLevel.LOW -> safeFg
+                RiskLevel.WARN -> accent
+                RiskLevel.HIGH -> dangerFg
+            }
+            // Blend backgrounds toward the accent tint (like light themes) so
+            // every dark theme visibly recolours verdict/deadline pills too —
+            // previously all dark themes shared identical green/amber/red.
+            val bg = when (risk) {
+                RiskLevel.LOW -> blend(safeBg, accentSoft, 0.55f)
+                RiskLevel.WARN -> accentSoft
+                RiskLevel.HIGH -> blend(dangerBg, accentSoft, 0.55f)
+            }
+            val border = when (risk) {
+                RiskLevel.LOW -> safeBorder
+                RiskLevel.WARN -> accent
+                RiskLevel.HIGH -> dangerBorder
+            }
+            return Triple(bg, fg, border)
+        }
+        // Strong accent tint so every theme visibly recolours verdict/deadline
+        // pills, while safeFg/dangerFg ink keeps the semantics readable.
+        return when (risk) {
+            RiskLevel.LOW -> Triple(blend(safeBg, accentSoft, 0.65f), safeFg, safeBorder)
+            RiskLevel.WARN -> Triple(blend(warnBg, accentSoft, 0.65f), accent, accent)
+            RiskLevel.HIGH -> Triple(blend(dangerBg, accentSoft, 0.65f), dangerFg, dangerBorder)
+        }
     }
 }
 
@@ -173,6 +210,20 @@ fun paletteForTheme(id: ThemeId): CheckFirstPalette = when (id) {
         borderLine = Color(0xFF000000), borderWidth = 1.5.dp,
         textMain = Color(0xFF000000), textMuted = Color(0xFF222222),
         accent = Color(0xFF0033CC), accentSoft = Color(0xFFDCE5FF), accentInk = Color(0xFFFFFFFF),
+    )
+
+    ThemeId.MIDNIGHT_VELVET -> darkPalette(
+        id = id,
+        canvas = 0xFF07120E, card = 0xFF0E1E16, subtle = 0xFF16281E, nav = 0xFF0A1811, border = 0xFF1E3A2C,
+        textMain = 0xFFE8F5EE, textMuted = 0xFF8FA99B, accent = 0xFF34D399, accentSoft = 0xFF0E2E20, accentInk = 0xFF04160E,
+    )
+
+    ThemeId.SAGE_CALM -> BASE_LIGHT_PALETTE.copy(
+        id = id,
+        canvas = Color(0xFFF2F5EF), card = Color(0xFFFFFFFF), subtle = Color(0xFFE4EBDD), nav = Color(0xFFFFFFFF),
+        borderLine = Color(0xFFD5DFCB), borderWidth = 0.dp,
+        textMain = Color(0xFF22301F), textMuted = Color(0xFF5E6E58),
+        accent = Color(0xFF4C7A57), accentSoft = Color(0xFFDDEBD9), accentInk = Color(0xFFFFFFFF),
     )
 }
 
@@ -328,7 +379,9 @@ fun CheckFirstTheme(
     themeId: ThemeId,
     content: @Composable () -> Unit,
 ) {
-    val p = remember(themeId) { paletteForTheme(themeId) }
+    // No remember() on the palette: always resolve from the latest themeId so a
+    // theme tap repaints every palette reader immediately (no stale capture).
+    val p = paletteForTheme(themeId)
     val scheme = remember(p) {
         if (p.isDark) {
             darkColorScheme(
@@ -384,7 +437,7 @@ fun CheckFirstTheme(
                 onSurface = p.textMain,
                 surfaceVariant = p.subtle,
                 onSurfaceVariant = p.textMuted,
-                surfaceContainerLowest = Color.White,
+                surfaceContainerLowest = p.card,
                 surfaceContainerLow = p.nav,
                 surfaceContainer = p.card,
                 surfaceContainerHigh = p.subtle,
@@ -394,7 +447,7 @@ fun CheckFirstTheme(
                 outline = p.borderLine,
                 outlineVariant = p.borderLine,
                 error = p.dangerFg,
-                onError = Color.White,
+                onError = p.accentInk,
                 errorContainer = p.dangerBg,
                 onErrorContainer = p.dangerFg,
             )

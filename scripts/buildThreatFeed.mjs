@@ -4,6 +4,16 @@ import path from 'node:path';
 
 const OUT_FEED = path.resolve('public/threat-feed.json');
 const OUT_KEY_TS = path.resolve('src/core/engines/threatFeedKey.ts');
+// P0-1 fix (2026-12-12): the public key MUST be emitted to all three builds in sync.
+// Previously only the TS constant was rewritten (and only on the no-secret local path),
+// so Kotlin/Java guards kept verifying against a stale key forever.
+const OUT_KEY_KT = path.resolve(
+  'mobile/app/src/main/java/app/checkfirst/shield/native/NativeUrlFastGuard.kt',
+);
+const OUT_KEY_JAVA = path.resolve(
+  'android/app/src/main/java/app/checkfirst/shield/NativeUrlFastGuard.java',
+);
+const KEY_RE = /MCowBQYDK2VwAyEA[0-9A-Za-z+/=]+/;
 
 const CURATED_SEED_DOMAINS = [
   'hdfc-kyc-verify.xyz',
@@ -74,6 +84,14 @@ async function fetchOpenPhishDomains() {
   return { domains: Array.from(domains), sourcesLoaded };
 }
 
+async function writeKeyConst(file, b64) {
+  const src = await fs.readFile(file, 'utf8');
+  if (!KEY_RE.test(src)) {
+    throw new Error(`No THREAT_FEED_PUBLIC_KEY_B64 constant found in ${file} — refusing to guess.`);
+  }
+  await fs.writeFile(file, src.replace(KEY_RE, b64));
+}
+
 async function main() {
   const { domains, sourcesLoaded } = await fetchOpenPhishDomains();
   const bitCount = domains.length > 2000 ? 262144 : 32768;
@@ -98,15 +116,26 @@ async function main() {
     privateKey = crypto.createPrivateKey(process.env.THREAT_FEED_PRIVATE_KEY_PEM);
     const pub = crypto.createPublicKey(privateKey);
     publicSpkiB64 = Buffer.from(pub.export({ type: 'spki', format: 'der' })).toString('base64');
+  } else if (process.env.THREAT_FEED_PRIVATE_KEY_FILE) {
+    // Local dev: sign with a stable keypair file (gitignored *.pem) instead of minting a
+    // fresh ephemeral key every run — that was the other half of the P0-1 drift bug.
+    const pem = await fs.readFile(process.env.THREAT_FEED_PRIVATE_KEY_FILE, 'utf8');
+    privateKey = crypto.createPrivateKey(pem);
+    const pub = crypto.createPublicKey(privateKey);
+    publicSpkiB64 = Buffer.from(pub.export({ type: 'spki', format: 'der' })).toString('base64');
   } else {
-    const pair = crypto.generateKeyPairSync('ed25519');
-    privateKey = pair.privateKey;
-    publicSpkiB64 = Buffer.from(pair.publicKey.export({ type: 'spki', format: 'der' })).toString('base64');
-    await fs.writeFile(
-      OUT_KEY_TS,
-      `// Auto-generated Ed25519 verification key for local/CI threat feed\nexport const THREAT_FEED_PUBLIC_KEY_B64 = '${publicSpkiB64}';\n`
+    throw new Error(
+      'Refusing to mint an ephemeral Ed25519 keypair (that silently invalidated every installed ' +
+        'build\'s pinned key — P0-1). Set THREAT_FEED_PRIVATE_KEY_PEM (CI secret) or ' +
+        'THREAT_FEED_PRIVATE_KEY_FILE=/path/to/key.pem (local, gitignored) and re-run.',
     );
   }
+
+  // Emit the SAME public key to all three builds (web TS, Kotlin, Capacitor Java). Runs on
+  // every path above — CI secret included — so the constants can never drift apart again.
+  await writeKeyConst(OUT_KEY_TS, publicSpkiB64);
+  await writeKeyConst(OUT_KEY_KT, publicSpkiB64);
+  await writeKeyConst(OUT_KEY_JAVA, publicSpkiB64);
 
   const canonical = JSON.stringify(payload);
   const sig = crypto.sign(null, Buffer.from(canonical), privateKey).toString('base64');

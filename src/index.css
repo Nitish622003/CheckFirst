@@ -312,6 +312,50 @@ html[data-theme="swiss-cobalt"] {
   --radius-control: 10px;
 }
 
+/* 12. MIDNIGHT VELVET (2026-12-12 addition) */
+html[data-theme="midnight-velvet"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --bg-canvas: #07120E;
+  --bg-rail: #0A1811;
+  --bg-card: #0E1E16;
+  --bg-subtle: #16281E;
+  --bg-nav: #0A1811;
+  --border-line: #1E3A2C;
+  --text-main: #E8F5EE;
+  --text-muted: #8FA99B;
+  --accent: #34D399;
+  --accent-soft: #0E2E20;
+  --accent-ink: #04160E;
+  --safe-bg: #0D2E20; --safe-fg: #4ADE80; --safe-border: #1E563B;
+  --warn-bg: #31220A; --warn-fg: #FBBF24; --warn-border: #634210;
+  --danger-bg: #381214; --danger-fg: #F87171; --danger-border: #701E22;
+  --border-w: 1px;
+  --radius-card: 20px;
+  --radius-control: 14px;
+}
+
+/* 13. SAGE CALM (2026-12-12 addition) */
+html[data-theme="sage-calm"] {
+  --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --bg-canvas: #F2F5EF;
+  --bg-rail: #EAF0E2;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #E4EBDD;
+  --bg-nav: #FFFFFF;
+  --border-line: #D5DFCB;
+  --text-main: #22301F;
+  --text-muted: #5E6E58;
+  --accent: #4C7A57;
+  --accent-soft: #DDEBD9;
+  --accent-ink: #FFFFFF;
+  --safe-bg: #E6F4EA; --safe-fg: #137333; --safe-border: #A8DAB5;
+  --warn-bg: #FEF7E0; --warn-fg: #B06000; --warn-border: #FDD663;
+  --danger-bg: #FCE8E6; --danger-fg: #C5221F; --danger-border: #F6AEA9;
+  --border-w: 1px;
+  --radius-card: 20px;
+  --radius-control: 14px;
+}
+
 /* 11. CLARITY MAX (50+ High Contrast) */
 html[data-theme="clarity-max"] {
   --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;

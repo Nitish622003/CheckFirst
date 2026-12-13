@@ -12,12 +12,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -73,8 +74,23 @@ import app.checkfirst.shield.core.engines.TrustRuleKind
 import app.checkfirst.shield.core.engines.UserTrustList
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.native.NativeUrlFastGuard
+import app.checkfirst.shield.ui.components.AppCard
+import app.checkfirst.shield.ui.components.CfChip
+import app.checkfirst.shield.ui.components.CfIconTile
+import app.checkfirst.shield.ui.components.CfTextField
 import app.checkfirst.shield.ui.components.CheckFirstCard
 import app.checkfirst.shield.ui.components.ExpressiveScallopBadge
+import app.checkfirst.shield.ui.components.GroupDivider
+import app.checkfirst.shield.ui.components.GroupedCard
+import app.checkfirst.shield.ui.components.GroupedSection
+import app.checkfirst.shield.ui.components.ListRow
+import app.checkfirst.shield.ui.components.MoneyText
+import app.checkfirst.shield.ui.components.ScreenScaffold
+import app.checkfirst.shield.ui.components.SectionLabel
+import app.checkfirst.shield.ui.components.SheetScaffold
+import app.checkfirst.shield.ui.components.StaggerItem
+import app.checkfirst.shield.ui.components.pressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import app.checkfirst.shield.ui.state.CheckFirstUiState
 import app.checkfirst.shield.ui.theme.CheckFirstMonoFont
 import app.checkfirst.shield.ui.theme.JakartaDisplayFont
@@ -104,16 +120,12 @@ fun GuardScreen(
     var ruleKind by rememberSaveable { mutableStateOf(TrustRuleKind.BLOCK) }
     var ruleInput by rememberSaveable { mutableStateOf("") }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    ScreenScaffold {
         item {
             val readinessDone = if (native == null) 0 else listOf(native.isDefaultBrowserRole, native.notificationAccessGranted, native.dnsActive).count { it }
             val animatedReadiness by animateFloatAsState(targetValue = (readinessDone / 3f).coerceIn(0.15f, 1f), label = "shield_readiness")
-            CheckFirstCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppCard {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -128,17 +140,23 @@ fun GuardScreen(
                                 icon = Icons.Rounded.Shield,
                                 bgColor = if (readinessDone >= 2) p.safeBg else p.accentSoft,
                                 iconTint = if (readinessDone >= 2) p.safeFg else p.accent,
-                                sizeDp = 44,
+                                sizeDp = 48,
                             )
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     if (readinessDone == 3) "Full Shield Active" else "On-Device Shield",
-                                    fontFamily = JakartaDisplayFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
+                                    style = MaterialTheme.typography.titleLarge,
                                     color = p.textMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Text("$readinessDone/3 protection layers enabled", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                                Text(
+                                    "$readinessDone/3 protection layers enabled",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = p.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         Surface(
@@ -164,7 +182,7 @@ fun GuardScreen(
         if (!setupDismissed && native != null && !(native.isDefaultBrowserRole && native.notificationAccessGranted && native.dnsActive)) {
             val doneCount = listOf(native.isDefaultBrowserRole, native.notificationAccessGranted, native.dnsActive).count { it }
             item {
-                CheckFirstCard {
+                AppCard {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +209,7 @@ fun GuardScreen(
 
         // 3-COLUMN STATUS STRIP
         item {
-            CheckFirstCard {
+            AppCard {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -226,7 +244,8 @@ fun GuardScreen(
                         Text(
                             if (dnsActive) "● VPN filtering" else "Tap to enable",
                             fontSize = 11.sp,
-                            color = if (dnsActive) p.safeFg else p.accent,
+                            // Neutral state = muted, not alarm-red (screenshot bug).
+                            color = if (dnsActive) p.safeFg else p.textMuted,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -237,18 +256,16 @@ fun GuardScreen(
                         modifier = Modifier.weight(0.9f).clickable(onClick = onOpenPermissions),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text("Smart AI", fontSize = 12.sp, color = p.textMuted)
-                        Text("100%", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = p.accent)
-                        Text("On-device", fontSize = 11.sp, color = p.textMuted)
+                        Text("On-Device AI", fontSize = 12.sp, color = p.textMuted)
+                        Text("Rules + ML", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = p.textMain)
+                        Text("100% offline", fontSize = 11.sp, color = p.textMuted)
                     }
                 }
             }
         }
 
-        item { Text("SHIELD & ALERTS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textMuted, modifier = Modifier.padding(horizontal = 4.dp)) }
-
         item {
-            CheckFirstCard {
+            GroupedSection(title = "Shield & Alerts") {
                 Column {
                     GuardToggleRow(
                         icon = Icons.Rounded.Wifi,
@@ -257,7 +274,7 @@ fun GuardScreen(
                         checked = native?.dnsActive == true,
                         onCheckedChange = onToggleDnsVpn,
                     )
-                    HorizontalDivider(color = p.borderLine)
+                    GroupDivider()
                     GuardToggleRow(
                         icon = Icons.Rounded.PhonelinkLock,
                         title = "Safe-Link Relay",
@@ -267,7 +284,7 @@ fun GuardScreen(
                         actionLabel = "Set Default Link App",
                         onActionClick = { (context as? Activity)?.let { MediaAndApkBridge.openDefaultLinkHandlerSettings(it) } },
                     )
-                    HorizontalDivider(color = p.borderLine)
+                    GroupDivider()
                     GuardToggleRow(
                         icon = Icons.Rounded.NotificationsActive,
                         title = "Notification Guard",
@@ -277,7 +294,7 @@ fun GuardScreen(
                         actionLabel = "Allow Notification Access",
                         onActionClick = { MediaAndApkBridge.openNotificationListenerSettings(context) },
                     )
-                    HorizontalDivider(color = p.borderLine)
+                    GroupDivider()
                     GuardToggleRow(
                         icon = Icons.Rounded.CameraAlt,
                         title = "Screenshot Auto-Scan",
@@ -291,10 +308,8 @@ fun GuardScreen(
             }
         }
 
-        item { Text("PRIVACY & VAULT", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textMuted, modifier = Modifier.padding(horizontal = 4.dp)) }
-
         item {
-            CheckFirstCard {
+            GroupedSection(title = "Privacy & Vault") {
                 Column {
                     GuardToggleRow(
                         icon = Icons.Rounded.Bolt,
@@ -303,7 +318,7 @@ fun GuardScreen(
                         checked = ui.snapshot?.preferences?.autoFileEnabled ?: true,
                         onCheckedChange = onToggleAutoFile,
                     )
-                    HorizontalDivider(color = p.borderLine)
+                    GroupDivider()
                     GuardToggleRow(
                         icon = Icons.Rounded.PrivacyTip,
                         title = "Screen Privacy Lock",
@@ -315,57 +330,43 @@ fun GuardScreen(
             }
         }
 
-        item { Text("RULES & TOOLS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.textMuted, modifier = Modifier.padding(horizontal = 4.dp)) }
-
         item {
-            CheckFirstCard {
+            GroupedSection(title = "Rules & Tools") {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("My Allow & Block Rules", style = MaterialTheme.typography.titleMedium, color = p.textMain)
-                        Surface(
-                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { blocklistSheetOpen = true },
-                            color = p.accentSoft,
-                        ) {
-                            Text(
-                                "View All (${trust.blocklist.size + trust.allowlist.size}) >",
-                                color = p.accent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
-                        }
+                        CfChip(
+                            label = "View All (${trust.blocklist.size + trust.allowlist.size})",
+                            selected = true,
+                            selectedContainerColor = p.accentSoft,
+                            selectedContentColor = p.accent,
+                            onClick = { blocklistSheetOpen = true },
+                        )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
+                        CfChip(
+                            label = "Block Site / UPI",
                             selected = ruleKind == TrustRuleKind.BLOCK,
+                            selectedContainerColor = p.dangerBg,
+                            selectedContentColor = p.dangerFg,
                             onClick = { ruleKind = TrustRuleKind.BLOCK },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            label = { Text("Block Site / UPI", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = p.dangerBg,
-                                selectedLabelColor = p.dangerFg,
-                            ),
                         )
-                        FilterChip(
+                        CfChip(
+                            label = "Trust Safe",
                             selected = ruleKind == TrustRuleKind.ALLOW,
+                            selectedContainerColor = p.safeBg,
+                            selectedContentColor = p.safeFg,
                             onClick = { ruleKind = TrustRuleKind.ALLOW },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            label = { Text("Trust Safe", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = p.safeBg,
-                                selectedLabelColor = p.safeFg,
-                            ),
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                        CfTextField(
                             value = ruleInput,
                             onValueChange = { ruleInput = it },
                             placeholder = { Text("scam-site.xyz or name@ybl", fontSize = 13.sp) },
                             modifier = Modifier.weight(1f),
-                            singleLine = true,
                         )
                         Button(
                             onClick = {
@@ -379,21 +380,15 @@ fun GuardScreen(
         }
 
         item {
-            CheckFirstCard(onClick = onPickApk) {
-                Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = p.dangerBg, modifier = Modifier.size(40.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = p.dangerFg, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Column {
-                            Text("APK Safety Inspector", style = MaterialTheme.typography.titleMedium, color = p.textMain)
-                            Text("Checks .APK permissions & signing cert locally", fontSize = 12.sp, color = p.textMuted)
-                        }
-                    }
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.textMuted)
-                }
+            AppCard(onClick = onPickApk) {
+                ListRow(
+                    icon = Icons.Rounded.FileOpen,
+                    iconContainerColor = p.dangerBg,
+                    iconTint = p.dangerFg,
+                    title = "APK Safety Inspector",
+                    subtitle = "Checks .APK permissions & signing cert locally",
+                    trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.textMuted) },
+                )
             }
         }
     }
@@ -413,23 +408,22 @@ fun GuardScreen(
 
 @Composable
 private fun SetupStepRow(label: String, done: Boolean, onClick: () -> Unit) {
-    val p = LocalCheckFirstPalette.current
     Surface(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = p.subtle,
+        color = LocalCheckFirstPalette.current.subtle,
     ) {
         Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     contentDescription = null,
-                    tint = if (done) p.safeFg else p.textMuted,
+                    tint = if (done) LocalCheckFirstPalette.current.safeFg else LocalCheckFirstPalette.current.textMuted,
                     modifier = Modifier.size(18.dp),
                 )
-                Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textMain)
+                Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LocalCheckFirstPalette.current.textMain)
             }
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.textMuted, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = LocalCheckFirstPalette.current.textMuted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -445,18 +439,14 @@ private fun GuardToggleRow(
     onActionClick: (() -> Unit)? = null,
 ) {
     val p = LocalCheckFirstPalette.current
-    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(12.dp), color = p.accentSoft, modifier = Modifier.size(38.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
-                }
-            }
+            CfIconTile(icon = icon, size = 38.dp, iconSize = 20.dp)
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain)
-                Text(subtitle, fontSize = 12.sp, color = p.textMuted)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 12.sp, color = p.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            app.checkfirst.shield.ui.components.CfSwitch(checked = checked, onCheckedChange = onCheckedChange)
         }
         if (actionLabel != null && onActionClick != null) {
             Surface(
@@ -491,41 +481,42 @@ private fun GuardBlocklistSheet(
     var feedUrl by remember(currentFeedUrl) { mutableStateOf(currentFeedUrl) }
     val allowSet = remember(allowlist) { allowlist.toSet() }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = p.card) {
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(bottom = 32.dp),
+    SheetScaffold(
+        onDismiss = onDismiss,
+        sheetState = sheetState,
+        title = "Guard Blocklist & Rules",
+        subtitle = "${ThreatSeedList.SEED_THREAT_DOMAINS.size} built-in scam seeds · ${blocklist.size} custom blocked · ${allowlist.size} trusted",
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Text("Guard Blocklist & Rules", style = MaterialTheme.typography.titleLarge, color = p.textMain)
-                Text("${ThreatSeedList.SEED_THREAT_DOMAINS.size} built-in scam seeds · ${blocklist.size} custom blocked · ${allowlist.size} trusted", fontSize = 12.sp, color = p.textMuted)
-            }
-
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = input, onValueChange = { input = it }, label = { Text("Domain or UPI ID") }, modifier = Modifier.weight(1f), singleLine = true)
-                    TextButton(onClick = { kind = if (kind == TrustRuleKind.BLOCK) TrustRuleKind.ALLOW else TrustRuleKind.BLOCK }) {
-                        Text(if (kind == TrustRuleKind.BLOCK) "Block" else "Trust", fontWeight = FontWeight.Bold, color = if (kind == TrustRuleKind.BLOCK) p.dangerFg else p.safeFg)
-                    }
-                    Button(
-                        onClick = { onAddRule(input, kind) { ok -> if (ok) input = "" } },
-                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Add rule", modifier = Modifier.size(18.dp))
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CfTextField(value = input, onValueChange = { input = it }, label = { Text("Domain or UPI ID") }, modifier = Modifier.weight(1f))
+                CfChip(
+                    label = if (kind == TrustRuleKind.BLOCK) "Block" else "Trust",
+                    selected = true,
+                    selectedContainerColor = if (kind == TrustRuleKind.BLOCK) p.dangerBg else p.safeBg,
+                    selectedContentColor = if (kind == TrustRuleKind.BLOCK) p.dangerFg else p.safeFg,
+                    onClick = { kind = if (kind == TrustRuleKind.BLOCK) TrustRuleKind.ALLOW else TrustRuleKind.BLOCK },
+                )
+                Button(
+                    onClick = { onAddRule(input, kind) { ok -> if (ok) input = "" } },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add rule", modifier = Modifier.size(18.dp))
                 }
             }
 
             if (blocklist.isNotEmpty() || allowlist.isNotEmpty()) {
-                item { Text("Your Custom Rules", style = MaterialTheme.typography.labelMedium, color = p.textMuted) }
-                items(blocklist, key = { "block_$it" }) { d ->
+                Text("Your Custom Rules", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                blocklist.forEach { d ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Block: $d", fontFamily = CheckFirstMonoFont, fontSize = 13.sp, color = p.dangerFg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         TextButton(onClick = { onRemoveRule(d, TrustRuleKind.BLOCK) }) { Text("Remove") }
                     }
                 }
-                items(allowlist, key = { "allow_$it" }) { d ->
+                allowlist.forEach { d ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Trust: $d", fontFamily = CheckFirstMonoFont, fontSize = 13.sp, color = p.safeFg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         TextButton(onClick = { onRemoveRule(d, TrustRuleKind.ALLOW) }) { Text("Remove") }
@@ -533,18 +524,16 @@ private fun GuardBlocklistSheet(
                 }
             }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = feedUrl, onValueChange = { feedUrl = it }, label = { Text("Signed HTTPS Feed URL (optional)") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedButton(onClick = { onSaveFeedUrl(feedUrl) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Save and sync threat feed", modifier = Modifier.size(16.dp))
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CfTextField(value = feedUrl, onValueChange = { feedUrl = it }, label = { Text("Signed HTTPS Feed URL (optional)") }, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { onSaveFeedUrl(feedUrl) }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Save and sync threat feed", modifier = Modifier.size(16.dp))
                 }
             }
 
-            item { Text("Built-in Scam Seeds (${ThreatSeedList.SEED_THREAT_DOMAINS.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted) }
+            Text("Built-in Scam Seeds (${ThreatSeedList.SEED_THREAT_DOMAINS.size})", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
 
-            items(ThreatSeedList.SEED_THREAT_DOMAINS, key = { "seed_$it" }) { dom ->
+            ThreatSeedList.SEED_THREAT_DOMAINS.forEach { dom ->
                 val trusted = dom in allowSet
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(dom, fontFamily = CheckFirstMonoFont, fontSize = 13.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

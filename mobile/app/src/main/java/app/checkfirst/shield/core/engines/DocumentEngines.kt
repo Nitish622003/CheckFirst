@@ -25,7 +25,15 @@ import kotlin.math.roundToLong
 
 object BillMathEngine {
     private const val MAX_LINES = 250
-    private val TRAILING_AMOUNT_REGEX = Regex("""(-?\s*[₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)\s*$""")
+    // Tier 2: tolerate OCR digit confusions in the trailing numeric token
+    // (O/o→0, l/I→1, S→5, B→8, Z→2). parseAmountToMinor repairs them; the
+    // char class only widens what may END a line, labels stay untouched.
+    private val TRAILING_AMOUNT_REGEX = Regex("""(-?\s*[₹$€£]?\s*[0-9OolISBZ.,]+)\s*$""")
+    // Tier 2: table rows "Item 2 x 210 = 420" (qty × rate [= amount]).
+    private val TABLE_ROW_REGEX = Regex(
+        """^(.+?)\s+(\d{1,3})\s*[x×*]\s*([₹$€£]?\s*[0-9OolISBZ.,]+)\s*(?:=\s*([₹$€£]?\s*[0-9OolISBZ.,]+))?$""",
+        RegexOption.IGNORE_CASE,
+    )
     private val QTY_FRONT_REGEX = Regex("""^(\d{1,3})\s*[x×]\s+(.+)$""", RegexOption.IGNORE_CASE)
     private val QTY_BACK_REGEX = Regex("""^(.+?)\s+[x×]\s*(\d{1,3})$""", RegexOption.IGNORE_CASE)
 
@@ -51,17 +59,69 @@ object BillMathEngine {
         var taxMinor = 0L
         var feesMinor = 0L
 
-        for ((idx, line) in lines.withIndex()) {
+        // Tier 2: orphan label lines (columnar OCR splits label/price onto
+        // separate lines) are held one line and paired with a bare-amount line.
+        var pendingLabel: String? = null
+        var pendingLabelIdx = -1
+        loop@ for ((idx, line) in lines.withIndex()) {
             if (line.length > 160) continue
-            val m = TRAILING_AMOUNT_REGEX.find(line) ?: continue
+
+            // Tier 2: "Item 2 x 210 = 420" table rows.
+            val tableMatch = TABLE_ROW_REGEX.find(line)
+            if (tableMatch != null) {
+                val qty = tableMatch.groupValues[2].toIntOrNull() ?: 1
+                val rate = Formatters.parseAmountToMinor(tableMatch.groupValues[3])
+                val printedAmount = tableMatch.groupValues[4].takeIf { it.isNotBlank() }
+                    ?.let { Formatters.parseAmountToMinor(it) }
+                val amount = printedAmount ?: rate?.let { it * qty }
+                val label = tableMatch.groupValues[1].trim().trimEnd('-', ':', '.', ' ', '\t')
+                if (rate != null && amount != null && label.isNotEmpty() && qty in 1..999) {
+                    if (printedAmount != null && abs(qty.toLong() * rate - amount) > 100L) {
+                        findings.add(
+                            FindingItem(
+                                "LINE MATH OFF", "rule", RiskLevel.WARN,
+                                "$label: $qty x rate does not equal printed line amount",
+                                "Rate x quantity differs from the printed line total — verify this row.",
+                            )
+                        )
+                    }
+                    items.add(MathLineItem("item_${idx + 1}", label, qty, rate, amount, isFee = false, included = true))
+                    pendingLabel = null
+                    continue@loop
+                }
+            }
+
+            val m = TRAILING_AMOUNT_REGEX.find(line)
+            if (m == null) {
+                // No trailing amount: possible orphan label for the next line.
+                val candidate = line.trim().trimEnd('-', ':', '.', ' ', '\t')
+                if (candidate.length in 3..80 && candidate.any { it.isLetter() }) {
+                    pendingLabel = candidate
+                    pendingLabelIdx = idx
+                } else {
+                    pendingLabel = null
+                }
+                continue@loop
+            }
             val amountStr = m.groupValues[1]
             var amountMinor = Formatters.parseAmountToMinor(amountStr) ?: continue
             if (amountMinor == 0L) continue
             if (amountStr.trimStart().startsWith("-")) {
                 amountMinor = -abs(amountMinor)
             }
-            val labelRaw = line.substring(0, m.range.first).trimEnd('-', ':', '.', ' ', '\t')
-            if (labelRaw.isEmpty()) continue
+            var labelRaw = line.substring(0, m.range.first).trimEnd('-', ':', '.', ' ', '\t')
+            if (labelRaw.isEmpty()) {
+                // Orphan amount: pair with the immediately preceding label line.
+                val pending = pendingLabel
+                if (pending != null && pendingLabelIdx == idx - 1) {
+                    labelRaw = pending
+                    pendingLabel = null
+                } else {
+                    continue
+                }
+            } else {
+                pendingLabel = null
+            }
 
             val qtyFront = QTY_FRONT_REGEX.find(labelRaw)
             val qtyBack = QTY_BACK_REGEX.find(labelRaw)
@@ -194,6 +254,46 @@ object BillMathEngine {
             rulepackVersion = rulepackVersion,
             analyzedAtUtc = Formatters.nowUtcIso(),
         )
+    }
+}
+
+/**
+ * Tier 2 arithmetic referee: picks the OCR variant whose bill math
+ * reconciles best (printed subtotal/total match). Pure scoring over
+ * [BillMathEngine] summaries — no model, no network. Ties keep the
+ * first (preferred) variant.
+ */
+object OcrVariantChooser {
+
+    /** Lower is better: 0 = perfect reconciliation. */
+    fun score(summary: BillMathSummary?): Int {
+        if (summary == null) return Int.MAX_VALUE
+        val items = summary.items.count { !it.isFee }
+        if (items == 0) return 1_000_000
+        var score = 0
+        val subtotalGap = summary.printedTotalMinor?.let { printed ->
+            val implied = summary.expectedTotalMinor
+            abs(printed - implied)
+        } ?: 0L
+        // Expected-total gap dominates; then reward item coverage.
+        score += (subtotalGap / 100L).toInt().coerceAtMost(100_000)
+        if (summary.printedTotalMinor != null && subtotalGap <= 100L) score -= 500
+        score += maxOf(0, 8 - items) * 25
+        return score
+    }
+
+    fun chooseBest(candidates: List<String>): String {
+        if (candidates.isEmpty()) return ""
+        var best = candidates.first()
+        var bestScore = score(runCatching { BillMathEngine.analyzeBillMath(best).mathSummary }.getOrNull())
+        for (candidate in candidates.drop(1)) {
+            val s = score(runCatching { BillMathEngine.analyzeBillMath(candidate).mathSummary }.getOrNull())
+            if (s < bestScore) {
+                best = candidate
+                bestScore = s
+            }
+        }
+        return best
     }
 }
 

@@ -73,7 +73,13 @@ class VaultDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "checkfi
     }
 }
 
-private object KeystoreEnvelope {
+/**
+ * Shared Keystore AES-GCM envelope (vault snapshot + auto-capture queue).
+ * `internal` so [app.checkfirst.shield.native.NativeUrlFastGuard] can seal
+ * queued OCR/notification text at rest (audit P1-3) with the same guarantees:
+ * encryption failure throws — callers must fail closed, never store plaintext.
+ */
+internal object KeystoreEnvelope {
     private const val ALIAS = "checkfirst_device_vault_aes_v1"
     private const val PREFIX = "CF_KSTORE_v1:"
 
@@ -485,6 +491,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
         snap.documents.forEach { d ->
             docsArr.put(JSONObject().apply {
                 put("id", d.id)
+                put("schemaVersion", d.schemaVersion)
                 put("docType", d.docType.wireId)
                 put("title", d.title)
                 if (d.merchant != null) put("merchant", d.merchant)
@@ -498,6 +505,16 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
                 put("createdAtUtc", d.createdAtUtc)
                 put("updatedAtUtc", d.updatedAtUtc)
                 if (d.deletedAtUtc != null) put("deletedAtUtc", d.deletedAtUtc)
+                if (d.previewPath != null) put("previewPath", d.previewPath)
+                // Web-parity fields (types.ts DocumentRecord) — emitted only when present so
+                // Kotlin-native snapshots stay clean; web import preserves them untouched.
+                d.embedding?.let { emb ->
+                    val embArr = JSONArray()
+                    emb.forEach { embArr.put(it) }
+                    put("embedding", embArr)
+                }
+                if (d.fileHash != null) put("fileHash", d.fileHash)
+                if (d.imagePreviewDataUrl != null) put("imagePreviewDataUrl", d.imagePreviewDataUrl)
             })
         }
         root.put("documents", docsArr)
@@ -506,6 +523,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
         snap.deadlines.forEach { dl ->
             dlArr.put(JSONObject().apply {
                 put("id", dl.id)
+                put("schemaVersion", dl.schemaVersion)
                 if (dl.documentId != null) put("documentId", dl.documentId)
                 put("deadlineType", dl.deadlineType.wireId)
                 put("title", dl.title)
@@ -518,6 +536,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
                 put("createdAtUtc", dl.createdAtUtc)
                 put("updatedAtUtc", dl.updatedAtUtc)
                 if (dl.deletedAtUtc != null) put("deletedAtUtc", dl.deletedAtUtc)
+                put("remindOffsetsSec", JSONArray(dl.remindOffsetsSec))
             })
         }
         root.put("deadlines", dlArr)
@@ -564,6 +583,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             docs.add(
                 DocumentRecord(
                     id = o.getString("id"),
+                    schemaVersion = o.optInt("schemaVersion", 2),
                     docType = DocType.fromWireId(o.optString("docType")),
                     title = o.getString("title"),
                     merchant = o.optString("merchant").takeIf { it.isNotEmpty() },
@@ -577,6 +597,14 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
                     createdAtUtc = o.getString("createdAtUtc"),
                     updatedAtUtc = o.getString("updatedAtUtc"),
                     deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
+                    previewPath = o.optString("previewPath").takeIf { it.isNotEmpty() },
+                    // Web-parity fields: absent in pre-migration Kotlin snapshots → null defaults.
+                    // Present in web exports → preserved through Kotlin storage/export round-trips.
+                    embedding = o.optJSONArray("embedding")?.let { arr ->
+                        List(arr.length()) { idx -> arr.optDouble(idx) }
+                    },
+                    fileHash = o.optString("fileHash").takeIf { it.isNotEmpty() },
+                    imagePreviewDataUrl = o.optString("imagePreviewDataUrl").takeIf { it.isNotEmpty() },
                 )
             )
         }
@@ -588,6 +616,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             deadlines.add(
                 DeadlineRecord(
                     id = o.getString("id"),
+                    schemaVersion = o.optInt("schemaVersion", 2),
                     documentId = o.optString("documentId").takeIf { it.isNotEmpty() },
                     deadlineType = DeadlineType.fromWireId(o.optString("deadlineType")),
                     title = o.getString("title"),
@@ -600,6 +629,11 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
                     createdAtUtc = o.getString("createdAtUtc"),
                     updatedAtUtc = o.getString("updatedAtUtc"),
                     deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
+                    remindOffsetsSec = run {
+                        val arr = o.optJSONArray("remindOffsetsSec")
+                        if (arr == null || arr.length() == 0) listOf(-172800L, -14400L)
+                        else List(arr.length()) { idx -> arr.optLong(idx, -172800L) }
+                    },
                 )
             )
         }

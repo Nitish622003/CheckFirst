@@ -11,7 +11,9 @@ export type ThemeId =
   | 'velvet-oxblood'
   | 'atelier-ivory'
   | 'swiss-cobalt'
-  | 'clarity-max';
+  | 'clarity-max'
+  | 'midnight-velvet'
+  | 'sage-calm';
 
 export interface ThemeMeta {
   id: ThemeId;

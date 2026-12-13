@@ -41,12 +41,13 @@ public final class NativeUrlFastGuard {
     public static final String KEY_BLOOM_B64 = "threat_bloom_b64";
     public static final String KEY_BLOOM_BITS = "threat_bloom_bits";
     public static final String KEY_BLOOM_HASHES = "threat_bloom_hashes";
+    public static final String KEY_FEED_VERIFIED_COUNT = "threat_feed_verified_count";
     public static final String KEY_THEME_BG_HEX = "theme_bg_hex";
     public static final String KEY_THEME_IS_DARK = "theme_is_dark";
 
     // Matches src/core/engines/threatFeedKey.ts (Ed25519 SPKI DER Base64)
     public static final String THREAT_FEED_PUBLIC_KEY_B64 =
-        "MCowBQYDK2VwAyEAHrgUulo6zyh7mRp0uo8uiFmyP+OJWpsQ4/p1/vV+PDk=";
+        "MCowBQYDK2VwAyEAtoew1NOEA7REtuKLxu9BVc546TQHwYr9lvH3QbQQYdw=";
 
     private static final Set<String> BASE_SEED_DOMAINS = new HashSet<>(Arrays.asList(
         "hdfc-kyc-verify.xyz",
@@ -186,16 +187,10 @@ public final class NativeUrlFastGuard {
             ed.putString(KEY_BLOOM_B64, bloomBase64);
             ed.putInt(KEY_BLOOM_BITS, bitCount);
             ed.putInt(KEY_BLOOM_HASHES, hashCount);
+            ed.putInt(KEY_FEED_VERIFIED_COUNT, Math.max(domainCount, BASE_SEED_DOMAINS.size()));
 
-            JSONArray domainsArr = json.optJSONArray("domains");
-            if (domainsArr != null && domainsArr.length() > 0) {
-                Set<String> set = new HashSet<>(BASE_SEED_DOMAINS);
-                for (int i = 0; i < domainsArr.length(); i++) {
-                    String d = domainsArr.optString(i, "").trim().toLowerCase(Locale.ROOT);
-                    if (!d.isEmpty()) set.add(d);
-                }
-                ed.putStringSet(KEY_BLOCKED_DOMAINS, set);
-            }
+            // Per Kotlin NativeUrlFastGuard: never merge the unsigned JSON "domains" array into
+            // blocked domains — only the Ed25519-signed Bloom payload above is trusted.
             ed.apply();
             return true;
         } catch (Exception e) {

@@ -132,6 +132,26 @@ export const THEME_CATALOG: ThemeMeta[] = [
     swatches: ['#FFFFFF', '#FFFFFF', '#000000', '#003B8E'],
     craftNotes: 'Zero translucent glass or faint text—built for effortless senior readability.',
   },
+  {
+    id: 'midnight-velvet',
+    name: 'Midnight Velvet',
+    era: 'Deep Emerald Night',
+    tagline: 'Rich emerald-black canvas with mint highlights',
+    tierLabel: 'Ultra-Luxury',
+    isDark: true,
+    swatches: ['#07120E', '#0E1E16', '#E8F5EE', '#34D399'],
+    craftNotes: 'Deep green-black surfaces, luminous mint accent.',
+  },
+  {
+    id: 'sage-calm',
+    name: 'Sage Calm',
+    era: 'Soft Botanical Light',
+    tagline: 'Pale sage paper with deep forest ink',
+    tierLabel: 'Modern UI',
+    isDark: false,
+    swatches: ['#F2F5EF', '#FFFFFF', '#22301F', '#4C7A57'],
+    craftNotes: 'Calm botanical light theme, forest-green accent.',
+  },
 ];
 
 export function applyTheme(themeId: ThemeId): void {
