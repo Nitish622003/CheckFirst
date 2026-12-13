@@ -46,6 +46,7 @@ class LocalDnsShieldVpnService : VpnService() {
         private const val DOH_PRIMARY_IP = "1.1.1.1"
         private const val DOH_SECONDARY_URL = "https://dns.quad9.net/dns-query"
         private const val DOH_SECONDARY_IP = "9.9.9.9"
+        private const val MAX_DOH_RESPONSE_BYTES = 8192
 
         val IS_RUNNING = AtomicBoolean(false)
     }
@@ -312,49 +313,116 @@ class LocalDnsShieldVpnService : VpnService() {
             val host = URL(dohUrl).host
             val ipAddr = InetAddress.getByName(resolverIp)
             val socket = Socket()
-            socket.connect(InetSocketAddress(ipAddr, 443), 2200)
-            if (!protect(socket)) { socket.close(); return@runCatching null }
-            socket.soTimeout = 2200
-            val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                .createSocket(socket, host, 443, true) as javax.net.ssl.SSLSocket
-            ssl.soTimeout = 2200
-            ssl.startHandshake()
-            // NOTE: never close the cipher streams here — closing the output
-            // stream closes the socket. Content-Length + Connection: close
-            // delimit the exchange; read until the server closes (or timeout).
-            ssl.outputStream.apply {
-                val body = buildString {
-                    append("POST /dns-query HTTP/1.1\r\n")
-                    append("Host: ").append(host).append("\r\n")
-                    append("Content-Type: application/dns-message\r\n")
-                    append("Accept: application/dns-message\r\n")
-                    append("Content-Length: ").append(query.size).append("\r\n")
-                    append("Connection: close\r\n\r\n")
+            var ssl: javax.net.ssl.SSLSocket? = null
+            try {
+                if (!protect(socket)) return@runCatching null
+                socket.connect(InetSocketAddress(ipAddr, 443), 2200)
+                socket.soTimeout = 2200
+                ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(socket, host, 443, true) as javax.net.ssl.SSLSocket
+                ssl.soTimeout = 2200
+                ssl.startHandshake()
+                val cert = ssl.session.peerCertificates.firstOrNull() as? java.security.cert.X509Certificate
+                    ?: return@runCatching null
+                val sanDns = cert.subjectAlternativeNames
+                    ?.mapNotNull { entry ->
+                        if (entry.size >= 2 && (entry[0] as? Int) == 2) entry[1]?.toString() else null
+                    }.orEmpty()
+                val cn = cert.subjectX500Principal.name
+                    .split(',')
+                    .map { it.trim() }
+                    .firstOrNull { it.startsWith("CN=", ignoreCase = true) }
+                    ?.substringAfter('=')
+                if (!certHostnameMatches(host, sanDns, cn)) return@runCatching null
+                // NOTE: never close the cipher streams here — closing the output
+                // stream closes the socket. Content-Length + Connection: close
+                // delimit the exchange; read bounded until close or timeout.
+                ssl.outputStream.apply {
+                    val body = buildString {
+                        append("POST /dns-query HTTP/1.1\r\n")
+                        append("Host: ").append(host).append("\r\n")
+                        append("Content-Type: application/dns-message\r\n")
+                        append("Accept: application/dns-message\r\n")
+                        append("Content-Length: ").append(query.size).append("\r\n")
+                        append("Connection: close\r\n\r\n")
+                    }
+                    write(body.toByteArray(Charsets.US_ASCII))
+                    write(query)
+                    flush()
                 }
-                write(body.toByteArray(Charsets.US_ASCII))
-                write(query)
-                flush()
+                val raw = readBounded(ssl.inputStream, 8192) ?: return@runCatching null
+                val bytes = extractHttpBody(raw, 4096) ?: return@runCatching null
+                if (bytes.size >= 2 && dnsTxId(bytes) != txId) null else bytes
+            } finally {
+                runCatching { ssl?.close() }
+                runCatching { socket.close() }
             }
-            val raw = ssl.inputStream.readBytes()
-            ssl.close()
-            val sep = raw.indexOf(byteArrayOf(13, 10, 13, 10))
-            if (sep < 0) return@runCatching null
-            val header = String(raw, 0, sep, Charsets.US_ASCII)
-            if (!header.startsWith("HTTP/1.1 200")) return@runCatching null
-            val bytes = raw.copyOfRange(sep + 4, raw.size)
-            if (bytes.size >= 2 && dnsTxId(bytes) != txId) null else bytes
         }.getOrNull()
     }
 
-    private fun ByteArray.indexOf(needle: ByteArray): Int {
+    private fun ByteArray.indexOf(needle: ByteArray, fromIndex: Int = 0): Int {
         if (needle.isEmpty() || size < needle.size) return -1
-        outer@ for (i in 0..size - needle.size) {
+        val start = fromIndex.coerceAtLeast(0)
+        outer@ for (i in start..size - needle.size) {
             for (j in needle.indices) {
                 if (this[i + j] != needle[j]) continue@outer
             }
             return i
         }
         return -1
+    }
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (out.size() + n > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun decodeChunkedBody(body: ByteArray, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        var pos = 0
+        val crlf = byteArrayOf(13, 10)
+        while (pos <= body.size) {
+            val lineEnd = body.indexOf(crlf, pos)
+            if (lineEnd < 0) return null
+            val sizeText = String(body, pos, lineEnd - pos, Charsets.US_ASCII)
+                .substringBefore(';').trim()
+            val size = sizeText.toIntOrNull(16) ?: return null
+            if (size < 0 || out.size() + size > maxBytes) return null
+            val dataStart = lineEnd + 2
+            if (size == 0) return out.toByteArray()
+            val dataEnd = dataStart + size
+            if (dataEnd + 2 > body.size) return null
+            if (body[dataEnd] != 13.toByte() || body[dataEnd + 1] != 10.toByte()) return null
+            out.write(body, dataStart, size)
+            pos = dataEnd + 2
+        }
+        return null
+    }
+
+    private fun extractHttpBody(raw: ByteArray, maxBytes: Int): ByteArray? {
+        val sep = raw.indexOf(byteArrayOf(13, 10, 13, 10))
+        if (sep < 0) return null
+        val header = String(raw, 0, sep, Charsets.US_ASCII)
+        if (!header.startsWith("HTTP/1.1 200") && !header.startsWith("HTTP/1.0 200")) return null
+        val headers = header.lowercase(java.util.Locale.US)
+        val bodyStart = sep + 4
+        val body = raw.copyOfRange(bodyStart, raw.size)
+        if (headers.contains("transfer-encoding: chunked")) {
+            return decodeChunkedBody(body, maxBytes)
+        }
+        val lengthLine = headers.lineSequence()
+            .firstOrNull { it.startsWith("content-length:") }
+            ?: return body.takeIf { it.size <= maxBytes }
+        val declared = lengthLine.substringAfter(':').trim().toIntOrNull() ?: return null
+        if (declared < 0 || declared > maxBytes || body.size < declared) return null
+        return body.copyOf(declared)
     }
 
     private fun ipChecksum(buf: ByteArray, offset: Int, len: Int): Int {

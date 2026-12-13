@@ -8,8 +8,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import app.checkfirst.shield.core.crypto.BiometricUnlockKey
 import app.checkfirst.shield.core.crypto.VaultBackupCrypto
 import app.checkfirst.shield.core.domain.AnalysisReport
+import app.checkfirst.shield.core.domain.AppPreferences
 import app.checkfirst.shield.core.domain.CheckHistoryRecord
 import app.checkfirst.shield.core.domain.CheckKind
 import app.checkfirst.shield.core.domain.DeadlineRecord
@@ -62,6 +64,10 @@ data class CheckFirstUiState(
     val ready: Boolean = false,
     val storageError: String? = null,
     val snapshot: VaultSnapshot? = null,
+    // Preferences-only shell kept while locked (residual F4): the lock screen,
+    // biometric availability, and theme need preferences WITHOUT holding the
+    // decrypted documents/deadlines/history in UiState. Null when unlocked.
+    val lockedPreferences: AppPreferences? = null,
     val activeTab: MainTab = MainTab.CHECK,
     val profileSubView: ProfileSubView = ProfileSubView.NONE,
     val isLocked: Boolean = false,
@@ -110,17 +116,34 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 val snap = repo.loadOrInit()
                 val native = withContext(Dispatchers.IO) { MediaAndApkBridge.readShieldSnapshot(application) }
                 val locked = !snap.preferences.pinHash.isNullOrBlank()
-                _ui.update {
-                    it.copy(
-                        ready = true,
-                        storageError = null,
-                        snapshot = snap,
-                        isLocked = locked,
-                        showOnboarding = !snap.preferences.onboardingDone,
-                        nativeShield = native,
-                    )
-                }
-                if (!locked) {
+                if (locked) {
+                    // Residual F4: never park the decrypted Vault in UiState or
+                    // the repository cache while locked at startup. Keep only
+                    // preferences (theme/PIN/biometric flags) for the lock UI.
+                    repo.evictInMemorySnapshot()
+                    _ui.update {
+                        it.copy(
+                            ready = true,
+                            storageError = null,
+                            snapshot = null,
+                            lockedPreferences = snap.preferences,
+                            isLocked = true,
+                            showOnboarding = false,
+                            nativeShield = native,
+                        )
+                    }
+                } else {
+                    _ui.update {
+                        it.copy(
+                            ready = true,
+                            storageError = null,
+                            snapshot = snap,
+                            lockedPreferences = null,
+                            isLocked = false,
+                            showOnboarding = !snap.preferences.onboardingDone,
+                            nativeShield = native,
+                        )
+                    }
                     onUnlockedSideEffects()
                 }
             } catch (err: VaultStorageException) {
@@ -162,11 +185,45 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         val bgAt = backgroundedAtMs
         backgroundedAtMs = 0L
         if (bgAt <= 0L) return
-        if (System.currentTimeMillis() - bgAt < AUTO_RELOCK_GRACE_MS) return
         val ui = _ui.value
-        if (!ui.ready || ui.isLocked) return
-        if (ui.snapshot?.preferences?.pinHash.isNullOrBlank()) return
-        _ui.update { it.copy(isLocked = true) }
+        val hasPin = !ui.snapshot?.preferences?.pinHash.isNullOrBlank()
+        if (!shouldRelock(bgAt, System.currentTimeMillis(), AUTO_RELOCK_GRACE_MS, hasPin, ui.isLocked)) return
+        // Residual F4: relock must also evict the decrypted Vault from memory
+        // (UiState + repository cache) and drop any biometric proof.
+        BiometricUnlockKey.clearProof()
+        repo.evictInMemorySnapshot()
+        _ui.update {
+            it.copy(
+                isLocked = true,
+                snapshot = null,
+                lockedPreferences = ui.snapshot?.preferences,
+            )
+        }
+    }
+
+    /** Preferences source that works in both states (locked shell or live snapshot). */
+    private fun lockedPrefs(): AppPreferences? =
+        _ui.value.lockedPreferences ?: _ui.value.snapshot?.preferences
+
+    /** Reloads the decrypted snapshot after successful PIN/biometric auth. */
+    private suspend fun completeUnlock() {
+        try {
+            val snap = repo.loadOrInit()
+            _ui.update {
+                it.copy(
+                    snapshot = snap,
+                    lockedPreferences = null,
+                    isLocked = false,
+                    pinLockoutRemainingMs = 0L,
+                    pinAttemptsLeft = AuthRateLimiter.DEFAULT_MAX_ATTEMPTS,
+                )
+            }
+            onUnlockedSideEffects()
+        } catch (err: VaultStorageException) {
+            _ui.update {
+                it.copy(storageError = err.message ?: "Unable to unlock encrypted Vault.")
+            }
+        }
     }
 
     fun selectTab(tab: MainTab) {
@@ -384,6 +441,10 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             val previewPath = withContext(Dispatchers.IO) { MediaAndApkBridge.savePreviewThumbnail(app, uri) }
             val (name, extracted) = MediaAndApkBridge.extractTextFromFileUri(app, uri)
             _ui.update { it.copy(isProcessingMedia = false, processingLabel = "") }
+            if (extracted == MediaAndApkBridge.TOO_LARGE_MARKER) {
+                showMessage("File is too large (max 20 MB). Try a smaller or compressed copy.")
+                return@launch
+            }
             if (extracted.isBlank()) {
                 showMessage("No readable text found in \"$name\". Try a sharper image.")
                 return@launch
@@ -707,7 +768,10 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         NativeUrlFastGuard.prefs(app).edit().putBoolean(key, value).apply()
         if (key == NativeUrlFastGuard.KEY_SCREENSHOT_WATCHER) {
             if (value) ScreenshotWatcherWorker.schedulePeriodic(app) else ScreenshotWatcherWorker.cancelPeriodic(app)
-            if (!value) NativeUrlFastGuard.prefs(app).edit().remove(NativeUrlFastGuard.KEY_AUTO_QUEUE).apply()
+            if (!value) NativeUrlFastGuard.prefs(app).edit()
+                .remove(NativeUrlFastGuard.KEY_AUTO_QUEUE)
+                .remove(NativeUrlFastGuard.KEY_AUTO_QUEUE_CORRUPT)
+                .apply()
         }
         if (key == NativeUrlFastGuard.KEY_FEED_SYNC) {
             if (value) ThreatFeedSyncWorker.scheduleDaily(app) else ThreatFeedSyncWorker.cancel(app)
@@ -786,7 +850,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     fun verifyPinAsync(pin: String, onResult: (Boolean) -> Unit) {
         val app = getApplication<Application>()
-        val hash = _ui.value.snapshot?.preferences?.pinHash
+        val hash = lockedPrefs()?.pinHash
         viewModelScope.launch {
             val state0 = AuthRateLimiter.getState(app)
             if (state0.locked) {
@@ -803,8 +867,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             val ok = withContext(Dispatchers.Default) { VaultBackupCrypto.verifyPin(pin, hash) }
             if (ok) {
                 AuthRateLimiter.reset(app)
-                _ui.update { it.copy(isLocked = false, pinLockoutRemainingMs = 0L, pinAttemptsLeft = AuthRateLimiter.DEFAULT_MAX_ATTEMPTS) }
-                onUnlockedSideEffects()
+                completeUnlock()
             } else {
                 val state = AuthRateLimiter.recordFailedAttempt(app)
                 _ui.update {
@@ -820,13 +883,20 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun unlockWithBiometric() {
-        // Defense-in-depth (audit P2-6): only a PIN-protected, biometric-enabled
-        // vault may be biometric-unlocked; never bypass an absent PIN.
-        val prefs = _ui.value.snapshot?.preferences ?: return
+        // Crypto-bound proof (residual F5): a bare authentication callback is
+        // NOT enough — MainActivity must have minted a one-time proof from the
+        // authenticated CryptoObject cipher (STRONG-only Keystore key). The
+        // proof is consumed exactly once, here.
+        if (!BiometricUnlockKey.consumeProof()) return
+        val prefs = lockedPrefs() ?: return
         if (prefs.pinHash.isNullOrBlank() || !prefs.biometricEnabled) return
         AuthRateLimiter.reset(getApplication())
-        _ui.update { it.copy(isLocked = false, pinLockoutRemainingMs = 0L, pinAttemptsLeft = AuthRateLimiter.DEFAULT_MAX_ATTEMPTS) }
-        onUnlockedSideEffects()
+        viewModelScope.launch { completeUnlock() }
+    }
+
+    /** Clears any pending biometric proof (prompt cancel/error paths). */
+    fun clearBiometricProof() {
+        BiometricUnlockKey.clearProof()
     }
 
     fun appendDictatedText(transcript: String) {
@@ -973,4 +1043,17 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
     }
+}
+
+/** Pure auto-relock policy (residual F4, unit-tested): relock only when a PIN
+ *  exists, the app is currently unlocked, and the backgrounded grace expired. */
+internal fun shouldRelock(
+    backgroundedAtMs: Long,
+    nowMs: Long,
+    graceMs: Long,
+    hasPin: Boolean,
+    alreadyLocked: Boolean,
+): Boolean {
+    if (backgroundedAtMs <= 0L || alreadyLocked || !hasPin) return false
+    return nowMs - backgroundedAtMs >= graceMs
 }

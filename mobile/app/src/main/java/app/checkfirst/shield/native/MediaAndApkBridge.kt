@@ -39,9 +39,12 @@ import app.checkfirst.shield.core.utils.Formatters
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,6 +68,8 @@ data class NativeShieldSnapshot(
     val cameraPermissionGranted: Boolean = false,
     val micPermissionGranted: Boolean = false,
     val notificationsGranted: Boolean = true,
+    /** True when the auto-capture queue payload failed to decode/decrypt and was preserved (residual F12). */
+    val autoQueueCorrupt: Boolean = false,
 )
 
 object MediaAndApkBridge {
@@ -83,8 +88,27 @@ object MediaAndApkBridge {
     // web `MAX_FILE_BYTES` (localOcrAdapter.ts). Unknown size (-1) is allowed
     // through but bounded by the sampled decode below.
     private const val MAX_INPUT_BYTES = 20L * 1024L * 1024L
+    const val TOO_LARGE_MARKER = "__CF_TOO_LARGE__"
     private const val MAX_APK_BYTES = 200L * 1024L * 1024L
+    private const val MAX_PREVIEW_BYTES = 100L * 1024L * 1024L
     private const val MAX_BITMAP_DIMENSION = 4096
+
+    /** Pure sample-size policy (unit-tested): smallest power of two keeping longest edge ≤ [maxDimension]. */
+    internal fun sampleSizeFor(longestEdge: Int, maxDimension: Int = MAX_BITMAP_DIMENSION): Int {
+        if (longestEdge <= 0) return 1
+        var sample = 1
+        while (longestEdge / sample > maxDimension) sample = sample shl 1
+        return sample
+    }
+
+    /** Pure share-filename sanitizer (unit-tested): basename only, safe charset. */
+    internal fun sanitizeShareFileName(fileName: String): String {
+        val base = fileName
+            .substringAfterLast(File.separatorChar)
+            .substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return base.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "checkfirst_export.txt"
+    }
 
     /** Declared byte size via OpenableColumns, or -1 when the provider hides it. */
     private fun declaredSizeBytes(context: Context, uri: Uri): Long = runCatching {
@@ -98,17 +122,19 @@ object MediaAndApkBridge {
      * with power-of-two sampling so the longest edge stays ≤4096px — a
      * 200MP "image" can no longer allocate gigabytes. Null on failure/oversize.
      */
-    private fun decodeBitmapBounded(context: Context, uri: Uri): Bitmap? {
-        if (declaredSizeBytes(context, uri).let { it > MAX_INPUT_BYTES }) return null
+    private fun decodeBitmapBounded(context: Context, uri: Uri, maxBytes: Long = MAX_INPUT_BYTES): Bitmap? {
+        if (declaredSizeBytes(context, uri).let { it > maxBytes }) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        var sample = 1
-        while (longest / sample > MAX_BITMAP_DIMENSION) sample = sample shl 1
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSizeFor(longest) }
         return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
     }
+
+    /** True when the declared provider size exceeds [maxBytes]; unknown size (-1) = false. */
+    internal fun isDeclaredOversize(declaredBytes: Long, maxBytes: Long): Boolean =
+        declaredBytes > maxBytes
 
     /** Bounded stream copy (audit P2-4): aborts past [maxBytes]; caller deletes partial output. */
     private fun copyBounded(input: java.io.InputStream, out: java.io.File, maxBytes: Long): Boolean {
@@ -155,6 +181,7 @@ object MediaAndApkBridge {
             cameraPermissionGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
             micPermissionGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
             notificationsGranted = NotificationManagerCompat.from(context).areNotificationsEnabled(),
+            autoQueueCorrupt = p.getBoolean(NativeUrlFastGuard.KEY_AUTO_QUEUE_CORRUPT, false),
         )
     }
 
@@ -437,13 +464,28 @@ object MediaAndApkBridge {
             }
         }
 
+        // Dual-script Devanagari fallback when Latin OCR is sparse (Indian bills/notices).
+        if ((candidates.maxOfOrNull { it.length } ?: 0) < 40) {
+            val devRecognizer = runCatching {
+                TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+            }.getOrNull()
+            if (devRecognizer != null) {
+                try {
+                    val devText = ocrBitmap(devRecognizer, src, 12L)
+                    if (devText.isNotBlank()) candidates += devText
+                } finally {
+                    runCatching { devRecognizer.close() }
+                }
+            }
+        }
+
         return if (candidates.isEmpty()) "" else OcrVariantChooser.chooseBest(candidates)
     }
 
     suspend fun extractTextFromFileUri(context: Context, uri: Uri): Pair<String, String> = withContext(Dispatchers.IO) {
         if (!isSafeExternalUri(context, uri)) return@withContext "blocked" to ""
         // Pre-decode size gate (audit P2-4): oversized files never reach a decoder.
-        if (declaredSizeBytes(context, uri).let { it > MAX_INPUT_BYTES }) return@withContext resolveDisplayName(context, uri) to ""
+        if (declaredSizeBytes(context, uri).let { it > MAX_INPUT_BYTES }) return@withContext resolveDisplayName(context, uri) to TOO_LARGE_MARKER
         val name = resolveDisplayName(context, uri)
         val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.US)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -502,14 +544,42 @@ object MediaAndApkBridge {
                         src.recycle()
                     }
                 } else {
-                    val input = InputImage.fromFilePath(context, uri)
-                    val res = Tasks.await(recognizer.process(input), 15, TimeUnit.SECONDS)
-                    reconstructLayoutText(res)
+                    // Residual F9: bounded decode failed — do NOT fall back to
+                    // fromFilePath (unbounded decode). No text is the safe answer.
+                    ""
                 }
             }.getOrDefault("")
             name to text
         } finally {
             runCatching { recognizer.close() }
+        }
+    }
+
+    /**
+     * ML Kit Image Labeling: classifies photo scenes (e.g. Receipt, Document,
+     * Poster, Screenshot, Food) so downstream callers can flag non-document images.
+     */
+    suspend fun classifyImageScene(context: Context, uri: Uri): List<String> = withContext(Dispatchers.IO) {
+        if (!isSafeExternalUri(context, uri)) return@withContext emptyList()
+        val labeler = runCatching { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }.getOrNull()
+            ?: return@withContext emptyList()
+        try {
+            // Residual F9: bounded bitmap instead of unbounded fromFilePath.
+            val bmp = decodeBitmapBounded(context, uri) ?: return@withContext emptyList()
+            val input = InputImage.fromBitmap(bmp, 0)
+            val labels = try {
+                Tasks.await(labeler.process(input), 8, TimeUnit.SECONDS)
+            } finally {
+                bmp.recycle()
+            }
+            labels.filter { it.confidence >= 0.60f }
+                .sortedByDescending { it.confidence }
+                .take(4)
+                .map { it.text }
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            runCatching { labeler.close() }
         }
     }
 
@@ -544,9 +614,11 @@ object MediaAndApkBridge {
                 }
                 rendered
             } else {
-                // Bounded decode (audit P2-4) — thumbnails need far less than OCR.
+                // Bounded decode (audit P2-4) with a preview-specific cap
+                // (residual F10): previews may accept 20–100MB originals that
+                // OCR rejects, since decode is sampled to ≤480px anyway.
                 run {
-                    val src = decodeBitmapBounded(context, uri)
+                    val src = decodeBitmapBounded(context, uri, maxBytes = MAX_PREVIEW_BYTES)
                     if (src == null) null else {
                         val longest = maxOf(src.width, src.height)
                         if (longest <= 480) src else {
@@ -574,9 +646,15 @@ object MediaAndApkBridge {
         val scanner = BarcodeScanning.getClient()
         try {
             runCatching {
-                val input = InputImage.fromFilePath(context, uri)
-                val codes = Tasks.await(scanner.process(input), 10, TimeUnit.SECONDS)
-                codes.firstOrNull()?.rawValue?.trim()?.takeIf { it.isNotEmpty() }
+                // Residual F9: bounded bitmap instead of unbounded fromFilePath.
+                val bmp = decodeBitmapBounded(context, uri) ?: return@runCatching null
+                try {
+                    val input = InputImage.fromBitmap(bmp, 0)
+                    val codes = Tasks.await(scanner.process(input), 10, TimeUnit.SECONDS)
+                    codes.firstOrNull()?.rawValue?.trim()?.takeIf { it.isNotEmpty() }
+                } finally {
+                    bmp.recycle()
+                }
             }.getOrNull()
         } finally {
             runCatching { scanner.close() }
@@ -604,9 +682,19 @@ object MediaAndApkBridge {
         }
 
         // Also resolve PackageArchiveInfo via temp cache copy for exact package name & signing cert SHA-256.
-        // Bounded copy (audit P2-4): oversized APKs abort instead of filling cache.
+        // Bounded copy (audit P2-4): oversized APKs abort instead of filling
+        // cache. Residual F10: an honestly-oversized APK is NOT mislabeled a
+        // zip bomb — stream extraction above already ran, so perms/embedded
+        // flags are preserved and the report just lacks cert/package detail.
         if (declaredSizeBytes(context, uri).let { it > MAX_APK_BYTES }) {
-            return@withContext ApkInspector.buildApkRiskReport(name, emptyList(), zipBombFlag = true)
+            return@withContext ApkInspector.buildApkRiskReport(
+                fileName = name,
+                permissions = perms.toList(),
+                packageName = pkgName,
+                certSha256Hex = certHex,
+                hasEmbeddedApk = hasEmbeddedApk,
+                zipBombFlag = zipBomb,
+            )
         }
         val tempFile = File(context.cacheDir, "inspect_${System.currentTimeMillis()}.apk")
         try {
@@ -673,11 +761,7 @@ object MediaAndApkBridge {
     suspend fun shareCacheFile(context: Context, fileName: String, mimeType: String, content: String) {
         // Filename hygiene (audit P3-10): basename-only, no traversal/separators,
         // plus a stale-share sweep so exports don't linger in cache forever.
-        val safeName = fileName
-            .substringAfterLast(File.separatorChar)
-            .substringAfterLast('/')
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "checkfirst_export.txt"
+        val safeName = sanitizeShareFileName(fileName)
         val uri = withContext(Dispatchers.IO) {
             val cacheRoot = context.cacheDir.canonicalFile
             val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L

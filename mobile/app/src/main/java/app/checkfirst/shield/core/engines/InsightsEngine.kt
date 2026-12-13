@@ -11,6 +11,8 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToLong
+import kotlin.math.sqrt
 
 /** One month bucket for the spend trend chart (primary-currency spend only). */
 data class MonthlySpendPoint(
@@ -18,6 +20,15 @@ data class MonthlySpendPoint(
     val label: String,
     val totalMinor: Long,
     val docCount: Int,
+    val movingAvgMinor: Long = 0L,
+)
+
+/** Statistically anomalous bill/receipt detected via Z-score over paid docs. */
+data class SpendOutlier(
+    val docId: String,
+    val title: String,
+    val amountMinor: Long,
+    val zScore: Double,
 )
 
 /** One insight with its evidence, so numbers are never unexplained. */
@@ -41,6 +52,12 @@ data class InsightsSummary(
     val totalDeadlines: Int,
     val totalChecks: Int,
     val insights: List<InsightItem>,
+    val momDeltaPct: Int? = null,
+    val forecastNextMonthMinor: Long = 0L,
+    val dailyBurnMinor: Long = 0L,
+    val outliers: List<SpendOutlier> = emptyList(),
+    val feeExposurePct: Int = 0,
+    val scamExposurePct: Int = 0,
 )
 
 data class MerchantShare(
@@ -90,7 +107,7 @@ object InsightsEngine {
         val nowYm = YearMonth.from(Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC))
         val months = (5 downTo 0).map { nowYm.minusMonths(it.toLong()) }
 
-        val monthlyTrend = months.map { ym ->
+        val rawMonthly = months.map { ym ->
             val inMonth = paidDocs.filter { doc ->
                 val t = Formatters.parseUtcMillis(doc.docDateUtc ?: doc.createdAtUtc) ?: return@filter false
                 YearMonth.from(Instant.ofEpochMilli(t).atZone(ZoneOffset.UTC)) == ym
@@ -102,6 +119,46 @@ object InsightsEngine {
                 docCount = inMonth.size,
             )
         }
+        // 3-month rolling baseline for the Vico Spend + Forecast overlay line.
+        val monthlyTrend = rawMonthly.mapIndexed { idx, pt ->
+            val window = rawMonthly.subList((idx - 2).coerceAtLeast(0), idx + 1)
+            val nonZero = window.filter { it.totalMinor > 0L }
+            val avg = if (nonZero.isNotEmpty()) nonZero.sumOf { it.totalMinor } / nonZero.size else 0L
+            pt.copy(movingAvgMinor = avg)
+        }
+
+        // MoM delta & end-of-month / next-month burn-rate forecast.
+        val prevMo = monthlyTrend.getOrNull(monthlyTrend.size - 2)?.totalMinor ?: 0L
+        val currMo = monthlyTrend.lastOrNull()?.totalMinor ?: 0L
+        val momDeltaPct = if (prevMo > 0L) (((currMo - prevMo).toDouble() / prevMo.toDouble()) * 100.0).toInt() else null
+
+        val nowDate = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).toLocalDate()
+        val elapsedDays = nowDate.dayOfMonth.coerceAtLeast(1)
+        val daysInMonth = nowDate.lengthOfMonth()
+        val dailyBurnMinor = currMo / elapsedDays
+        val nonZeroBaseline = monthlyTrend.dropLast(1).filter { it.totalMinor > 0L }
+        val rollingAvg = if (nonZeroBaseline.isNotEmpty()) nonZeroBaseline.sumOf { it.totalMinor } / nonZeroBaseline.size else currMo
+        val eomRunRate = dailyBurnMinor * daysInMonth
+        val forecastNextMonthMinor = when {
+            currMo > 0L && rollingAvg > 0L -> ((eomRunRate * 0.55) + (rollingAvg * 0.45)).roundToLong()
+            currMo > 0L -> eomRunRate
+            else -> rollingAvg
+        }
+
+        // Z-score outlier detection across paid documents (z >= 1.6).
+        val outliers = if (paidDocs.size >= 4) {
+            val amounts = paidDocs.mapNotNull { it.amountMinor?.toDouble() }
+            val mean = amounts.average()
+            val variance = amounts.sumOf { (it - mean) * (it - mean) } / amounts.size
+            val stdDev = sqrt(variance)
+            if (stdDev > 1.0) {
+                paidDocs.mapNotNull { doc ->
+                    val amt = doc.amountMinor ?: return@mapNotNull null
+                    val z = (amt.toDouble() - mean) / stdDev
+                    if (z >= 1.6) SpendOutlier(doc.id, doc.title, amt, z) else null
+                }.sortedByDescending { it.zScore }.take(3)
+            } else emptyList()
+        } else emptyList()
 
         val totalAllTime = paidDocs.sumOf { it.amountMinor ?: 0L }
         val merchantMap = mutableMapOf<String, Pair<Long, Int>>()
@@ -148,6 +205,12 @@ object InsightsEngine {
                 if (d.billingCycle.wireId == "yearly") a / 12L else a
             }
 
+        val feeDocsCount = paidDocs.count { FEE_TEXT_REGEX.containsMatchIn(it.rawText) }
+        val feeExposurePct = if (paidDocs.isNotEmpty()) (feeDocsCount * 100 / paidDocs.size) else 0
+        val highOrWarnChecks = (riskCounts["high"] ?: 0) + (riskCounts["warn"] ?: 0)
+        val totalChecksCount = riskCounts.values.sum()
+        val scamExposurePct = if (totalChecksCount > 0) (highOrWarnChecks * 100 / totalChecksCount) else 0
+
         val insights = buildInsights(
             monthlyTrend = monthlyTrend,
             merchantShares = merchantShares,
@@ -159,6 +222,7 @@ object InsightsEngine {
             paidDocs = paidDocs,
             liveHistory = liveHistory,
             primaryCurrency = primaryCurrency,
+            outliers = outliers,
         )
 
         return InsightsSummary(
@@ -174,6 +238,12 @@ object InsightsEngine {
             totalDeadlines = liveDeadlines.size,
             totalChecks = liveHistory.size,
             insights = insights,
+            momDeltaPct = momDeltaPct,
+            forecastNextMonthMinor = forecastNextMonthMinor,
+            dailyBurnMinor = dailyBurnMinor,
+            outliers = outliers,
+            feeExposurePct = feeExposurePct,
+            scamExposurePct = scamExposurePct,
         )
     }
 
@@ -188,6 +258,7 @@ object InsightsEngine {
         paidDocs: List<DocumentRecord>,
         liveHistory: List<CheckHistoryRecord>,
         primaryCurrency: String,
+        outliers: List<SpendOutlier> = emptyList(),
     ): List<InsightItem> {
         val out = mutableListOf<InsightItem>()
         fun money(minor: Long): String = Formatters.formatMinorCurrency(minor, primaryCurrency)
@@ -291,6 +362,15 @@ object InsightsEngine {
                     severity = "info",
                 )
             }
+        }
+
+        outliers.firstOrNull()?.let { spike ->
+            out += InsightItem(
+                title = "Outlier bill: ${spike.title.take(28)} (${money(spike.amountMinor)})",
+                detail = "Stands ${String.format(Locale.ENGLISH, "%.1f", spike.zScore)}σ above your average Vault bill.",
+                evidence = "Z-score anomaly detector over ${paidDocs.size} paid documents (threshold ≥ 1.6σ).",
+                severity = "warn",
+            )
         }
 
         if (out.isEmpty()) {

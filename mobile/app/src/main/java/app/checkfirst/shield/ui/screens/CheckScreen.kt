@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Gavel
@@ -179,6 +180,7 @@ fun CheckScreen(
     onTrustOrBlockTarget: (String, TrustRuleKind) -> Unit,
     onToast: (String) -> Unit,
     onDictate: () -> Unit = {},
+    onScanDocument: () -> Unit = {},
 ) {
     val report = ui.activeReport
     if (report != null) {
@@ -208,6 +210,7 @@ fun CheckScreen(
             onOpenHistoryItem = onOpenHistoryItem,
             onClearHistory = onClearHistory,
             onDictate = onDictate,
+            onScanDocument = onScanDocument,
         )
     }
 }
@@ -226,6 +229,7 @@ private fun CheckHomeView(
     onOpenHistoryItem: (CheckHistoryRecord) -> Unit,
     onClearHistory: () -> Unit,
     onDictate: () -> Unit = {},
+    onScanDocument: () -> Unit = {},
 ) {
     val p = LocalCheckFirstPalette.current
     val haptic = LocalHapticFeedback.current
@@ -331,6 +335,13 @@ private fun CheckHomeView(
         item {
             GroupedCard {
                 Column {
+                    SourceRow(
+                        icon = Icons.Rounded.DocumentScanner,
+                        label = "Smart Doc Scan",
+                        subtitle = "Auto-crop, de-skew & OCR bills",
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onScanDocument() },
+                    )
+                    GroupDivider()
                     SourceRow(
                         icon = Icons.Rounded.UploadFile,
                         label = "Photo / PDF",

@@ -22,6 +22,56 @@ import java.security.spec.X509EncodedKeySpec
 import java.util.Locale
 import kotlin.math.abs
 
+/**
+ * Pure threat-feed freshness/rollback decision (residual F11, unit-tested).
+ * Returns a human-readable rejection reason, or null to accept the feed.
+ *
+ * Rules: reject >24h future-dated feeds (clock-skew/signer poison) and
+ * >30d stale feeds (indefinite replay). Rollback: an incoming timestamp
+ * strictly older than the stored one is rejected; equal timestamps are
+ * accepted (idempotent re-sync). A stored timestamp implausibly far in the
+ * future (>24h ahead) is ignored so one bad signer run can't brick updates.
+ */
+internal fun feedRejectionReason(incomingGenMs: Long, storedGenMs: Long?, nowMs: Long): String? {
+    val dayMs = 24L * 60L * 60L * 1000L
+    if (incomingGenMs > nowMs + dayMs) return "feed dated in the future"
+    if (nowMs - incomingGenMs > 30L * dayMs) return "feed stale"
+    val prev = storedGenMs?.takeIf { it <= nowMs + dayMs }
+    if (prev != null && incomingGenMs < prev) return "feed rollback"
+    return null
+}
+
+/** Auto-capture queue item retention (residual F12): unknown age = expired. */
+internal fun queueItemKept(createdAtMsPresent: Boolean, createdAtMs: Long, nowMs: Long, ttlMs: Long): Boolean {
+    if (!createdAtMsPresent || createdAtMs <= 0L) return false
+    return nowMs - createdAtMs <= ttlMs
+}
+
+/**
+ * Certificate hostname matching for the pinned-IP DoH socket (residual F8,
+ * pure + unit-tested). Standard rules: if dNS SANs exist, ONLY they count
+ * (CN ignored); a `*.example.com` SAN matches exactly one left-most label;
+ * CN is consulted only when there are no dNS SANs.
+ */
+internal fun certHostnameMatches(expectedHost: String, sanDnsNames: List<String>, commonName: String?): Boolean {
+    val host = expectedHost.lowercase(java.util.Locale.US).trim().removeSuffix(".")
+    if (host.isEmpty()) return false
+    fun nameMatches(patternRaw: String): Boolean {
+        val pattern = patternRaw.lowercase(java.util.Locale.US).trim().removeSuffix(".")
+        if (pattern.isEmpty()) return false
+        if (pattern.startsWith("*.")) {
+            val suffix = pattern.substring(1) // ".example.com"
+            if (!host.endsWith(suffix)) return false
+            val leftmost = host.removeSuffix(suffix)
+            return leftmost.isNotEmpty() && !leftmost.contains('.')
+        }
+        return pattern == host
+    }
+    if (sanDnsNames.isNotEmpty()) return sanDnsNames.any(::nameMatches)
+    val cn = commonName?.trim()
+    return cn != null && nameMatches(cn)
+}
+
 object NativeUrlFastGuard {
     const val PREFS_NAME = "checkfirst_shield_prefs"
     const val KEY_BLOCKED_DOMAINS = "blocked_domains_set"
@@ -32,6 +82,8 @@ object NativeUrlFastGuard {
     const val KEY_FEED_SYNC = "feed_sync_enabled"
     const val KEY_FEED_URL = "threat_feed_url"
     const val KEY_AUTO_QUEUE = "auto_captured_json"
+    /** Set when the stored queue failed to decode/decrypt (residual F12); surfaced in Guard. */
+    const val KEY_AUTO_QUEUE_CORRUPT = "auto_captured_json_corrupt"
     const val KEY_LAST_SCREENSHOT_SEC = "last_screenshot_sec"
     const val KEY_FLAG_SECURE = "flag_secure_enabled"
     const val KEY_BLOOM_B64 = "threat_bloom_b64"
@@ -269,18 +321,11 @@ object NativeUrlFastGuard {
 
         val p = prefs(context)
         val incomingGenMs = app.checkfirst.shield.core.utils.Formatters.parseUtcMillis(generatedAtUtc) ?: return false
-        // Freshness window (audit P3-9): reject feeds dated >24h in the future
-        // (clock-skew/signer-error poison) or >30d stale (indefinite replay).
-        val nowMs = System.currentTimeMillis()
-        if (incomingGenMs > nowMs + 24L * 60L * 60L * 1000L) return false
-        if (nowMs - incomingGenMs > 30L * 24L * 60L * 60L * 1000L) return false
-        // Rollback guard: ignore a stored timestamp that is itself implausibly
-        // far in the future so one bad signer run can't brick updates forever.
         val storedGenMs = p.getString(KEY_FEED_GENERATED_AT, null)?.let {
             app.checkfirst.shield.core.utils.Formatters.parseUtcMillis(it)
         }
-        val prevGenMs = storedGenMs?.takeIf { it <= nowMs + 24L * 60L * 60L * 1000L }
-        if (prevGenMs != null && incomingGenMs < prevGenMs) return false
+        // Freshness/rollback decision (residual F11, pure + unit-tested).
+        if (feedRejectionReason(incomingGenMs, storedGenMs, System.currentTimeMillis()) != null) return false
 
         val canonical = buildString {
             append("{\"schemaVersion\":").append(schemaVersion)
@@ -446,26 +491,44 @@ object NativeUrlFastGuard {
 
     /**
      * Decodes the stored auto-capture queue. New writes are Keystore-sealed
-     * (audit P1-3); legacy plaintext JSON from older builds is still readable
-     * exactly once (migration), then gone — drain always rewrites the key.
-     * Corrupt/undecryptable payloads fail closed to an empty queue.
+     * (audit P1-3). Legacy plaintext migrates one final time: it is returned
+     * here and the immediate re-seal on append (or drain-clear) removes it.
+     *
+     * Corruption handling (residual F12): an undecryptable sealed payload is
+     * NEVER silently overwritten — it is preserved untouched and a diagnostic
+     * marker is recorded so Guard can surface "queued captures need review".
+     * Callers treat [AutoQueueDecode.corrupt] as an empty queue for processing
+     * but must not destroy the stored bytes.
      */
-    private fun decodeAutoQueue(raw: String?): String {
-        val stored = raw?.takeIf { it.isNotBlank() } ?: return "[]"
+    private data class AutoQueueDecode(val json: String, val corrupt: Boolean = false)
+
+    private fun decodeAutoQueue(context: Context, p: SharedPreferences, raw: String?): AutoQueueDecode {
+        val stored = raw?.takeIf { it.isNotBlank() } ?: return AutoQueueDecode("[]")
         val plain = if (stored.startsWith(AUTO_QUEUE_ENC_PREFIX)) {
-            runCatching { KeystoreEnvelope.unseal(stored) }.getOrNull() ?: return "[]"
+            runCatching { KeystoreEnvelope.unseal(stored) }.getOrNull() ?: run {
+                p.edit().putBoolean(KEY_AUTO_QUEUE_CORRUPT, true).apply()
+                return AutoQueueDecode("[]", corrupt = true)
+            }
         } else {
-            stored // legacy plaintext migration path (pre-fix builds)
+            stored // legacy plaintext migration path (removed after first append/drain)
         }
-        return plain.takeIf { it.trimStart().startsWith("[") } ?: "[]"
+        val looksJson = plain.trimStart().startsWith("[")
+        if (!looksJson) {
+            p.edit().putBoolean(KEY_AUTO_QUEUE_CORRUPT, true).apply()
+            return AutoQueueDecode("[]", corrupt = true)
+        }
+        p.edit().putBoolean(KEY_AUTO_QUEUE_CORRUPT, false).apply()
+        return AutoQueueDecode(plain)
     }
 
     private fun pruneStaleQueue(arr: JSONArray, nowMs: Long): JSONArray {
         val kept = JSONArray()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val created = o.optLong("createdAtMs", nowMs)
-            if (nowMs - created <= AUTO_QUEUE_TTL_MS) kept.put(o)
+            // Residual F12: items WITHOUT createdAtMs are expired (see policy fn).
+            if (queueItemKept(o.has("createdAtMs"), o.optLong("createdAtMs", 0L), nowMs, AUTO_QUEUE_TTL_MS)) {
+                kept.put(o)
+            }
         }
         return kept
     }
@@ -481,9 +544,12 @@ object NativeUrlFastGuard {
         synchronized(QUEUE_LOCK) {
             val p = prefs(context)
             val nowMs = System.currentTimeMillis()
-            val decoded = decodeAutoQueue(p.getString(KEY_AUTO_QUEUE, null))
+            val decode = decodeAutoQueue(context, p, p.getString(KEY_AUTO_QUEUE, null))
+            // Corrupt preserved payload (F12): never overwrite/destroy it by
+            // appending; surface via the diagnostic marker instead.
+            if (decode.corrupt) return
             val existing = pruneStaleQueue(
-                runCatching { JSONArray(decoded) }.getOrNull() ?: JSONArray(),
+                runCatching { JSONArray(decode.json) }.getOrNull() ?: JSONArray(),
                 nowMs,
             )
             for (i in 0 until existing.length()) {
@@ -511,15 +577,21 @@ object NativeUrlFastGuard {
     }
 
     fun drainAutoCaptureItems(context: Context): List<AutoCapturedItem> {
-        val decoded = synchronized(QUEUE_LOCK) {
+        val decode = synchronized(QUEUE_LOCK) {
             val p = prefs(context)
-            val current = decodeAutoQueue(p.getString(KEY_AUTO_QUEUE, null))
-            p.edit().putString(KEY_AUTO_QUEUE, "[]").apply()
+            val current = decodeAutoQueue(context, p, p.getString(KEY_AUTO_QUEUE, null))
+            // Corrupt payload stays put (F12) until the user clears it in Guard;
+            // healthy queues are cleared + sealed-empty bookkeeping replaced by
+            // the legacy "[]" sentinel below (next append re-seals properly).
+            if (!current.corrupt) {
+                p.edit().putString(KEY_AUTO_QUEUE, "[]").apply()
+            }
             current
         }
+        if (decode.corrupt) return emptyList()
         val nowMs = System.currentTimeMillis()
         val arr = pruneStaleQueue(
-            runCatching { JSONArray(decoded) }.getOrNull() ?: return emptyList(),
+            runCatching { JSONArray(decode.json) }.getOrNull() ?: return emptyList(),
             nowMs,
         )
         val out = mutableListOf<AutoCapturedItem>()

@@ -19,8 +19,14 @@ val releaseStoreFile = releaseSigningValue("storeFile", "CHECKFIRST_STORE_FILE")
 val releaseStorePassword = releaseSigningValue("storePassword", "CHECKFIRST_STORE_PASSWORD")
 val releaseKeyAlias = releaseSigningValue("keyAlias", "CHECKFIRST_KEY_ALIAS")
 val releaseKeyPassword = releaseSigningValue("keyPassword", "CHECKFIRST_KEY_PASSWORD")
-val hasReleaseSigning = releaseStoreFile != null && releaseStorePassword != null &&
-    releaseKeyAlias != null && releaseKeyPassword != null
+val signingInputs = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val hasReleaseSigning = signingInputs.all { it != null }
+if (!hasReleaseSigning && signingInputs.any { it != null }) {
+    throw GradleException(
+        "Partial release signing config detected: provide all 4 properties " +
+            "(storeFile, storePassword, keyAlias, keyPassword) in mobile/keystore.properties or CHECKFIRST_* env vars."
+    )
+}
 
 android {
     namespace = "app.checkfirst.shield"
@@ -116,6 +122,9 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
+    implementation("com.google.mlkit:image-labeling:17.0.9")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

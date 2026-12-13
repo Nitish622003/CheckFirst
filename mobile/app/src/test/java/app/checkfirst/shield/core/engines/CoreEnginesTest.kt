@@ -517,4 +517,79 @@ class CoreEnginesTest {
         )
         assertEquals("", Formatters.extractMerchantHint("Just a plain message with no merchant at all"))
     }
+
+    @Test
+    fun neuralHybridEmbedderDetectsNearDuplicatesDespiteOcrTypos() {
+        val original = "Spice Garden Bistro Invoice Paneer Tikka 420 CGST 21 Grand Total 441"
+        val ocrTypo = "Sp1ce Garden Bistr0 Inv0ice Paneer T1kka 420 CGST 21 Grand T0tal 441"
+        val unrelated = "Air India Boarding Pass Flight AI-504 Gate 12 Seat 14A PNR XYZ123"
+        val simTypo = NeuralHybridEngine.cosineSimilarity(
+            NeuralHybridEngine.embedText(original),
+            NeuralHybridEngine.embedText(ocrTypo),
+        )
+        val simOther = NeuralHybridEngine.cosineSimilarity(
+            NeuralHybridEngine.embedText(original),
+            NeuralHybridEngine.embedText(unrelated),
+        )
+        assertTrue("Expected OCR typo similarity > 0.55, got $simTypo", simTypo > 0.55f)
+        assertTrue("Expected OCR typo ($simTypo) > unrelated ($simOther)", simTypo > simOther + 0.25f)
+        val matches = NeuralHybridEngine.findNearDuplicates(
+            original,
+            listOf("d1" to ocrTypo, "d2" to unrelated),
+            threshold = 0.50f,
+        )
+        assertEquals("d1", matches.first().id)
+    }
+
+    @Test
+    fun neuralHybridClassifierScoresScamAndReceiptIntents() {
+        val scam = NeuralHybridEngine.classifyIntent(
+            "URGENT: Your KYC is suspended! Share OTP immediately or install AnyDesk at http://hdfc-kyc.xyz",
+        )
+        assertEquals(NeuralIntent.SCAM_PHISHING, scam.primaryIntent)
+        assertTrue("Expected scamProbability >= 0.70, got ${scam.scamProbability}", scam.scamProbability >= 0.70f)
+        assertTrue(scam.topSignals.isNotEmpty())
+
+        val bill = NeuralHybridEngine.classifyIntent(
+            "Spice Garden Bistro\nPaneer Tikka 420\nButter Naan 120\nCGST 5% 27\nGrand Total ₹567",
+        )
+        assertEquals(NeuralIntent.RECEIPT_BILL, bill.primaryIntent)
+        assertTrue(bill.scamProbability < 0.50f)
+    }
+
+    @Test
+    fun insightsEngineDetectsZScoreOutliersAndForecastsBurnRate() {
+        val nowMs = System.currentTimeMillis()
+        val docs = listOf(
+            DocumentRecord(
+                id = "o1", docType = DocType.BILL, title = "Coffee",
+                amountMinor = 25_000, currency = "INR", rawText = "Coffee 250",
+                docDateUtc = Formatters.daysAgoIso(2, nowMs),
+                createdAtUtc = Formatters.daysAgoIso(2, nowMs), updatedAtUtc = Formatters.daysAgoIso(2, nowMs),
+            ),
+            DocumentRecord(
+                id = "o2", docType = DocType.BILL, title = "Groceries",
+                amountMinor = 30_000, currency = "INR", rawText = "Groceries 300",
+                docDateUtc = Formatters.daysAgoIso(4, nowMs),
+                createdAtUtc = Formatters.daysAgoIso(4, nowMs), updatedAtUtc = Formatters.daysAgoIso(4, nowMs),
+            ),
+            DocumentRecord(
+                id = "o3", docType = DocType.BILL, title = "Lunch",
+                amountMinor = 28_000, currency = "INR", rawText = "Lunch 280",
+                docDateUtc = Formatters.daysAgoIso(5, nowMs),
+                createdAtUtc = Formatters.daysAgoIso(5, nowMs), updatedAtUtc = Formatters.daysAgoIso(5, nowMs),
+            ),
+            DocumentRecord(
+                id = "o4", docType = DocType.BILL, title = "Laptop Repair",
+                amountMinor = 1_800_000, currency = "INR", rawText = "Laptop Repair 18000",
+                docDateUtc = Formatters.daysAgoIso(1, nowMs),
+                createdAtUtc = Formatters.daysAgoIso(1, nowMs), updatedAtUtc = Formatters.daysAgoIso(1, nowMs),
+            ),
+        )
+        val summary = InsightsEngine.compute(docs, emptyList(), emptyList(), nowMs)
+        assertTrue("Expected movingAvgMinor > 0", summary.monthlyTrend.last().movingAvgMinor > 0L)
+        assertTrue("Expected forecastNextMonthMinor > 0", summary.forecastNextMonthMinor > 0L)
+        assertTrue("Expected Laptop Repair Z-score outlier", summary.outliers.any { it.docId == "o4" && it.zScore >= 1.6 })
+        assertTrue(summary.insights.any { it.title.contains("Outlier", ignoreCase = true) })
+    }
 }

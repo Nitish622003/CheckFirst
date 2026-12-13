@@ -8,11 +8,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import app.checkfirst.shield.core.crypto.BiometricUnlockKey
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -122,7 +127,10 @@ class MainActivity : AppCompatActivity() {
             val ui by vm.ui.collectAsStateWithLifecycle()
             // Live preview: while the picker is open, paint the previewed theme
             // without persisting; Done commits, swipe-dismiss rolls back.
-            val themeId = ui.themePreviewId ?: ui.snapshot?.preferences?.themeId ?: ThemeId.THEME
+            val themeId = ui.themePreviewId
+                ?: ui.lockedPreferences?.themeId
+                ?: ui.snapshot?.preferences?.themeId
+                ?: ThemeId.THEME
             val flagSecure = ui.nativeShield?.flagSecureEnabled ?: true
 
             LaunchedEffect(ui.ready, themeId, flagSecure) {
@@ -166,13 +174,24 @@ class MainActivity : AppCompatActivity() {
         if (manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
             return
         }
+        // Crypto-bound proof (residual F5): bind the prompt to a cipher over
+        // the user-auth-required Keystore key. Without this cipher no proof
+        // can be minted and the ViewModel refuses to unlock.
+        val cipher = BiometricUnlockKey.createCipher(this) ?: return
         val executor = ContextCompat.getMainExecutor(this)
         val prompt = BiometricPrompt(
             this,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    vm.unlockWithBiometric()
+                    val authenticatedCipher = result.cryptoObject?.cipher
+                    if (authenticatedCipher != null &&
+                        BiometricUnlockKey.issueProofFromAuthenticatedCipher(authenticatedCipher)
+                    ) {
+                        vm.unlockWithBiometric()
+                    } else {
+                        vm.showMessage("Biometric proof failed. Use PIN.")
+                    }
                 }
 
                 override fun onAuthenticationFailed() {
@@ -180,6 +199,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    vm.clearBiometricProof()
                     if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
                         errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
                         errorCode != BiometricPrompt.ERROR_CANCELED
@@ -195,7 +215,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButtonText("Use PIN")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build()
-        prompt.authenticate(info)
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 }
 
@@ -285,6 +305,42 @@ private fun CheckFirstRootScreen(
         }
     }
 
+    val docScannerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+            val targetUri = scanResult?.pdf?.uri ?: scanResult?.pages?.firstOrNull()?.imageUri
+            if (targetUri != null) {
+                vm.inspectPickedFileUri(targetUri, saveIntoVault = false)
+            } else {
+                vm.showMessage("No scanned document returned.")
+            }
+        }
+    }
+
+    fun launchDocumentScanner() {
+        val options = GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(6)
+            .setResultFormats(
+                GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                GmsDocumentScannerOptions.RESULT_FORMAT_PDF,
+            )
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        GmsDocumentScanning.getClient(options)
+            .getStartScanIntent(activity)
+            .addOnSuccessListener { intentSender ->
+                docScannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+            }
+            .addOnFailureListener {
+                vm.showMessage("Document scanner unavailable — opening photo/PDF picker.")
+                pendingDocSaveToVault = false
+                docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
+            }
+    }
+
     LaunchedEffect(ui.snackbar?.id) {
         val req = ui.snackbar ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
@@ -309,7 +365,7 @@ private fun CheckFirstRootScreen(
 
     if (ui.isLocked) {
         PinLockScreen(
-            biometricAvailable = biometricHardwareReady && (ui.snapshot?.preferences?.biometricEnabled ?: true),
+            biometricAvailable = biometricHardwareReady && (ui.lockedPreferences?.biometricEnabled ?: true),
             onPinAttempt = vm::verifyPinAsync,
             onRequestBiometric = onTriggerBiometric,
             lockoutRemainingMs = ui.pinLockoutRemainingMs,
@@ -609,6 +665,7 @@ private fun CheckFirstRootScreen(
                                     pendingDocSaveToVault = false
                                     docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
                                 },
+                                onScanDocument = { launchDocumentScanner() },
                                 onOpenQr = { vm.setQrScannerVisible(true) },
                                 onPasteClipboard = {
                                     val clip = MediaAndApkBridge.readClipboardText(activity)

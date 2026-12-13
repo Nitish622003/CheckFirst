@@ -113,8 +113,18 @@ internal object KeystoreEnvelope {
         }
     }
 
+    fun isSealed(payload: String): Boolean = payload.startsWith(PREFIX)
+
+    /**
+     * Fail-closed unseal (residual F6): unprefixed payloads are NEVER accepted
+     * here — legacy plaintext migration lives only in [CheckFirstRepository]
+     * (explicit parse + immediate re-seal on first load), not as a general
+     * trust boundary bypass.
+     */
     fun unseal(payload: String): String {
-        if (!payload.startsWith(PREFIX)) return payload
+        if (!payload.startsWith(PREFIX)) {
+            throw VaultStorageException("Vault payload is not Keystore-sealed; refusing plaintext trust.")
+        }
         val parts = payload.removePrefix(PREFIX).split(":")
         if (parts.size != 2) throw VaultStorageException("Corrupt encrypted Vault header.")
         val key = getOrCreateKey()
@@ -161,10 +171,25 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
         }
     }
 
+    /** Drops the decrypted in-memory snapshot (relock / locked-at-init). Next load re-reads disk. */
+    fun evictInMemorySnapshot() {
+        _state.value = null
+    }
+
     private fun loadOrInitLocked(): VaultSnapshot {
         val raw = db.readSnapshot()
         val loaded = if (raw == null) {
             buildSeedSnapshot().also { saveSnapshotInternal(it) }
+        } else if (!KeystoreEnvelope.isSealed(raw)) {
+            // One-time legacy plaintext migration (residual F6): parse the old
+            // snapshot, then IMMEDIATELY re-seal it — plaintext never survives
+            // this load, and unparseable legacy data fails closed (no reseed).
+            val migrated = try {
+                parseSnapshotJson(raw)
+            } catch (err: Throwable) {
+                throw VaultStorageException("Legacy plaintext Vault snapshot could not be parsed; refusing to reseed.", err)
+            }
+            migrated.also { saveSnapshotInternal(it) }
         } else {
             val plain = KeystoreEnvelope.unseal(raw)
             try {

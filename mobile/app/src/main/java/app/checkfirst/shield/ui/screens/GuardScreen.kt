@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhonelinkLock
 import androidx.compose.material.icons.rounded.PrivacyTip
@@ -201,6 +202,33 @@ fun GuardScreen(
                         }
                         SetupStepRow("3. Enable DNS Shield", native.dnsActive) {
                             onToggleDnsVpn(!native.dnsActive)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (native?.autoQueueCorrupt == true) {
+            item {
+                AppCard(containerColor = p.warnBg) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = p.warnFg,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Encrypted capture queue needs reset", style = MaterialTheme.typography.titleSmall, color = p.textMain)
+                            Text(
+                                "Stored auto-capture items failed decryption and were preserved. Toggle Screenshot Auto-Scan off below to clear and reset.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.textMuted,
+                            )
                         }
                     }
                 }

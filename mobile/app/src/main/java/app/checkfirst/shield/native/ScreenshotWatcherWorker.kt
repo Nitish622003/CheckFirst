@@ -8,6 +8,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
@@ -36,6 +37,7 @@ class ScreenshotWatcherWorker(
         private const val PERIODIC_NAME = "checkfirst_screenshot_auto_watcher"
         private const val SWEEP_NAME = "checkfirst_screenshot_sweep_now"
         private const val AUTO_CHANNEL_ID = "checkfirst_auto_vault"
+        private const val MAX_SCREENSHOT_BYTES = 20L * 1024L * 1024L
 
         private val INTERESTING_DOC = Regex(
             """\b(invoice|receipt|total|subtotal|gst|cgst|sgst|pnr|irctc|ticket|boarding|warranty|return\s+window|free\s+trial|subscription|order\s*#|otp|kyc|blocked|urgent|bill\s+no)\b|[₹$€£]""",
@@ -88,6 +90,7 @@ class ScreenshotWatcherWorker(
             MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.SIZE,
         )
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         var newestProcessed = lastSeenSec
@@ -106,6 +109,7 @@ class ScreenshotWatcherWorker(
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                     val bucketCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
                     val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
 
                     var inspected = 0
                     while (cursor.moveToNext() && inspected < 12) {
@@ -124,8 +128,25 @@ class ScreenshotWatcherWorker(
                         val id = cursor.getLong(idCol)
                         val imgUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
                         val extracted = runCatching {
-                            val image = InputImage.fromFilePath(ctx, imgUri)
-                            Tasks.await(recognizer.process(image), 12, TimeUnit.SECONDS).text.trim()
+                            // Residual F9: size-gate + bounded sampled decode
+                            // instead of unbounded fromFilePath decoding.
+                            val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                            if (size > MAX_SCREENSHOT_BYTES) return@runCatching ""
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            ctx.contentResolver.openInputStream(imgUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching ""
+                            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                            val opts = BitmapFactory.Options().apply {
+                                inSampleSize = MediaAndApkBridge.sampleSizeFor(longest)
+                            }
+                            val bmp = ctx.contentResolver.openInputStream(imgUri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                                ?: return@runCatching ""
+                            try {
+                                val image = InputImage.fromBitmap(bmp, 0)
+                                Tasks.await(recognizer.process(image), 12, TimeUnit.SECONDS).text.trim()
+                            } finally {
+                                bmp.recycle()
+                            }
                         }.getOrNull().orEmpty()
 
                         if (extracted.length >= 18 && INTERESTING_DOC.containsMatchIn(extracted)) {
