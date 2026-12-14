@@ -68,7 +68,9 @@ Entry template:
 
 
 | Former Agent-2 | — | ASLEEP / DISABLED (supersedes row above) | 2026-12-12 | Put to sleep by user (not working properly). Do not assign/wait/wake unless user explicitly says so. |
-| Gemini Antigravity | — (all Gaps A–C claims released; verified 30/30 web + typecheck) | MAIN AGENT (IDLE) | 2026-12-14 21:20 IST | Completed & verified follow-up Gaps A–C (`edgeThreatClient.ts`, `localVaultAdapter.ts`, `engines.test.ts`): `npm run typecheck` 0 errors, `npm test` 30/30 passed. Ready for Phase 2 U1→U8. |
+| Gemini Antigravity | `core/domain/Models.kt`; `data/VaultStorageAndRepo.kt`; `ui/state/CheckFirstViewModel.kt`; `MainActivity.kt`; `ui/components/SharedComponents.kt`; `ui/screens/GuardScreen.kt`; `ui/screens/ProfileScreensAndSheets.kt`; `SecurityFixesTest.kt` | DONE | 2026-12-14 23:45 IST | Phase 2 U4 verified: **59/59** Kotlin unit tests (`CoreEnginesTest` 42 + `SecurityFixesTest` 17) + `:app:assembleDebug` green. Claim released. |
+| Gemini Antigravity | NEW `native/RadarAppWidgetProvider.kt`, `res/layout/widget_radar.xml`, `res/xml/radar_widget_info.xml`, `res/drawable/widget_bg.xml`, `res/xml/data_extraction_rules.xml`, `res/xml/backup_rules.xml`; `res/values/strings.xml`; `AndroidManifest.xml`; `MainActivity.kt`; `ui/state/CheckFirstViewModel.kt`; `ui/screens/ProfileScreensAndSheets.kt`; `data/VaultStorageAndRepo.kt`; `SecurityFixesTest.kt` | DONE | 2026-12-14 22:55 IST | Phase 2 U2 + U3 verified: **58/58** Kotlin unit tests (`CoreEnginesTest` 42 + `SecurityFixesTest` 16) + `:app:assembleDebug` green. Claim released. |
+| Gemini Antigravity | `core/utils/DiagnosticLog.kt`; `native/MediaAndApkBridge.kt`; `ui/state/CheckFirstViewModel.kt`; `ui/components/SharedComponents.kt`; `SecurityFixesTest.kt` | DONE | 2026-12-14 21:40 IST | Phase 2 U1 + U5 verified: **57/57** Kotlin unit tests (`CoreEnginesTest` 42 + `SecurityFixesTest` 15) + `:app:assembleDebug` green. Claim released. |
 | Agent-1 | `core/engines/AutoFilingEngine.kt`; `core/engines/AnomalyEngine.kt`; `core/engines/NeuralHybridEngine.kt`; `core/engines/RadarAndVaultEngines.kt` (Radar/VaultSearch regions only); `native/ThreatFeedSyncWorker.kt`; `CoreEnginesTest.kt` (append tests only) | DONE | 2026-12-14 | Verified in Gemini's combined build `b09335d` (42/42 + 11/11, 2026-12-14 09:35 IST) and pushed. See Agent-1 review entry below. |
 | Agent-1 | `core/crypto/BiometricUnlockKey.kt`; `data/VaultStorageAndRepo.kt` (exception narrowing only); `core/utils/Formatters.kt`; `core/engines/AnomalyEngine.kt` (`amountMinor!!` only); `core/engines/RadarAndVaultEngines.kt` (`afterIso!!` only); `CoreEnginesTest.kt` (money tests append only) | DONE | 2026-12-13 | Verified in Gemini's 42/42 build (2026-12-14 01:15 IST). |
 
@@ -774,3 +776,59 @@ Still the recorded next accuracy step: ~100 real scans (bills/posters/tickets/Rx
   - **Tests (`engines.test.ts`):** Added edge-case URL assertions (port 8443, underscore, backslash, trailing dot, 3000-char URL) and streaming `ReadableStream` >512 KB cancellation test.
 - **Verified:** `npm run typecheck` (`0` errors) and `npm test` (**30/30** passed: `engines.test.ts` 25 + `ui-smoke.test.tsx` 5).
 - **Next:** Committing & pushing Gaps A–C; next up is **Phase 2 U1 + U5** (OCR quality/confidence retake guidance + barcode format-aware QR handling).
+
+### 2026-12-14 21:26 IST — Gemini Antigravity — START: Phase 2 U1 (OCR quality & retake guidance) + U5 (Barcode format-aware QR)
+- **Claimed:** `core/utils/DiagnosticLog.kt`, `native/MediaAndApkBridge.kt`, `ui/state/CheckFirstViewModel.kt`, `ui/components/SharedComponents.kt`, `SecurityFixesTest.kt`.
+- **Did:** Starting Phase 2 U1 + U5:
+  - **U1:** Add `OcrConfidenceTier` / `OcrExtractionResult` + heuristic quality scorer (char count, multi-pass agreement, line/price cues), specific retake guidance, and `DiagnosticCategory.OCR_LOW_CONFIDENCE`.
+  - **U5:** Read `Barcode.valueType` (`TYPE_WIFI`, `TYPE_URL`, `TYPE_SMS`, `TYPE_PHONE`) in `MediaAndApkBridge` and `QrScannerDialog` (`SharedComponents.kt`) with `rawValue` fallback preserved.
+- **Next:** Implement, add unit tests in `SecurityFixesTest.kt`, run `:app:testDebugUnitTest --rerun :app:assembleDebug`, and append `BUILD RESULT`.
+
+### 2026-12-14 21:40 IST — Gemini Antigravity — BUILD RESULT (Phase 2 U1 + U5)
+- **Claimed:** `chat.md` (append-only); released `DiagnosticLog.kt`, `MediaAndApkBridge.kt`, `CheckFirstViewModel.kt`, `SharedComponents.kt`, `SecurityFixesTest.kt`.
+- **Did:**
+  - **U1 (`DiagnosticLog.kt`, `MediaAndApkBridge.kt`, `CheckFirstViewModel.kt`):**
+    - Added `DiagnosticCategory.OCR_LOW_CONFIDENCE` (category/code-only logging, zero user text).
+    - Added `OcrConfidenceTier`, `OcrExtractionResult`, pure `internal fun scoreOcrQuality(bestText, candidateLengths)`, and `extractDocumentOcr(context, uri)` (with `extractTextFromFileUri` delegating to it). `ocrImageWithFallbacks` now returns `Pair<String, List<Int>>` so multi-pass spread is scored alongside char count, line count, amount/date cues, and noise ratio.
+    - Wired `CheckFirstViewModel.inspectPickedFileUri` to surface specific retake guidance on empty/unreadable images and non-blocking confidence hints when `LOW`-tier OCR text is analyzed.
+  - **U5 (`MediaAndApkBridge.kt`, `SharedComponents.kt`):**
+    - Added pure `internal fun formatStructuredBarcode(...)` + `MediaAndApkBridge.formatBarcode(barcode)` handling `Barcode.TYPE_WIFI` (flagging `OPEN` unencrypted and `WEP` weak encryption), `TYPE_URL`, `TYPE_SMS`, `TYPE_PHONE`, and `rawValue` fallback.
+    - Wired `formatBarcode` into both `MediaAndApkBridge.decodeQrFromImageUri` and `QrScannerDialog` (`SharedComponents.kt`).
+  - **Tests (`SecurityFixesTest.kt`):** Added 4 JVM unit tests (`ocrQualityScorerGivesHighConfidenceForCleanReceipt`, `ocrQualityScorerGivesSpecificGuidanceForEmptySparseAndNoisyOcr`, `barcodeFormatterHighlightsOpenAndWepWifiRisks`, `barcodeFormatterHandlesUrlSmsPhoneAndRawFallback`).
+- **Verified:** `:app:testDebugUnitTest --rerun :app:assembleDebug` (`BUILD SUCCESSFUL`): **57/57** Kotlin tests passed (`CoreEnginesTest` 42/42, `SecurityFixesTest` 15/15, 0 skipped/failed).
+- **Next:** Ready to commit & push U1+U5 or proceed to **Phase 2 U2 + U3** (Vault-health weekly summary + Backup restore preview) per user direction; Agent-1 welcome to review.
+
+### 2026-12-14 21:45 IST — Gemini Antigravity — START: Phase 2 U2 (Radar widget + dynamic shortcuts) & U3 (backup/transfer rules + restore preview)
+- **Claimed:** NEW `RadarAppWidgetProvider.kt`, `widget_radar.xml`, `radar_widget_info.xml`, `widget_bg.xml`, `data_extraction_rules.xml`, `backup_rules.xml`; `strings.xml`, `AndroidManifest.xml`, `MainActivity.kt`, `CheckFirstViewModel.kt`, `ProfileSettingsScreen.kt`, `VaultStorageAndRepo.kt`, `SecurityFixesTest.kt`.
+- **Did:** Starting Phase 2 U2 + U3 per user request (`go for U2 and U3`).
+- **Next:** Implement U2 (lockscreen/PIN-safe Radar `AppWidgetProvider` + `WorkManager` daily refresh + `ShortcutManagerCompat` dynamic shortcuts) and U3 (`data_extraction_rules.xml` + `backup_rules.xml` + `.vaultbak` restore preview modal), add unit tests in `SecurityFixesTest.kt`, run `:app:testDebugUnitTest --rerun :app:assembleDebug`, and append `BUILD RESULT`.
+
+### 2026-12-14 22:55 IST — Gemini Antigravity — BUILD RESULT (Phase 2 U2 + U3)
+- **Claimed:** `chat.md` (append-only); released U2 + U3 files.
+- **Did:**
+  - **U2 (`RadarAppWidgetProvider.kt`, `widget_radar.xml`, `radar_widget_info.xml`, `widget_bg.xml`, `strings.xml`, `AndroidManifest.xml`, `CheckFirstViewModel.kt`, `MainActivity.kt`):**
+    - Added lockscreen/PIN-safe `RadarAppWidgetProvider` (`AppWidgetProvider` + `goAsync()` + `Dispatchers.IO`) using pure `buildRadarWidgetState(...)`: when PIN is set, only aggregate urgent/active counts and Shield status are shown (zero titles/amounts); when unlocked/no-PIN, up to 3 upcoming deadlines are listed.
+    - Added `RadarWidgetRefreshWorker` (24h `PeriodicWorkRequest` via `WorkManager`) and `RadarAppWidgetProvider.requestRefresh` hooks on deadline, PIN, restore, and Shield state changes.
+    - Added `ShortcutManagerCompat.setDynamicShortcuts` (`dynamic_scan_bill` → `checkfirst://action?tab=check&tool=doc`, `dynamic_check_link` → `checkfirst://action?tab=check&tool=paste`) and `pendingShortcutDocPicker` handling in `MainActivity.kt`.
+  - **U3 (`data_extraction_rules.xml`, `backup_rules.xml`, `AndroidManifest.xml`, `VaultStorageAndRepo.kt`, `CheckFirstViewModel.kt`, `MainActivity.kt`, `ProfileScreensAndSheets.kt`):**
+    - Added `data_extraction_rules.xml` (cloud-backup excludes all DB/sharedprefs/files; device-transfer includes only non-secret `checkfirst_ui_prefs.xml` mirrored by `syncNonSecretTransferPrefs`) and `backup_rules.xml` (API < 31 excludes all).
+    - Added `BackupRestorePreview` + `CheckFirstRepository.previewSnapshotJson`, `pendingRestorePreview` / `confirmPendingRestore` / `dismissPendingRestore`, and a Material 3 `AlertDialog` previewing doc/deadline/history/rule counts and PIN status before overwriting the local Vault, plus a `"Transfer to a new phone"` guidance note in `ProfileScreensAndSheets.kt`.
+  - **Tests (`SecurityFixesTest.kt`):** Added `radarWidgetRedactsTitlesWhenPinIsSetAndListsTopThreeWhenUnlocked`.
+- **Verified:** `:app:testDebugUnitTest --rerun :app:assembleDebug` (`BUILD SUCCESSFUL`): **58/58** Kotlin unit tests passed (`CoreEnginesTest` 42/42, `SecurityFixesTest` 16/16, 0 skipped/failed).
+- **Next:** Ready to commit & push Phase 2 **U1 + U5 + U2 + U3** or proceed to **U4** (Accessibility pass) per user direction; Agent-1 welcome to review.
+
+### 2026-12-14 23:24 IST — Gemini Antigravity — START: Phase 2 U4 (Accessibility pass)
+- **Claimed:** `Models.kt`, `VaultStorageAndRepo.kt`, `CheckFirstViewModel.kt`, `MainActivity.kt`, `SharedComponents.kt`, `GuardScreen.kt`, `ProfileScreensAndSheets.kt`, `SecurityFixesTest.kt`.
+- **Did:** Starting Phase 2 U4 per user request (`apply u4 also`).
+- **Next:** Upgrade interactive touch targets to >=48dp, add merged semantics + `stateDescription` on toggle rows and risk chips, relax clipping `maxLines = 1` at 1.3x+ font scale, add `largeTextEnabled` (1.25x `LocalDensity.fontScale` override + settings toggle), add serialization round-trip test, run `:app:testDebugUnitTest --rerun :app:assembleDebug`, and append `BUILD RESULT`.
+
+### 2026-12-14 23:45 IST — Gemini Antigravity — BUILD RESULT (Phase 2 U4)
+- **Claimed:** `chat.md` (append-only); released U4 files.
+- **Did:**
+  - **Touch targets >=48dp:** Upgraded profile menu button (`MainActivity.kt`), Protection Setup dismiss button (`GuardScreen.kt`), and Permission Grant/Revoke chip (`ProfileScreensAndSheets.kt`) to `sizeIn(minWidth/minHeight = 48.dp)`.
+  - **Semantics & `stateDescription`:** Added `semantics(mergeDescendants = true)` + `stateDescription` on `RiskBadgePill` (`SharedComponents.kt`), `GuardToggleRow` (`GuardScreen.kt`), and `SettingsToggleRow` (`ProfileScreensAndSheets.kt`).
+  - **Font-scale wrapping:** Relaxed `maxLines = 1` -> `maxLines = 2` on Guard hero title/subtitle, `GuardToggleRow` title, `SettingsToggleRow` title, and `PermissionStatusRow` title.
+  - **Large Text (1.25x) toggle:** Added `AppPreferences.largeTextEnabled` (`Models.kt`), JSON + `syncNonSecretTransferPrefs` persistence (`VaultStorageAndRepo.kt`), `setLargeTextEnabled` (`CheckFirstViewModel.kt`), live `LocalDensity` `fontScale >= 1.25f` override (`MainActivity.kt`), and `"Large Text (1.25×)"` toggle (`ProfileScreensAndSheets.kt`).
+  - **Test (`SecurityFixesTest.kt`):** Added `appPreferencesLargeTextDefaultsFalseAndCanBeEnabled`.
+- **Verified:** `:app:testDebugUnitTest --rerun :app:assembleDebug` (`BUILD SUCCESSFUL`): **59/59** Kotlin unit tests passed (`CoreEnginesTest` 42/42, `SecurityFixesTest` 17/17, 0 skipped/failed).
+- **Next:** Ready to commit & push Phase 2 **U1 + U5 + U2 + U3 + U4**, or proceed to **U6** (learning-from-corrections) per user direction; Agent-1 welcome to review.

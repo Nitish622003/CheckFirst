@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wifi
@@ -77,6 +79,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -254,6 +257,7 @@ fun ProfileSettingsScreen(
     onRefreshNativeShield: () -> Unit,
     onToggleFlag: (String, Boolean, String) -> Unit = { _, _, _ -> },
     onToggleAutoFile: (Boolean) -> Unit = {},
+    onToggleLargeText: (Boolean) -> Unit = {},
     onToggleDnsVpn: (Boolean) -> Unit = {},
     onSweepScreenshots: () -> Unit = {},
     onSaveFeedUrl: (String) -> Unit = {},
@@ -596,6 +600,11 @@ fun ProfileSettingsScreen(
                                     Text("Restore", fontSize = 12.sp)
                                 }
                             }
+                            Text(
+                                "Transfer to a new phone: Cloud backup is off so Keystore-bound data never leaves your device. Device-to-device transfer copies only display settings; export a .vaultbak above to move your Vault (you'll see a count preview before overwriting).",
+                                fontSize = 11.sp,
+                                color = p.textMuted,
+                            )
                         }
                     }
                 }
@@ -606,6 +615,14 @@ fun ProfileSettingsScreen(
                     GroupedCard {
                         Column {
                             SettingsNavRow(Icons.Rounded.Palette, "Appearance & Theme", "${ThemeCatalog.metaFor(prefs?.themeId ?: ThemeId.THEME).name} · ${ThemeCatalog.ALL.size} styles · live preview") { onOpenThemeSheet() }
+                            GroupDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.TextFields,
+                                title = "Large Text (1.25×)",
+                                subtitle = "Boosts UI font scale for easier reading without changing system settings",
+                                checked = prefs?.largeTextEnabled ?: false,
+                                onCheckedChange = onToggleLargeText,
+                            )
                             GroupDivider()
                             SettingsNavRow(Icons.Rounded.Shield, "Protection & Shield", "DNS shield, Safe-Link Relay, Notification Guard, Screenshot Auto-Scan, Threat-Feed Sync") {
                                 onNavigateSub(ProfileSubView.PROTECTION)
@@ -704,7 +721,7 @@ private fun PermissionStatusRow(
     val p = LocalCheckFirstPalette.current
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = p.textMain, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(title, fontWeight = FontWeight.SemiBold, color = p.textMain, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(detail, fontSize = 12.sp, color = p.textMuted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(
                 if (granted) "Granted" else "Not granted",
@@ -716,15 +733,18 @@ private fun PermissionStatusRow(
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = if (granted) p.safeBg else p.subtle,
-            modifier = Modifier.clickable(onClick = onGrantOrRevoke),
+            modifier = Modifier
+                .sizeIn(minHeight = 48.dp)
+                .clickable(onClick = onGrantOrRevoke),
         ) {
-            Text(
-                if (granted) "Revoke / Manage" else "Grant",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (granted) p.safeFg else p.accent,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(
+                    if (granted) "Revoke / Manage" else "Grant",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (granted) p.safeFg else p.accent,
+                )
+            }
         }
     }
 }
@@ -739,13 +759,18 @@ private fun SettingsToggleRow(
 ) {
     val p = LocalCheckFirstPalette.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                stateDescription = if (checked) "On" else "Off"
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CfIconTile(icon = icon)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = p.textMain, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = p.textMain, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = p.textMuted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         app.checkfirst.shield.ui.components.CfSwitch(checked = checked, onCheckedChange = onCheckedChange)

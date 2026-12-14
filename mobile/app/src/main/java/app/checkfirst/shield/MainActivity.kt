@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -133,18 +134,32 @@ class MainActivity : AppCompatActivity() {
                 ?: ui.snapshot?.preferences?.themeId
                 ?: ThemeId.THEME
             val flagSecure = ui.nativeShield?.flagSecureEnabled ?: true
+            val largeText = ui.snapshot?.preferences?.largeTextEnabled
+                ?: ui.lockedPreferences?.largeTextEnabled
+                ?: false
+            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+            val effectiveDensity = remember(baseDensity, largeText) {
+                androidx.compose.ui.unit.Density(
+                    density = baseDensity.density,
+                    fontScale = if (largeText) maxOf(baseDensity.fontScale, 1.25f) else baseDensity.fontScale,
+                )
+            }
 
             LaunchedEffect(ui.ready, themeId, flagSecure) {
                 if (ui.ready) NativeUrlFastGuard.applySecurityFlags(this@MainActivity, themeId)
             }
 
-            CheckFirstTheme(themeId = themeId) {
-                CheckFirstRootScreen(
-                    activity = this@MainActivity,
-                    vm = vm,
-                    ui = ui,
-                    onTriggerBiometric = { promptBiometricUnlock() },
-                )
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides effectiveDensity,
+            ) {
+                CheckFirstTheme(themeId = themeId) {
+                    CheckFirstRootScreen(
+                        activity = this@MainActivity,
+                        vm = vm,
+                        ui = ui,
+                        onTriggerBiometric = { promptBiometricUnlock() },
+                    )
+                }
             }
         }
     }
@@ -353,6 +368,14 @@ private fun CheckFirstRootScreen(
         }
     }
 
+    LaunchedEffect(ui.pendingShortcutDocPicker) {
+        if (ui.pendingShortcutDocPicker) {
+            vm.consumeShortcutDocPicker()
+            pendingDocSaveToVault = false
+            docPickerLauncher.launch(arrayOf("image/*", "application/pdf"))
+        }
+    }
+
     BackHandler(enabled = ui.profileSubView != ProfileSubView.NONE || (ui.activeTab == MainTab.CHECK && (ui.activeReport != null || ui.activeQrResult != null))) {
         vm.navigateBack()
     }
@@ -458,9 +481,14 @@ private fun CheckFirstRootScreen(
                 },
                 actions = {
                     if (ui.profileSubView == ProfileSubView.NONE) {
-                        IconButton(onClick = { vm.setProfileSheetVisible(true) }) {
-                            Surface(shape = CircleShape, color = p.accentSoft, modifier = Modifier.size(36.dp)) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.semantics { contentDescription = "Profile menu" }) {
+                        IconButton(
+                            onClick = { vm.setProfileSheetVisible(true) },
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = "Profile and settings menu" },
+                        ) {
+                            Surface(shape = CircleShape, color = p.accentSoft, modifier = Modifier.size(40.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         "CF",
                                         fontFamily = JakartaDisplayFont,
@@ -671,6 +699,7 @@ private fun CheckFirstRootScreen(
                             onRefreshNativeShield = vm::refreshNativeShield,
                             onToggleFlag = vm::setNativeBooleanFlag,
                             onToggleAutoFile = vm::setAutoFileEnabled,
+                            onToggleLargeText = vm::setLargeTextEnabled,
                             onToggleDnsVpn = { enable ->
                                 val ok = MediaAndApkBridge.startOrStopDnsVpn(activity, enable) { consentIntent ->
                                     vpnConsentLauncher.launch(consentIntent)
@@ -802,6 +831,54 @@ private fun CheckFirstRootScreen(
         OnboardingBottomSheet(
             onDismiss = vm::dismissOnboarding,
             onTrySampleScan = vm::tryOnboardingSampleScan,
+        )
+    }
+
+    ui.pendingRestorePreview?.let { preview ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::dismissPendingRestore,
+            title = { Text("Restore Backup Preview") },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "File: ${preview.fileName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.textMain,
+                    )
+                    Text(
+                        "• ${preview.documentCount} Vault document(s)\n" +
+                            "• ${preview.deadlineCount} Expiry Radar deadline(s)\n" +
+                            "• ${preview.historyCount} Check history item(s)\n" +
+                            "• ${preview.trustRuleCount} Allow/Block rule(s)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = p.textMuted,
+                    )
+                    if (preview.hasPinInBackup) {
+                        Text(
+                            "Includes an App PIN Lock from the backup.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.warnFg,
+                        )
+                    }
+                    Text(
+                        "Restoring will replace your current local Vault.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = p.textMuted,
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(onClick = vm::confirmPendingRestore) {
+                    Text("Restore Now")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = vm::dismissPendingRestore) {
+                    Text("Cancel")
+                }
+            },
         )
     }
 }

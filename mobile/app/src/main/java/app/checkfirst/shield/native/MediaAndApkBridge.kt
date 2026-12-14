@@ -35,9 +35,12 @@ import app.checkfirst.shield.core.domain.AnalysisReport
 import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.engines.ApkInspector
 import app.checkfirst.shield.core.engines.OcrVariantChooser
+import app.checkfirst.shield.core.utils.DiagnosticCategory
+import app.checkfirst.shield.core.utils.DiagnosticLog
 import app.checkfirst.shield.core.utils.Formatters
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
@@ -71,6 +74,138 @@ data class NativeShieldSnapshot(
     /** True when the auto-capture queue payload failed to decode/decrypt and was preserved (residual F12). */
     val autoQueueCorrupt: Boolean = false,
 )
+
+enum class OcrConfidenceTier {
+    HIGH,
+    MEDIUM,
+    LOW,
+}
+
+data class OcrExtractionResult(
+    val fileName: String,
+    val text: String,
+    val confidenceScore: Int,
+    val confidenceTier: OcrConfidenceTier,
+    val guidanceHint: String? = null,
+    val isOversize: Boolean = false,
+)
+
+private val OCR_AMOUNT_CUE_REGEX = Regex("(?i)(\\b(?:total|amount|due|paid|mrp|rs\\.?|inr|usd)\\b|[₹$€£]\\s*\\d|\\d+[.,]\\d{2})")
+private val OCR_DATE_CUE_REGEX = Regex("(?i)(\\b\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?\\b|\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\b)")
+
+internal fun scoreOcrQuality(bestText: String, candidateLengths: List<Int>): Triple<Int, OcrConfidenceTier, String?> {
+    val trimmed = bestText.trim()
+    if (trimmed.isEmpty()) {
+        return Triple(
+            0,
+            OcrConfidenceTier.LOW,
+            "No readable text found. Hold steady in bright, even light and keep the whole document inside the frame.",
+        )
+    }
+
+    val charCount = trimmed.length
+    val lineCount = trimmed.lines().count { it.isNotBlank() }
+    val hasPriceOrTotal = OCR_AMOUNT_CUE_REGEX.containsMatchIn(trimmed)
+    val hasDate = OCR_DATE_CUE_REGEX.containsMatchIn(trimmed)
+
+    val nonSpace = trimmed.count { !it.isWhitespace() }.coerceAtLeast(1)
+    val noiseChars = trimmed.count { ch ->
+        !ch.isLetterOrDigit() && !ch.isWhitespace() && ch !in ".,:/-₹$€£@#%&()+*"
+    }
+    val noiseRatio = noiseChars.toDouble() / nonSpace.toDouble()
+
+    var score = when {
+        charCount >= 180 -> 45
+        charCount >= 80 -> 36
+        charCount >= 40 -> 26
+        charCount >= 15 -> 14
+        else -> 6
+    }
+    score += when {
+        lineCount >= 5 -> 18
+        lineCount >= 2 -> 12
+        else -> 4
+    }
+    if (hasPriceOrTotal) score += 15
+    if (hasDate) score += 10
+
+    val nonEmptyLens = candidateLengths.filter { it > 0 }
+    val minLen = nonEmptyLens.minOrNull() ?: 0
+    val maxLen = nonEmptyLens.maxOrNull() ?: 0
+    if (nonEmptyLens.size >= 2 && maxLen > 0) {
+        score += ((minLen.toDouble() / maxLen.toDouble()) * 12.0).toInt()
+    } else if (charCount >= 40) {
+        score += 6
+    }
+
+    if (noiseRatio > 0.25) {
+        score -= 18
+    } else if (noiseRatio > 0.12) {
+        score -= 8
+    }
+
+    val clamped = score.coerceIn(0, 100)
+    val tier = when {
+        clamped >= 70 -> OcrConfidenceTier.HIGH
+        clamped >= 42 -> OcrConfidenceTier.MEDIUM
+        else -> OcrConfidenceTier.LOW
+    }
+
+    val hint = if (tier == OcrConfidenceTier.LOW) {
+        when {
+            noiseRatio > 0.20 -> "Text looks blurry or glary. Wipe the lens, avoid glare, and retake in flat light."
+            charCount < 20 -> "Very little text detected. Move closer so the bill or notice fills the frame, then retake."
+            nonEmptyLens.size >= 2 && minLen * 3 < maxLen -> "Uneven lighting or shadows detected. Flatten the page and retake in even light."
+            else -> "Low text clarity ($charCount chars). Hold steady in brighter light and include the total/date section."
+        }
+    } else {
+        null
+    }
+
+    return Triple(clamped, tier, hint)
+}
+
+internal fun formatStructuredBarcode(
+    valueType: Int,
+    rawValue: String?,
+    wifiSsid: String? = null,
+    wifiEncryption: Int? = null,
+    url: String? = null,
+    smsPhone: String? = null,
+    smsMessage: String? = null,
+    phone: String? = null,
+): String {
+    val raw = rawValue?.trim().orEmpty()
+    return when (valueType) {
+        Barcode.TYPE_WIFI -> {
+            val ssid = wifiSsid?.trim().orEmpty().ifEmpty { "(hidden)" }
+            val encLabel = when (wifiEncryption) {
+                Barcode.WiFi.TYPE_OPEN -> "OPEN (unencrypted — risky on untrusted networks)"
+                Barcode.WiFi.TYPE_WEP -> "WEP (weak/broken encryption)"
+                Barcode.WiFi.TYPE_WPA -> "WPA/WPA2"
+                else -> "Unknown encryption"
+            }
+            listOfNotNull(
+                "Wi-Fi QR · Network: $ssid · Security: $encLabel",
+                raw.takeIf { it.isNotEmpty() },
+            ).joinToString("\n")
+        }
+        Barcode.TYPE_URL -> {
+            val target = url?.trim().orEmpty().ifEmpty { raw }
+            if (target.isEmpty()) "" else "QR Link: $target"
+        }
+        Barcode.TYPE_SMS -> {
+            val to = smsPhone?.trim().orEmpty().ifEmpty { "unknown" }
+            val body = smsMessage?.trim().orEmpty()
+            if (body.isNotEmpty()) "SMS QR · To: $to · Message: $body" else if (raw.isNotEmpty()) "SMS QR · To: $to\n$raw" else "SMS QR · To: $to"
+        }
+        Barcode.TYPE_PHONE -> {
+            val num = phone?.trim().orEmpty().ifEmpty { raw }
+            if (num.isEmpty()) "" else "Phone QR · Number: $num"
+        }
+        else -> raw
+    }
+}
 
 object MediaAndApkBridge {
     /**
@@ -442,7 +577,7 @@ object MediaAndApkBridge {
      * upright pass is sparse (<40 chars): cheap OSD without a model.
      * [src] must be an owned bitmap; caller recycles it.
      */
-    private fun ocrImageWithFallbacks(recognizer: TextRecognizer, src: Bitmap): String {
+    private fun ocrImageWithFallbacks(recognizer: TextRecognizer, src: Bitmap): Pair<String, List<Int>> {
         val candidates = mutableListOf<String>()
 
         val enhanced = enhanceForOcr(src)
@@ -459,7 +594,7 @@ object MediaAndApkBridge {
         // Fast path: enough text already — referee between the two passes.
         val bestUpright = candidates.maxOfOrNull { it.length } ?: 0
         if (bestUpright >= 40) {
-            return OcrVariantChooser.chooseBest(candidates)
+            return OcrVariantChooser.chooseBest(candidates) to candidates.map { it.length }
         }
 
         val binarized = binarizeBitmap(src)
@@ -500,18 +635,36 @@ object MediaAndApkBridge {
             }
         }
 
-        return if (candidates.isEmpty()) "" else OcrVariantChooser.chooseBest(candidates)
+        val chosen = if (candidates.isEmpty()) "" else OcrVariantChooser.chooseBest(candidates)
+        return chosen to candidates.map { it.length }
     }
 
-    suspend fun extractTextFromFileUri(context: Context, uri: Uri): Pair<String, String> = withContext(Dispatchers.IO) {
-        if (!isSafeExternalUri(context, uri)) return@withContext "blocked" to ""
+    suspend fun extractTextFromFileUri(context: Context, uri: Uri): Pair<String, String> {
+        val result = extractDocumentOcr(context, uri)
+        return result.fileName to (if (result.isOversize) TOO_LARGE_MARKER else result.text)
+    }
+
+    suspend fun extractDocumentOcr(context: Context, uri: Uri): OcrExtractionResult = withContext(Dispatchers.IO) {
+        if (!isSafeExternalUri(context, uri)) {
+            return@withContext OcrExtractionResult(
+                fileName = "blocked",
+                text = "",
+                confidenceScore = 0,
+                confidenceTier = OcrConfidenceTier.LOW,
+                guidanceHint = "Access to this file URI was blocked for safety.",
+            )
+        }
         // Pre-decode size gate (audit P2-4): oversized files never reach a decoder.
         if (declaredSizeBytes(context, uri).let { it > MAX_INPUT_BYTES }) {
-            app.checkfirst.shield.core.utils.DiagnosticLog.record(
-                app.checkfirst.shield.core.utils.DiagnosticCategory.OCR_DECODE_FAILED,
-                "oversize_input",
+            DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "oversize_input")
+            return@withContext OcrExtractionResult(
+                fileName = resolveDisplayName(context, uri),
+                text = "",
+                confidenceScore = 0,
+                confidenceTier = OcrConfidenceTier.LOW,
+                guidanceHint = "File is over the 20 MB limit. Export a smaller copy or fewer pages.",
+                isOversize = true,
             )
-            return@withContext resolveDisplayName(context, uri) to TOO_LARGE_MARKER
         }
         val name = resolveDisplayName(context, uri)
         val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.US)
@@ -520,6 +673,7 @@ object MediaAndApkBridge {
         try {
             if (mime.contains("pdf") || name.lowercase(Locale.US).endsWith(".pdf")) {
                 val sb = StringBuilder()
+                val pageLengths = mutableListOf<Int>()
                 runCatching {
                     context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                         PdfRenderer(pfd).use { renderer ->
@@ -537,7 +691,10 @@ object MediaAndApkBridge {
                                             // Tier 1: layout-reconstructed text (was res.text).
                                             val res = Tasks.await(recognizer.process(InputImage.fromBitmap(enhanced, 0)), 14, TimeUnit.SECONDS)
                                             val pageText = reconstructLayoutText(res)
-                                            if (pageText.isNotBlank()) sb.appendLine(pageText)
+                                            if (pageText.isNotBlank()) {
+                                                sb.appendLine(pageText)
+                                                pageLengths += pageText.length
+                                            }
                                         } finally {
                                             if (enhanced !== bmp) enhanced.recycle()
                                         }
@@ -549,10 +706,18 @@ object MediaAndApkBridge {
                         }
                     }
                 }
-                return@withContext name to sb.toString().trim()
+                val pdfText = sb.toString().trim()
+                val (score, tier, hint) = scoreOcrQuality(pdfText, pageLengths)
+                if (tier == OcrConfidenceTier.LOW) {
+                    DiagnosticLog.record(
+                        DiagnosticCategory.OCR_LOW_CONFIDENCE,
+                        if (pdfText.isBlank()) "pdf_empty_ocr" else "pdf_low_$score",
+                    )
+                }
+                return@withContext OcrExtractionResult(name, pdfText, score, tier, hint)
             }
 
-            val text = runCatching {
+            val (text, candidateLengths) = runCatching {
                 // Tier 1: decode → EXIF auto-rotate → multi-pass OCR
                 // (enhanced/raw/binarized/rotation) with layout reconstruction
                 // and arithmetic refereeing between candidate readings.
@@ -573,14 +738,19 @@ object MediaAndApkBridge {
                 } else {
                     // Residual F9: bounded decode failed — do NOT fall back to
                     // fromFilePath (unbounded decode). No text is the safe answer.
-                    app.checkfirst.shield.core.utils.DiagnosticLog.record(
-                        app.checkfirst.shield.core.utils.DiagnosticCategory.OCR_DECODE_FAILED,
-                        "bounded_decode_null",
-                    )
-                    ""
+                    DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "bounded_decode_null")
+                    "" to emptyList()
                 }
-            }.getOrDefault("")
-            name to text
+            }.getOrDefault("" to emptyList())
+
+            val (score, tier, hint) = scoreOcrQuality(text, candidateLengths)
+            if (tier == OcrConfidenceTier.LOW) {
+                DiagnosticLog.record(
+                    DiagnosticCategory.OCR_LOW_CONFIDENCE,
+                    if (text.isBlank()) "img_empty_ocr" else "img_low_$score",
+                )
+            }
+            OcrExtractionResult(name, text, score, tier, hint)
         } finally {
             runCatching { recognizer.close() }
         }
@@ -672,6 +842,17 @@ object MediaAndApkBridge {
         }.getOrNull()
     }
 
+    fun formatBarcode(barcode: Barcode): String = formatStructuredBarcode(
+        valueType = barcode.valueType,
+        rawValue = barcode.rawValue,
+        wifiSsid = barcode.wifi?.ssid,
+        wifiEncryption = barcode.wifi?.encryptionType,
+        url = barcode.url?.url,
+        smsPhone = barcode.sms?.phoneNumber,
+        smsMessage = barcode.sms?.message,
+        phone = barcode.phone?.number,
+    )
+
     suspend fun decodeQrFromImageUri(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         if (!isSafeExternalUri(context, uri)) return@withContext null
         val scanner = BarcodeScanning.getClient()
@@ -682,7 +863,7 @@ object MediaAndApkBridge {
                 try {
                     val input = InputImage.fromBitmap(bmp, 0)
                     val codes = Tasks.await(scanner.process(input), 10, TimeUnit.SECONDS)
-                    codes.firstOrNull()?.rawValue?.trim()?.takeIf { it.isNotEmpty() }
+                    codes.firstOrNull()?.let { formatBarcode(it) }?.takeIf { it.isNotEmpty() }
                 } finally {
                     bmp.recycle()
                 }

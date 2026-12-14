@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -66,6 +67,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -149,14 +152,14 @@ fun GuardScreen(
                                     if (readinessDone == 3) "Full Shield Active" else "On-Device Shield",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = p.textMain,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     "$readinessDone/3 protection layers enabled",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = p.textMuted,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -191,8 +194,11 @@ fun GuardScreen(
                                 Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                                 Text("Protection Setup · $doneCount/3", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = p.textMain)
                             }
-                            IconButton(onClick = { setupDismissed = true }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = p.textMuted, modifier = Modifier.size(16.dp))
+                            IconButton(
+                                onClick = { setupDismissed = true },
+                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss setup checklist", tint = p.textMuted, modifier = Modifier.size(18.dp))
                             }
                         }
                         SetupStepRow("1. Set Default Link App", native.isDefaultBrowserRole) {
@@ -510,10 +516,18 @@ private fun GuardToggleRow(
 ) {
     val p = LocalCheckFirstPalette.current
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {
+                    stateDescription = if (checked) "On" else "Off"
+                },
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             CfIconTile(icon = icon, size = 38.dp, iconSize = 20.dp)
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = p.textMain, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, fontSize = 12.sp, color = p.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             app.checkfirst.shield.ui.components.CfSwitch(checked = checked, onCheckedChange = onCheckedChange)

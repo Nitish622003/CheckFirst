@@ -148,6 +148,16 @@ data class VaultSnapshot(
     val trustLists: UserTrustLists,
 )
 
+data class BackupRestorePreview(
+    val fileName: String,
+    val documentCount: Int,
+    val deadlineCount: Int,
+    val historyCount: Int,
+    val trustRuleCount: Int,
+    val hasPinInBackup: Boolean,
+    val rawSnapshotJson: String,
+)
+
 class CheckFirstRepository private constructor(private val appContext: Context) {
     private val db = VaultDatabaseHelper(appContext)
     private val mutex = Mutex()
@@ -224,6 +234,20 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
     private fun saveSnapshotInternal(snap: VaultSnapshot) {
         val json = serializeSnapshotJson(snap)
         db.writeSnapshot(KeystoreEnvelope.seal(json))
+        syncNonSecretTransferPrefs(snap.preferences)
+    }
+
+    /**
+     * Non-secret UI preferences mirrored for Android device-to-device transfer
+     * (U3: `data_extraction_rules.xml` includes ONLY this file; never PIN/keys).
+     */
+    private fun syncNonSecretTransferPrefs(prefs: AppPreferences) {
+        appContext.getSharedPreferences("checkfirst_ui_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("theme_id", prefs.themeId.wireId)
+            .putBoolean("auto_file_enabled", prefs.autoFileEnabled)
+            .putBoolean("large_text_enabled", prefs.largeTextEnabled)
+            .apply()
     }
 
     suspend fun updatePreferences(transform: (AppPreferences) -> AppPreferences): VaultSnapshot =
@@ -359,6 +383,19 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             documents = current.documents.filter { it.id in selectedDocIds }
         )
         return serializeSnapshotJson(filtered)
+    }
+
+    fun previewSnapshotJson(fileName: String, jsonRaw: String): BackupRestorePreview {
+        val parsed = parseSnapshotJson(jsonRaw)
+        return BackupRestorePreview(
+            fileName = fileName,
+            documentCount = parsed.documents.count { it.deletedAtUtc == null },
+            deadlineCount = parsed.deadlines.count { it.deletedAtUtc == null },
+            historyCount = parsed.checkHistory.count { it.deletedAtUtc == null },
+            trustRuleCount = parsed.trustLists.allowlist.size + parsed.trustLists.blocklist.size,
+            hasPinInBackup = !parsed.preferences.pinHash.isNullOrBlank(),
+            rawSnapshotJson = jsonRaw,
+        )
     }
 
     suspend fun restoreFromSnapshotJson(jsonRaw: String): VaultSnapshot {
@@ -596,6 +633,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             put("biometricEnabled", snap.preferences.biometricEnabled)
             if (snap.preferences.pinHash != null) put("pinHash", snap.preferences.pinHash)
             put("onboardingDone", snap.preferences.onboardingDone)
+            put("largeTextEnabled", snap.preferences.largeTextEnabled)
         })
         root.put("trustLists", JSONObject().apply {
             put("allowlist", JSONArray(snap.trustLists.allowlist))
@@ -697,6 +735,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             biometricEnabled = prefObj.optBoolean("biometricEnabled", true),
             pinHash = prefObj.optString("pinHash").takeIf { it.isNotEmpty() },
             onboardingDone = prefObj.optBoolean("onboardingDone", false),
+            largeTextEnabled = prefObj.optBoolean("largeTextEnabled", false),
         )
 
         val trustObj = root.optJSONObject("trustLists") ?: JSONObject()

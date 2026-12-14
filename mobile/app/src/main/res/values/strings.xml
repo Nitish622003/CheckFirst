@@ -10,4 +10,9 @@
     <string name="shortcut_paste_long">Inspect Copied Text</string>
     <string name="shortcut_radar_short">Expiry Radar</string>
     <string name="shortcut_radar_long">Open Expiry Radar</string>
+    <string name="shortcut_scan_bill_short">Scan Bill</string>
+    <string name="shortcut_scan_bill_long">Scan receipt or PDF bill</string>
+    <string name="shortcut_check_link_short">Check Link</string>
+    <string name="shortcut_check_link_long">Inspect copied link or SMS</string>
+    <string name="widget_radar_description">Shows upcoming Expiry Radar deadlines and Shield status (counts-only when PIN locked).</string>
 </resources>

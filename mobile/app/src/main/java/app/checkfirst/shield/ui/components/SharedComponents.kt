@@ -91,6 +91,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +104,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.checkfirst.shield.core.domain.RiskLevel
+import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
@@ -187,6 +189,10 @@ fun RiskBadgePill(risk: RiskLevel, label: String = risk.label) {
         shape = RoundedCornerShape(999.dp),
         color = bg,
         border = BorderStroke(1.dp, border),
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            stateDescription = label
+            contentDescription = "Risk level: $label"
+        },
     ) {
         Text(
             text = label,
@@ -665,8 +671,10 @@ fun QrScannerDialog(
                                             val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
                                             scanner.process(input)
                                                 .addOnSuccessListener { list ->
-                                                    val value = list.firstOrNull()?.rawValue?.trim()
-                                                    if (!value.isNullOrEmpty() && handled.compareAndSet(false, true)) {
+                                                    val value = list.firstOrNull()
+                                                        ?.let { MediaAndApkBridge.formatBarcode(it) }
+                                                        ?.takeIf { it.isNotEmpty() }
+                                                    if (value != null && handled.compareAndSet(false, true)) {
                                                         previewView.post { onDecodedPayload(value) }
                                                     }
                                                 }

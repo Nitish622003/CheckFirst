@@ -33,6 +33,7 @@ import app.checkfirst.shield.core.engines.UnifiedAnalyzer
 import app.checkfirst.shield.core.engines.VaultAnomalyAlert
 import app.checkfirst.shield.core.utils.AuthRateLimiter
 import app.checkfirst.shield.core.utils.Formatters
+import app.checkfirst.shield.data.BackupRestorePreview
 import app.checkfirst.shield.data.CheckFirstRepository
 import app.checkfirst.shield.data.VaultSnapshot
 import app.checkfirst.shield.data.VaultStorageException
@@ -40,6 +41,7 @@ import app.checkfirst.shield.native.DeadlineNotifier
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.native.NativeShieldSnapshot
 import app.checkfirst.shield.native.NativeUrlFastGuard
+import app.checkfirst.shield.native.RadarAppWidgetProvider
 import app.checkfirst.shield.native.ScreenshotWatcherWorker
 import app.checkfirst.shield.native.ThreatFeedSyncWorker
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +98,8 @@ data class CheckFirstUiState(
     val pinAttemptsLeft: Int = AuthRateLimiter.DEFAULT_MAX_ATTEMPTS,
     val isDictating: Boolean = false,
     val themePreviewId: ThemeId? = null,
+    val pendingRestorePreview: BackupRestorePreview? = null,
+    val pendingShortcutDocPicker: Boolean = false,
 )
 
 class CheckFirstViewModel(application: Application) : AndroidViewModel(application) {
@@ -119,6 +123,8 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     init {
         viewModelScope.launch {
             try {
+                RadarAppWidgetProvider.syncDynamicShortcuts(application)
+                RadarAppWidgetProvider.scheduleDailyRefresh(application)
                 val snap = repo.loadOrInit()
                 val native = withContext(Dispatchers.IO) { MediaAndApkBridge.readShieldSnapshot(application) }
                 val locked = !snap.preferences.pinHash.isNullOrBlank()
@@ -241,7 +247,12 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch(Dispatchers.IO) {
             val native = MediaAndApkBridge.readShieldSnapshot(getApplication())
             _ui.update { it.copy(nativeShield = native) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
         }
+    }
+
+    fun consumeShortcutDocPicker() {
+        _ui.update { it.copy(pendingShortcutDocPicker = false) }
     }
 
     fun showMessage(msg: String, undoLabel: String? = null, onUndo: (() -> Unit)? = null) {
@@ -441,24 +452,29 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             _ui.update { it.copy(isProcessingMedia = true, processingLabel = "Running on-device ML Kit OCR...") }
             val previewPath = withContext(Dispatchers.IO) { MediaAndApkBridge.savePreviewThumbnail(app, uri) }
-            val (name, extracted) = MediaAndApkBridge.extractTextFromFileUri(app, uri)
+            val ocrResult = MediaAndApkBridge.extractDocumentOcr(app, uri)
             _ui.update { it.copy(isProcessingMedia = false, processingLabel = "") }
-            if (extracted == MediaAndApkBridge.TOO_LARGE_MARKER) {
-                showMessage("File is too large (max 20 MB). Try a smaller or compressed copy.")
+            if (ocrResult.isOversize) {
+                showMessage(ocrResult.guidanceHint ?: "File is too large (max 20 MB). Try a smaller or compressed copy.")
                 return@launch
             }
+            val extracted = ocrResult.text
             if (extracted.isBlank()) {
                 val scenes = withContext(Dispatchers.IO) { MediaAndApkBridge.classifyImageScene(app, uri) }
                 val sceneHint = if (scenes.isNotEmpty()) " (detected: ${scenes.joinToString(", ")})" else ""
-                showMessage("No readable text found in \"$name\"$sceneHint. Try a sharper image.")
+                val guidance = ocrResult.guidanceHint ?: "Try a sharper image."
+                showMessage("No readable text found in \"${ocrResult.fileName}\"$sceneHint. $guidance")
                 return@launch
             }
             if (saveIntoVault) {
-                saveScannedDocAndReport(extracted, titleHint = name.substringBeforeLast('.'), previewPath = previewPath)
+                saveScannedDocAndReport(extracted, titleHint = ocrResult.fileName.substringBeforeLast('.'), previewPath = previewPath)
             } else {
                 // External SEND/VIEW file shares pass allowAutoFile=false (audit P1-2):
                 // OCR + analyze only — never silent Vault writes from another app.
                 runAnalysis(extracted, _ui.value.preferredMode, allowAutoFile = allowAutoFile)
+            }
+            if (!ocrResult.guidanceHint.isNullOrBlank()) {
+                showMessage("OCR confidence ${ocrResult.confidenceScore}%: ${ocrResult.guidanceHint}")
             }
         }
     }
@@ -617,6 +633,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             val snap = repo.saveDeadlines(records)
             records.forEach { DeadlineNotifier.schedule(getApplication(), it) }
             _ui.update { it.copy(snapshot = snap) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
             showMessage("Added ${records.size} reminder${if (records.size == 1) "" else "s"} to Radar.")
         }
     }
@@ -652,6 +669,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
         newDeadlines.forEach { DeadlineNotifier.schedule(getApplication(), it) }
         _ui.update { it.copy(snapshot = updated) }
+        if (newDeadlines.isNotEmpty()) RadarAppWidgetProvider.requestRefresh(getApplication())
         val parts = mutableListOf<String>()
         if (doc != null) parts += "1 Vault item"
         if (newDeadlines.isNotEmpty()) parts += "${newDeadlines.size} Radar reminder${if (newDeadlines.size == 1) "" else "s"}"
@@ -667,6 +685,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 DeadlineNotifier.cancel(getApplication(), dl.id)
             }
             _ui.update { it.copy(snapshot = snap) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
             showMessage("Reminder saved to Radar.")
         }
     }
@@ -681,6 +700,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 DeadlineNotifier.cancel(getApplication(), dl.id)
             }
             _ui.update { it.copy(snapshot = snap) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
             showMessage(if (next == DeadlineStatus.DONE) "Marked \"${dl.title}\" done." else "Reopened \"${dl.title}\".")
         }
     }
@@ -690,6 +710,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             val (deletedIds, snap) = repo.softDeleteDeadlines(ids)
             deletedIds.forEach { DeadlineNotifier.cancel(getApplication(), it) }
             _ui.update { it.copy(snapshot = snap) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
             if (deletedIds.isNotEmpty()) {
                 showMessage("Removed ${deletedIds.size} reminder${if (deletedIds.size == 1) "" else "s"}", "Undo") {
                     viewModelScope.launch {
@@ -697,6 +718,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                         restored.deadlines.filter { it.id in deletedIds && it.status == DeadlineStatus.ACTIVE }
                             .forEach { DeadlineNotifier.schedule(getApplication(), it) }
                         _ui.update { it.copy(snapshot = restored) }
+                        RadarAppWidgetProvider.requestRefresh(getApplication())
                     }
                 }
             }
@@ -789,6 +811,14 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             val snap = repo.updatePreferences { it.copy(autoFileEnabled = enabled) }
             _ui.update { it.copy(snapshot = snap) }
             showMessage(if (enabled) "Auto-save to Vault On" else "Auto-save paused")
+        }
+    }
+
+    fun setLargeTextEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val snap = repo.updatePreferences { it.copy(largeTextEnabled = enabled) }
+            _ui.update { it.copy(snapshot = snap) }
+            showMessage(if (enabled) "Large Text (1.25×) On" else "Standard Text Size")
         }
     }
 
@@ -937,6 +967,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             }
             val snap = repo.updatePreferences { it.copy(pinHash = newHash) }
             _ui.update { it.copy(snapshot = snap) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
             showMessage(if (newHash != null) "App PIN Lock enabled." else "App PIN Lock removed.")
         }
     }
@@ -1014,10 +1045,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 val plain = withContext(Dispatchers.Default) {
                     VaultBackupCrypto.decryptBackupJson(packageJson, passphrase)
                 }
-                repo.restoreFromSnapshotJson(plain)
-            }.onSuccess { snap ->
-                _ui.update { it.copy(snapshot = snap, storageError = null, isLocked = false) }
-                showMessage("Encrypted Vault restored cleanly.")
+                val fileName = MediaAndApkBridge.resolveDisplayName(app, uri)
+                repo.previewSnapshotJson(fileName, plain)
+            }.onSuccess { preview ->
+                passphrase.fill('\u0000')
+                _ui.update { it.copy(pendingRestorePreview = preview) }
             }.onFailure { err ->
                 passphrase.fill('\u0000')
                 DiagnosticLog.record(
@@ -1027,6 +1059,27 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 showMessage(err.message ?: "Incorrect passphrase or invalid backup file.")
             }
         }
+    }
+
+    fun confirmPendingRestore() {
+        val preview = _ui.value.pendingRestorePreview ?: return
+        _ui.update { it.copy(pendingRestorePreview = null) }
+        viewModelScope.launch {
+            runCatching {
+                repo.restoreFromSnapshotJson(preview.rawSnapshotJson)
+            }.onSuccess { snap ->
+                _ui.update { it.copy(snapshot = snap, storageError = null, isLocked = false) }
+                RadarAppWidgetProvider.requestRefresh(getApplication())
+                showMessage("Encrypted Vault restored (${preview.documentCount} docs, ${preview.deadlineCount} deadlines).")
+            }.onFailure { err ->
+                DiagnosticLog.record(DiagnosticCategory.BACKUP_FAILED, "restore_commit_failed")
+                showMessage(err.message ?: "Could not apply restored backup.")
+            }
+        }
+    }
+
+    fun dismissPendingRestore() {
+        _ui.update { it.copy(pendingRestorePreview = null) }
     }
 
     fun shareCacheFile(fileName: String, mimeType: String, content: String) {
@@ -1056,6 +1109,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     when (data.getQueryParameter("tool")) {
                         "qr" -> setQrScannerVisible(true)
+                        "doc" -> _ui.update { it.copy(pendingShortcutDocPicker = true) }
                         "paste" -> showMessage("Tap Paste Clip to inspect clipboard text.")
                     }
                     return

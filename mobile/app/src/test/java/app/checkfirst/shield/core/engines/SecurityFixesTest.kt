@@ -1,6 +1,10 @@
 package app.checkfirst.shield.core.engines
 
 import app.checkfirst.shield.core.crypto.VaultBackupCrypto
+import app.checkfirst.shield.core.domain.BillingCycle
+import app.checkfirst.shield.core.domain.DeadlineRecord
+import app.checkfirst.shield.core.domain.DeadlineStatus
+import app.checkfirst.shield.core.domain.DeadlineType
 import app.checkfirst.shield.core.domain.DocType
 import app.checkfirst.shield.core.domain.DocumentRecord
 import app.checkfirst.shield.core.utils.DiagnosticCategory
@@ -8,10 +12,15 @@ import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.core.utils.DiagnosticLog
 import app.checkfirst.shield.native.HttpDnsParser
 import app.checkfirst.shield.native.MediaAndApkBridge
+import app.checkfirst.shield.native.OcrConfidenceTier
+import app.checkfirst.shield.native.buildRadarWidgetState
 import app.checkfirst.shield.native.certHostnameMatches
 import app.checkfirst.shield.native.feedRejectionReason
+import app.checkfirst.shield.native.formatStructuredBarcode
 import app.checkfirst.shield.native.queueItemKept
+import app.checkfirst.shield.native.scoreOcrQuality
 import app.checkfirst.shield.ui.state.shouldRelock
+import com.google.mlkit.vision.barcode.common.Barcode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -188,5 +197,142 @@ class SecurityFixesTest {
             java.io.ByteArrayInputStream(baos.toByteArray()),
         )
         assertTrue(extraction.permissionsFound.contains("android.permission.READ_SMS"))
+    }
+
+    @Test
+    fun ocrQualityScorerGivesHighConfidenceForCleanReceipt() {
+        val receipt = """
+            ACME SUPERMARKET
+            Invoice #INV-4092
+            Date: 12/12/2026
+            Milk 2L          Rs 120.00
+            Bread            Rs 45.00
+            Total Paid:      Rs 165.00
+            Thank you for shopping with us!
+        """.trimIndent()
+        val (score, tier, hint) = scoreOcrQuality(receipt, listOf(receipt.length, receipt.length - 6))
+        assertEquals(OcrConfidenceTier.HIGH, tier)
+        assertTrue(score >= 70)
+        assertNull(hint)
+    }
+
+    @Test
+    fun ocrQualityScorerGivesSpecificGuidanceForEmptySparseAndNoisyOcr() {
+        val (emptyScore, emptyTier, emptyHint) = scoreOcrQuality("   ", emptyList())
+        assertEquals(0, emptyScore)
+        assertEquals(OcrConfidenceTier.LOW, emptyTier)
+        assertNotNull(emptyHint)
+        assertTrue(emptyHint!!.contains("No readable text"))
+
+        val (_, sparseTier, sparseHint) = scoreOcrQuality("Rs 50", listOf(5))
+        assertEquals(OcrConfidenceTier.LOW, sparseTier)
+        assertNotNull(sparseHint)
+        assertTrue(sparseHint!!.contains("Move closer"))
+
+        val noisy = "###~~~^^^~~~###~~~^^^~~~###~~~^^^~~~###~~~^^^"
+        val (_, noisyTier, noisyHint) = scoreOcrQuality(noisy, listOf(noisy.length))
+        assertEquals(OcrConfidenceTier.LOW, noisyTier)
+        assertNotNull(noisyHint)
+        assertTrue(noisyHint!!.contains("blurry or glary"))
+    }
+
+    @Test
+    fun barcodeFormatterHighlightsOpenAndWepWifiRisks() {
+        val openWifi = formatStructuredBarcode(
+            valueType = Barcode.TYPE_WIFI,
+            rawValue = "WIFI:S:FreeAirport;T:nopass;;",
+            wifiSsid = "FreeAirport",
+            wifiEncryption = Barcode.WiFi.TYPE_OPEN,
+        )
+        assertTrue(openWifi.contains("FreeAirport"))
+        assertTrue(openWifi.contains("OPEN"))
+
+        val wepWifi = formatStructuredBarcode(
+            valueType = Barcode.TYPE_WIFI,
+            rawValue = "WIFI:S:OldRouter;T:WEP;P:12345;;",
+            wifiSsid = "OldRouter",
+            wifiEncryption = Barcode.WiFi.TYPE_WEP,
+        )
+        assertTrue(wepWifi.contains("WEP"))
+    }
+
+    @Test
+    fun barcodeFormatterHandlesUrlSmsPhoneAndRawFallback() {
+        val urlQr = formatStructuredBarcode(
+            valueType = Barcode.TYPE_URL,
+            rawValue = "https://example.com/pay",
+            url = "https://example.com/pay",
+        )
+        assertEquals("QR Link: https://example.com/pay", urlQr)
+
+        val smsQr = formatStructuredBarcode(
+            valueType = Barcode.TYPE_SMS,
+            rawValue = "SMSTO:+919999999999:OTP 1234",
+            smsPhone = "+919999999999",
+            smsMessage = "OTP 1234",
+        )
+        assertTrue(smsQr.contains("+919999999999"))
+        assertTrue(smsQr.contains("OTP 1234"))
+
+        val phoneQr = formatStructuredBarcode(
+            valueType = Barcode.TYPE_PHONE,
+            rawValue = "tel:+911800123456",
+            phone = "+911800123456",
+        )
+        assertEquals("Phone QR · Number: +911800123456", phoneQr)
+
+        val rawFallback = formatStructuredBarcode(
+            valueType = Barcode.TYPE_TEXT,
+            rawValue = "  upi://pay?pa=test@upi  ",
+        )
+        assertEquals("upi://pay?pa=test@upi", rawFallback)
+    }
+
+    @Test
+    fun radarWidgetRedactsTitlesWhenPinIsSetAndListsTopThreeWhenUnlocked() {
+        val nowMs = 1_700_000_000_000L
+        val deadlines = listOf(
+            DeadlineRecord(
+                id = "d1",
+                deadlineType = DeadlineType.TRIAL,
+                title = "Secret Electricity Bill",
+                billingCycle = BillingCycle.MONTHLY,
+                dueAtUtc = Formatters.daysFromNowIso(1, nowMs),
+                status = DeadlineStatus.ACTIVE,
+                createdAtUtc = Formatters.daysAgoIso(2, nowMs),
+                updatedAtUtc = Formatters.daysAgoIso(2, nowMs),
+            ),
+            DeadlineRecord(
+                id = "d2",
+                deadlineType = DeadlineType.SUBSCRIPTION,
+                title = "Private Cloud Plan",
+                billingCycle = BillingCycle.YEARLY,
+                dueAtUtc = Formatters.daysFromNowIso(10, nowMs),
+                status = DeadlineStatus.ACTIVE,
+                createdAtUtc = Formatters.daysAgoIso(2, nowMs),
+                updatedAtUtc = Formatters.daysAgoIso(2, nowMs),
+            ),
+        )
+
+        val lockedState = buildRadarWidgetState(deadlines, hasPin = true, dnsActive = true, nowMs = nowMs)
+        assertTrue(lockedState.isRedactedForPin)
+        assertEquals("DNS On", lockedState.shieldLabel)
+        assertTrue(lockedState.summaryLine.contains("1 urgent"))
+        assertTrue(lockedState.lines.none { it.contains("Secret") || it.contains("Private") })
+
+        val openState = buildRadarWidgetState(deadlines, hasPin = false, dnsActive = false, nowMs = nowMs)
+        assertFalse(openState.isRedactedForPin)
+        assertEquals("Shield Ready", openState.shieldLabel)
+        assertEquals(2, openState.lines.size)
+        assertTrue(openState.lines[0].startsWith("Secret Electricity Bill"))
+        assertTrue(openState.lines[1].startsWith("Private Cloud Plan"))
+    }
+
+    @Test
+    fun appPreferencesLargeTextDefaultsFalseAndCanBeEnabled() {
+        val defaults = app.checkfirst.shield.core.domain.AppPreferences()
+        assertFalse(defaults.largeTextEnabled)
+        val enabled = defaults.copy(largeTextEnabled = true)
+        assertTrue(enabled.largeTextEnabled)
     }
 }

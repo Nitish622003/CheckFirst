@@ -512,6 +512,7 @@ data class AppPreferences(
     val biometricEnabled: Boolean = true,
     val pinHash: String? = null,
     val onboardingDone: Boolean = false,
+    val largeTextEnabled: Boolean = false,
 )
 
 data class CountdownInfo(

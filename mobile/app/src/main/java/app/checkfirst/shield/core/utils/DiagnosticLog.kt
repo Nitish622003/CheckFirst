@@ -5,6 +5,7 @@ enum class DiagnosticCategory(val label: String) {
     QUEUE_CORRUPT("Capture queue unreadable"),
     DOH_FAILED("DoH fallback to UDP"),
     OCR_DECODE_FAILED("OCR / decode skipped"),
+    OCR_LOW_CONFIDENCE("Low OCR quality / retake advised"),
     BACKUP_FAILED("Backup error"),
 }
 
