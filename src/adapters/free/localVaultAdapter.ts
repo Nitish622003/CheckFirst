@@ -322,10 +322,9 @@ export class LocalVaultAdapter implements IVaultStore {
       await idbSet(this.db, { schemaVersion: 2, encryptedEnvelope: envelope });
       return;
     }
-    // WebCrypto unavailable (e.g. non-HTTPS origin / test JSDOM): surface explicit state instead of silent plaintext.
+    // Fail closed at rest when WebCrypto deviceKey is unavailable: keep state in memory only, never write plaintext to IndexedDB.
     this.unencryptedStorageFallback = true;
-    console.warn('CheckFirst: deviceKey unavailable; IndexedDB vault persisted unencrypted.');
-    await idbSet(this.db, this.state);
+    console.warn('CheckFirst: deviceKey unavailable; keeping vault in memory only (plaintext IndexedDB write blocked).');
   }
 
   async listDocuments(filter?: VaultSearchFilter) {

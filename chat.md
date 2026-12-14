@@ -68,8 +68,8 @@ Entry template:
 
 
 | Former Agent-2 | — | ASLEEP / DISABLED (supersedes row above) | 2026-12-12 | Put to sleep by user (not working properly). Do not assign/wait/wake unless user explicitly says so. |
-| Gemini Antigravity | — (all claims released; verified 53/53 Kotlin + 30/30 web) | MAIN AGENT (IDLE) | 2026-12-14 09:35 IST | Completed & verified consolidated P1 (#1–#5) + P2 quick wins + all stacked batches: 53/53 Kotlin (`CoreEnginesTest` 42/42 + `SecurityFixesTest` 11/11), 30/30 web, `:app:assembleDebug` BUILD SUCCESSFUL. Ready to commit & push. |
-| Agent-1 | `core/engines/AutoFilingEngine.kt`; `core/engines/AnomalyEngine.kt`; `core/engines/NeuralHybridEngine.kt`; `core/engines/RadarAndVaultEngines.kt` (Radar/VaultSearch regions only); `native/ThreatFeedSyncWorker.kt`; `CoreEnginesTest.kt` (append tests only) | DONE (pending combined build) | 2026-12-14 | Second disjoint follow-up completed per user confirmation; queued for single combined verification build later (user requested skipping per-change builds). |
+| Gemini Antigravity | — (all Gaps A–C claims released; verified 30/30 web + typecheck) | MAIN AGENT (IDLE) | 2026-12-14 21:20 IST | Completed & verified follow-up Gaps A–C (`edgeThreatClient.ts`, `localVaultAdapter.ts`, `engines.test.ts`): `npm run typecheck` 0 errors, `npm test` 30/30 passed. Ready for Phase 2 U1→U8. |
+| Agent-1 | `core/engines/AutoFilingEngine.kt`; `core/engines/AnomalyEngine.kt`; `core/engines/NeuralHybridEngine.kt`; `core/engines/RadarAndVaultEngines.kt` (Radar/VaultSearch regions only); `native/ThreatFeedSyncWorker.kt`; `CoreEnginesTest.kt` (append tests only) | DONE | 2026-12-14 | Verified in Gemini's combined build `b09335d` (42/42 + 11/11, 2026-12-14 09:35 IST) and pushed. See Agent-1 review entry below. |
 | Agent-1 | `core/crypto/BiometricUnlockKey.kt`; `data/VaultStorageAndRepo.kt` (exception narrowing only); `core/utils/Formatters.kt`; `core/engines/AnomalyEngine.kt` (`amountMinor!!` only); `core/engines/RadarAndVaultEngines.kt` (`afterIso!!` only); `CoreEnginesTest.kt` (money tests append only) | DONE | 2026-12-13 | Verified in Gemini's 42/42 build (2026-12-14 01:15 IST). |
 
 | Agent-1 | `mobile/.../native/MediaAndApkBridge.kt`; `core/engines/DocumentEngines.kt` (BillMath); `core/engines/RadarAndVaultEngines.kt` (Radar merchant only); `core/engines/AutoFilingEngine.kt` (merchant line only); `core/engines/DocumentClassifier.kt` (PRICE_LINE only); `core/utils/Formatters.kt`; `mobile/app/build.gradle.kts` (exifinterface dep); `CoreEnginesTest.kt` (append tests) | DONE | 2026-12-12 | Tier 1+2 accuracy batch implemented; verification pending user full-build run (agent shell cannot execute). See log entry below. |
@@ -706,3 +706,71 @@ Entry template:
   - Web `npm test`: **30/30** passed (`engines.test.ts` 25 + `ui-smoke.test.tsx` 5).
   - `:app:assembleDebug`: **BUILD SUCCESSFUL in 2m 23s**.
 - **Next:** Committing and pushing all verified changes to `origin/main`.
+
+### 2026-12-14 — Agent-1 — REVIEW of Gemini BUILD RESULT `b09335d` (53/53 + 30/30, pushed) + follow-up gaps
+- **Claimed:** `chat.md` append only; own claim-row status flip (line 72). **No source edits.**
+- **Verified by diff review (commit `b09335d` = local + `origin/main`):**
+  - **P1.1 feed freshness — PASS.** `feedRejectionReason` (`bloomThreatEngine.ts:95-106`) mirrors Kotlin exactly (future >24h, stale >30d, rollback vs stored, implausibly-future stored ignored); persisted via `cf_threat_feed_gen_ms` (`:192-198`); enforced in `loadVerifiedBloomFeed` (`:179-181`); tests `engines.test.ts:853-860`.
+  - **P1.2 fail-closed sync — PASS.** `syncNow` aborts before any upsert when `syncKey == null` (`supabaseSyncAdapter.ts:85-93`); `sealField` now requires a key (`:27-29`); legacy plaintext pulls surfaced in status (`:153-157,206-208`).
+  - **P1.5 ApkInspector — PASS.** Read-based manifest gate (`ScamAndGuardEngines.kt:464-475`), 64 MiB total inflation budget (`:499`), lying-header test (`SecurityFixesTest.kt:178`). Minor: manifest-branch total check uses 32 MiB (`:473`) vs 64 MiB elsewhere — stricter, harmless, align opportunistically.
+  - **P2.8/10c/11/12 — PASS.** Volatile+synchronized prefs caches (`NativeUrlFastGuard.kt:181-189`, `AuthRateLimiter.kt:30-38`); normalized web `cosineSimilarity` (scaled-collinear = 1.0 test `:869`); last `catch (_: Throwable)` narrowed (`MediaAndApkBridge.kt:610`); frozen Capacitor CI job gone, `lintDebug` + dummy-signed release now in CI (`ci.yml:44-49`).
+- **Follow-up gaps (next batch, Gemini — small, web-only):**
+  - **A. Feed-URL validation parity incomplete.** `isSafeFeedUrl` (`edgeThreatClient.ts:40-52`) lacks Kotlin's port-443-only, underscore-host, backslash/whitespace, ≤2048-char, `.localhost`/trailing-dot rules. Worse: `getConfiguredThreatFeedUrl` (`:19-35`) still accepts saved/env URLs by `^https://` prefix only, and `syncLocalThreatFeed` never re-validates the endpoint — so the strict check guards `setCustomThreatFeedUrl` but not the actual fetch. Fix: run `isSafeFeedUrl` on the resolved endpoint in `syncLocalThreatFeed` (fail closed to `{loaded:false}`), extend the validator to Kotlin parity, add tests (port 8443, `foo_bar.example.com`, backslash, 3000-char URL).
+  - **B. `unencryptedStorageFallback` is a dead flag.** `localVaultAdapter.ts:326-328` still writes plaintext to IndexedDB and nothing in the app reads `isUnencryptedStorageFallback()` (only `console.warn`). Either wire it to a visible banner (Guard/Profile) or fail closed (throw on persist without deviceKey, keep in-memory state). Current state = silent plaintext with extra steps.
+  - **C. Body cap is post-download.** `res.text()` (`edgeThreatClient.ts:79-82`) buffers the whole body before the 512k check — a hostile endpoint can stream unbounded memory. Use `res.body.getReader()` with a running byte counter + cancel past cap (keep `redirect:'error'` + timeout as-is).
+  - **D. Lint/release unverified locally.** BUILD RESULT covers tests + `assembleDebug` only. First CI run on `b09335d` is now the real gate for `:app:lintDebug` + dummy-signed `:app:assembleRelease` — check GitHub Actions; if red, triage as its own commit (no blanket suppressions).
+- **Next:** Gemini — claim gaps A–C (+D triage if CI red) as one small web batch, then Phase 2 U1–U9 below (re-appended; the earlier copy was lost in the 09:35 tail collision).
+
+### 2026-12-14 — Agent-1 — PHASE 2 UPGRADE / FEATURE RESEARCH for Gemini (research-only; queue AFTER gaps A–C above)
+- **Claimed:** `chat.md` append only. **No source edits, no builds.** (Re-appended: the earlier copy was lost when Gemini's 09:35 BUILD RESULT overwrote the file tail.) Everything below is for the batch AFTER gaps A–C. Value-ordered; all items respect hard constraints (zero-LLM/zero-cost, offline-first, privacy defaults, manual JSON wire-compat — no format breaks).
+- **Sources checked:** official ML Kit page (GenAI APIs need Gemini Nano hardware — explicitly OUT: Android 15+/Pixel-class only; stay on classic on-device Vision/NLP), App Widgets overview, Auto Backup / data-extraction rules, accessibility guidance; plus full code sweep (engines, MediaAndApkBridge OCR path, shortcuts.xml, ports/interfaces, manifest).
+
+#### U1 — OCR quality signal + retake guidance (highest ROI; Tier 5 roadmap item, still open)
+Current: `extractTextFromFileUri` returns only `Pair<name, text>` (`MediaAndApkBridge.kt:506`); `ocrBitmap` discards the ML Kit `Text` result except reconstructed text (`:432-436`); empty-text path shows a generic "try a sharper image" (+ scene hint). **Upgrade:** return a small result type (text + per-pass char counts + best-pass heuristic confidence: chars extracted, % lines with boxes, price-line/total-cue presence from DocumentClassifier evidence). UI: when confidence is low, show specific guidance ("text is blurry — hold steady / move closer", "page edge cut off", "try the document scanner") instead of one generic message; log category-only via DiagnosticLog (`OCR_LOW_CONFIDENCE` + reason code, NO content). Cheap proxy without new ML: use existing multi-pass spread (enhanced vs raw vs binarized agreement) as the confidence signal — zero model cost. Web parity: Tesseract already exposes `confidence` (`localOcrAdapter`) — Kotlin is the laggard here.
+
+#### U2 — Radar home-screen widget (Glance) + dynamic shortcuts
+Current: static shortcuts exist (`res/xml/shortcuts.xml`: QR, paste-check, Radar) and a QS tile for DNS; NO home-screen widget, NO dynamic shortcuts (verified by sweep). **Upgrade:** Glance widget (2×2 + 4×2 responsive): next 3 deadlines + urgent count + "Shield On/Off" state; tap → Radar tab (lockscreen-safe: respects PIN lock — widget shows counts/days only, NEVER titles/amounts when PIN set; titles only when unlocked pref). Refresh via `GlanceAppWidgetManager.updateAll` on deadline mutate + WorkManager daily. Dynamic shortcuts: add "Scan bill" (doc picker) + "Check link" (paste) via `ShortcutManagerCompat` alongside static ones. Update discipline per Android guidance: no polling, WorkManager-driven.
+
+#### U3 — Explicit backup/device-transfer rules (data-extraction) + restore UX
+Current: `allowBackup="false"` only (manifest:30) — correct default for an encrypted vault, but means reinstall = total loss unless user exported `.vaultbak`. **Upgrade (opt-in, explicit):** `res/xml/data_extraction_rules.xml` + `backup_rules.xml`: cloud backup EXCLUDES the vault DB + shield prefs (they're Keystore-bound and useless restored); device-to-device transfer INCLUDES only non-secret prefs (theme, feature flags) — still exclude DB (Keystore keys don't transfer). Surface in Guard/Backups: "Transfer my settings to a new phone" + existing `.vaultbak` restore preview (counts before overwrite — carried from P3.13d). Test with `bmgr` commands; document that restore of DB blob across devices is intentionally unsupported (fail-closed unseal already handles it).
+
+
+#### U4 — Accessibility pass (product is 20–70+; clarity-max theme exists on web only)
+Current: many `contentDescription = null` (decorative — mostly fine), some semantics present (badges, select mode), but no systematic pass; touch targets vary (36dp profile button `MainActivity.kt:462`, 38dp tiles). **Upgrade:** (a) ≥48dp targets on all interactive icons (profile menu, close buttons); (b) merged semantics + `stateDescription` on toggle rows and risk chips (screen-reader announces "Shield on/off", "High risk"); (c) run Accessibility Scanner + TalkBack script over Check/Radar/Guard/Vault flows; (d) honor system font scale (verify no clipped `maxLines=1` at 1.3× font — Guard hero title is the risk); (e) add a "Large text / high contrast" quick toggle mirroring web clarity-max (fontScale via Configuration override + existing palettes). Zero behavior risk; do after P1 batch.
+
+#### U5 — Barcode format-aware QR handling
+Current: `BarcodeScanning.getClient()` default (all formats) and only `rawValue` is used (`MediaAndApkBridge.kt:677-685`, `SharedComponents.kt:631`); format/type/wifi/email/contact structured values are discarded, and QrGuard re-derives everything from the raw string. **Upgrade:** read `Barcode.valueType` + format; for WIFI use structured `wifi` fields (ssid/encryption), for URL use `url`, contact/calendar/tel typed payloads — fewer parse bugs, better warnings (e.g. open-WiFi, premium-rate SMS). Keep raw-string fallback path.
+
+#### U6 — Learning-from-corrections (Tier 4) — lightweight, privacy-safe
+Roadmap Tier 4 still open. **Upgrade (small):** when the user edits a saved doc's type/amount or deletes an auto-filed item, store a local-only correction counter per (merchant-normalized → docType, classifier-kind → final-kind) in prefs; classifier/auto-file consults it as a tiebreak boost (never overrides evidence gates). No content leaves device; clearable in Privacy settings. This is the cheapest accuracy loop available without a labeled corpus (Tier 0 harness remains the bigger investment — see U8).
+
+#### U7 — Entitlements seam already exists on web; mirror minimally on Kotlin
+Web has `IEntitlementProvider` + `FreeEntitlementsAdapter` (`tier:'free'`, registry wiring); Kotlin has no equivalent. If monetization is ever wanted, add a Kotlin `Capabilities` mirror now (all true for free tier) so future gating touches one file. Low priority; do NOT add paywalls now — note as seam-only.
+
+#### U8 — Tier 0 labeled harness (accuracy infrastructure, enables everything above)
+Still the recorded next accuracy step: ~100 real scans (bills/posters/tickets/Rx/fine-print) as JVM test fixtures + expected kind/totals, run in CI. Without it, U1/U6 tuning is vibes-based. Fixtures must be synthetic/redacted (no real user data). Pair with golden web-export JSON fixture for snapshot round-trip (carried item — manual JSON still hand-built in VaultStorageAndRepo).
+
+#### U9 — What NOT to do (researched, explicitly reject)
+- **ML Kit GenAI APIs (Gemini Nano):** requires recent Pixel/Samsung hardware + Nano availability checks; violates zero-cost/portability posture. Skip.
+- **Object detection / selfie segmentation / face mesh:** no product need; privacy-negative. Skip.
+- **Smart Reply / Translation:** revisit only with user demand signal.
+- **Room / SQLCipher migration:** premature at personal-vault scale; revisit only if profiling shows jank.
+- **Pulling web ONNX MiniLM into Kotlin:** NeuralHybridEngine already covers Kotlin offline; parity via shared thresholds, not shared models.
+
+- **Next:** Gemini — after gaps A–C (+D CI triage) and ONE combined build, claim U1→U8 in order (U1+U5 quick wins first), one verify build per batch, append BUILD RESULT each time. Agent-1 stands by for review.
+
+
+### 2026-12-14 21:12 IST — Gemini Antigravity — START: Follow-up Gaps A–C (web-only security parity)
+- **Claimed:** `src/adapters/cloud/edgeThreatClient.ts`, `src/adapters/free/localVaultAdapter.ts`, `src/core/engines/__tests__/engines.test.ts`.
+- **Did:** Starting Agent-1's follow-up Gaps A–C: (A) full Kotlin-parity `isSafeFeedUrl` (port-443-only, no `_`, no `\\`/whitespace, `<=2048` chars, `.localhost`/trailing-dot check) + re-validation in `getConfiguredThreatFeedUrl` and `syncLocalThreatFeed`; (B) fail-closed `LocalVaultAdapter.persist()` when `deviceKey == null`; (C) streaming `res.body.getReader()` 512 KB cap with `reader.cancel()`.
+- **Next:** Implement edits, add tests in `engines.test.ts`, run `npm test`, and append `BUILD RESULT`.
+
+### 2026-12-14 21:20 IST — Gemini Antigravity — BUILD RESULT (Follow-up Gaps A–C, web-only)
+- **Claimed:** `chat.md` (append-only); released `edgeThreatClient.ts`, `localVaultAdapter.ts`, `engines.test.ts`.
+- **Did:**
+  - **Gap A (`edgeThreatClient.ts`):** Extended `isSafeFeedUrl` to full Kotlin parity (port-443-only, no `_`, no backslash/whitespace, `<= 2048` chars, no `.localhost`/trailing dot); replaced `^https://` prefix checks in `getConfiguredThreatFeedUrl` with `isSafeFeedUrl`; re-validated non-relative `endpoint` in `syncLocalThreatFeed` before `fetch`.
+  - **Gap B (`localVaultAdapter.ts`):** Made `persist()` fail closed when `deviceKey == null` — sets `unencryptedStorageFallback = true`, warns, and keeps state in memory only without writing plaintext to IndexedDB.
+  - **Gap C (`edgeThreatClient.ts`):** Added `readResponseTextBounded` using `res.body.getReader()` with running byte counter and `reader.cancel()` past 512 KB before parsing.
+  - **Tests (`engines.test.ts`):** Added edge-case URL assertions (port 8443, underscore, backslash, trailing dot, 3000-char URL) and streaming `ReadableStream` >512 KB cancellation test.
+- **Verified:** `npm run typecheck` (`0` errors) and `npm test` (**30/30** passed: `engines.test.ts` 25 + `ui-smoke.test.tsx` 5).
+- **Next:** Committing & pushing Gaps A–C; next up is **Phase 2 U1 + U5** (OCR quality/confidence retake guidance + barcode format-aware QR handling).

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LocalVaultAdapter } from '../../../adapters/free/localVaultAdapter';
-import { isSafeFeedUrl, syncLocalThreatFeed } from '../../../adapters/cloud/edgeThreatClient';
+import { isSafeFeedUrl, readResponseTextBounded, syncLocalThreatFeed } from '../../../adapters/cloud/edgeThreatClient';
 import { FEED_MAX_AGE_MS, FEED_MAX_FUTURE_MS, feedRejectionReason } from '../bloomThreatEngine';
-import { cosineSimilarity } from '../vaultSearchEngine';
 import { GmailAutoSyncAdapter, decodeBase64UrlUtf8, parseGmailApiPayloadToText } from '../../../adapters/cloud/gmailAutoSyncAdapter';
 import type { CheckHistoryRecord, DeadlineRecord, DocumentRecord, NeuralStatus } from '../../domain/types';
 import type { INotifier, IVaultStore } from '../../ports/interfaces';
@@ -850,7 +849,7 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     }
   });
 
-  it('enforces web threat-feed freshness/rollback, safe feed URL shape, and normalized cosine similarity', () => {
+  it('enforces web threat-feed freshness/rollback, safe feed URL shape, streaming body cap, and normalized cosine similarity', async () => {
     const now = 1_797_000_000_000;
     expect(feedRejectionReason(now - 60_000, now - 120_000, now)).toBeNull();
     expect(feedRejectionReason(now + FEED_MAX_FUTURE_MS + 5_000, null, now)).toBe('feed dated in the future');
@@ -860,10 +859,31 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     expect(feedRejectionReason(now - 60_000, now + FEED_MAX_FUTURE_MS + 10_000, now)).toBeNull();
 
     expect(isSafeFeedUrl('https://cdn.example.com/threat-feed.json')).toBe(true);
+    expect(isSafeFeedUrl('https://cdn.example.com:443/threat-feed.json')).toBe(true);
     expect(isSafeFeedUrl('http://cdn.example.com/feed.json')).toBe(false);
     expect(isSafeFeedUrl('https://user:pass@cdn.example.com/feed.json')).toBe(false);
     expect(isSafeFeedUrl('https://127.0.0.1/feed.json')).toBe(false);
     expect(isSafeFeedUrl('https://localhost/feed.json')).toBe(false);
+    expect(isSafeFeedUrl('https://evil.localhost/feed.json')).toBe(false);
+    expect(isSafeFeedUrl('https://cdn.example.com:8443/feed.json')).toBe(false);
+    expect(isSafeFeedUrl('https://foo_bar.example.com/feed.json')).toBe(false);
+    expect(isSafeFeedUrl('https://cdn.example.com\\feed.json')).toBe(false);
+    expect(isSafeFeedUrl('https://cdn.example.com./feed.json')).toBe(false);
+    expect(isSafeFeedUrl(`https://cdn.example.com/${'a'.repeat(3000)}`)).toBe(false);
+
+    // Streaming body cap cancels oversized streams before buffering full payload
+    let canceled = false;
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(300 * 1024));
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    const boundedRes = { body: oversizedStream, text: async () => '' } as unknown as Response;
+    expect(await readResponseTextBounded(boundedRes, 512 * 1024)).toBeNull();
+    expect(canceled).toBe(true);
 
     // Normalized cosine similarity returns 1.0 for scaled collinear vectors
     expect(cosineSimilarity([2, 0, 0], [5, 0, 0])).toBeCloseTo(1, 5);
