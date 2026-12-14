@@ -12,6 +12,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import app.checkfirst.shield.MainActivity
+import app.checkfirst.shield.core.utils.DiagnosticCategory
+import app.checkfirst.shield.core.utils.DiagnosticLog
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
@@ -153,7 +155,10 @@ class LocalDnsShieldVpnService : VpnService() {
                 }
             }
         } catch (e: Exception) {
-            if (running.get()) Log.w(TAG, "DNS loop ended", e)
+            if (running.get()) {
+                Log.w(TAG, "DNS loop ended", e)
+                DiagnosticLog.record(DiagnosticCategory.DOH_FAILED, "vpn_loop_error")
+            }
         } finally {
             runCatching { input.close() }
             runCatching { output.close() }

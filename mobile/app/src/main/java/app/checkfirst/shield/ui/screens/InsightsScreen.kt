@@ -135,6 +135,23 @@ private fun InsightsBody(summary: InsightsSummary) {
         )
     }
 
+    // 0. Weekly Vault Health Summary (P3 #10, zero-permission)
+    if (summary.weeklyHealthSummary.isNotBlank()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = p.accentSoft,
+        ) {
+            Text(
+                text = summary.weeklyHealthSummary,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = p.textMain,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+    }
+
     // 1. KPI Summary Strip
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), color = p.subtle) {

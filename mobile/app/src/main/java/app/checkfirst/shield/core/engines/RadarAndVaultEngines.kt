@@ -457,12 +457,19 @@ object VaultSearchEngine {
         DocType.MESSAGE to Regex("""\b(?:sms|message|whatsapp|link)\b""", RegexOption.IGNORE_CASE),
     )
 
+    /**
+     * Searches Vault documents with lexical, synonym, type-hint, relative-date
+     * (`last week`/`last month`), and optional [queryEmbedding] cosine boost
+     * (using cached document embeddings). Note: full natural-date chrono parsing
+     * remains web-only.
+     */
     fun search(
         documents: List<DocumentRecord>,
         query: String,
         filterType: DocType? = null,
         pinnedOnly: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
+        queryEmbedding: FloatArray? = null,
     ): List<ScoredDocument> {
         val base = documents.filter { d ->
             d.deletedAtUtc == null &&
@@ -523,6 +530,11 @@ object VaultSearchEngine {
                 if (containsIgnoreCase(rawText, syn)) score += 2.0
             }
             if (rawTokens.isEmpty() && (inferredType != null || afterIso != null)) score += 1.0
+            if (queryEmbedding != null && doc.embedding != null && doc.embedding.size == NeuralHybridEngine.EMBEDDING_DIM) {
+                val docVec = FloatArray(doc.embedding.size) { idx -> doc.embedding[idx].toFloat() }
+                val sim = NeuralHybridEngine.cosineSimilarity(queryEmbedding, docVec)
+                if (sim >= 0.45f) score += (sim * 12.0)
+            }
             if (score > 0.0) scored.add(ScoredDocument(doc, score))
         }
 

@@ -782,6 +782,9 @@ private fun CheckFirstRootScreen(
                                 onRemoveTrustRule = vm::removeTrustRule,
                                 onSaveFeedUrl = vm::setCustomFeedUrl,
                                 onClearCorruptQueue = vm::clearCorruptAutoQueue,
+                                onExportDiagnostics = { text ->
+                                    vm.shareCacheFile("checkfirst_diagnostics.txt", "text/plain", text)
+                                },
                             )
 
                             MainTab.VAULT -> VaultScreen(

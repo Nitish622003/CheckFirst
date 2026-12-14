@@ -1,5 +1,6 @@
 package app.checkfirst.shield.core.engines
 
+import app.checkfirst.shield.core.domain.Capabilities
 import app.checkfirst.shield.core.domain.CheckHistoryRecord
 import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.domain.DeadlineStatus
@@ -69,6 +70,7 @@ data class InsightsSummary(
     val feeExposurePct: Int = 0,
     val scamExposurePct: Int = 0,
     val duplicateClusters: List<DuplicateCluster> = emptyList(),
+    val weeklyHealthSummary: String = "",
 )
 
 data class MerchantShare(
@@ -223,37 +225,41 @@ object InsightsEngine {
         val scamExposurePct = if (totalChecksCount > 0) (highOrWarnChecks * 100 / totalChecksCount) else 0
 
         // On-device 128-dim neural near-duplicate scan over recent 40 live Vault docs.
-        val recentForDup = liveDocs.filter { it.rawText.length >= 16 }
-            .sortedByDescending { it.createdAtUtc }
-            .take(40)
-        val embedded = recentForDup.map { d ->
-            val vec = d.embedding
-                ?.takeIf { it.size == NeuralHybridEngine.EMBEDDING_DIM }
-                ?.let { cached -> FloatArray(cached.size) { idx -> cached[idx].toFloat() } }
-                ?: NeuralHybridEngine.embedText("${d.title} ${d.rawText}")
-            d to vec
-        }
-        val duplicateClusters = buildList {
-            for (i in embedded.indices) {
-                for (j in i + 1 until embedded.size) {
-                    val sim = NeuralHybridEngine.cosineSimilarity(embedded[i].second, embedded[j].second)
-                    if (sim >= 0.78f) {
-                        val d1 = embedded[i].first
-                        val d2 = embedded[j].first
-                        add(
-                            DuplicateCluster(
-                                firstDocId = d1.id,
-                                secondDocId = d2.id,
-                                firstTitle = d1.title,
-                                secondTitle = d2.title,
-                                similarityPct = (sim * 100f).toInt().coerceIn(78, 100),
-                                amountMinor = d1.amountMinor ?: d2.amountMinor,
-                            ),
-                        )
+        val duplicateClusters = if (!Capabilities.current().insightsAnalytics) {
+            emptyList()
+        } else {
+            val recentForDup = liveDocs.filter { it.rawText.length >= 16 }
+                .sortedByDescending { it.createdAtUtc }
+                .take(40)
+            val embedded = recentForDup.map { d ->
+                val vec = d.embedding
+                    ?.takeIf { it.size == NeuralHybridEngine.EMBEDDING_DIM }
+                    ?.let { cached -> FloatArray(cached.size) { idx -> cached[idx].toFloat() } }
+                    ?: NeuralHybridEngine.embedText("${d.title} ${d.rawText}")
+                d to vec
+            }
+            buildList {
+                for (i in embedded.indices) {
+                    for (j in i + 1 until embedded.size) {
+                        val sim = NeuralHybridEngine.cosineSimilarity(embedded[i].second, embedded[j].second)
+                        if (sim >= 0.78f) {
+                            val d1 = embedded[i].first
+                            val d2 = embedded[j].first
+                            add(
+                                DuplicateCluster(
+                                    firstDocId = d1.id,
+                                    secondDocId = d2.id,
+                                    firstTitle = d1.title,
+                                    secondTitle = d2.title,
+                                    similarityPct = (sim * 100f).toInt().coerceIn(78, 100),
+                                    amountMinor = d1.amountMinor ?: d2.amountMinor,
+                                ),
+                            )
+                        }
                     }
                 }
-            }
-        }.sortedByDescending { it.similarityPct }.take(3)
+            }.sortedByDescending { it.similarityPct }.take(3)
+        }
 
         val insights = buildInsights(
             monthlyTrend = monthlyTrend,
@@ -268,6 +274,17 @@ object InsightsEngine {
             primaryCurrency = primaryCurrency,
             outliers = outliers,
         )
+
+        val dueThisWeekCount = activeDeadlines.count { dl ->
+            val info = Formatters.formatCountdownLabel(dl.dueAtUtc, nowMs)
+            info.daysRemaining in 0L..7L || info.overdue
+        }
+        val weeklyHealthSummary = buildString {
+            append("Weekly Vault Health: ")
+            append("$dueThisWeekCount due within 7 days · ")
+            append("${duplicateClusters.size} near-duplicate pair(s) · ")
+            append("${liveDocs.size} encrypted doc(s)")
+        }
 
         return InsightsSummary(
             primaryCurrency = primaryCurrency,
@@ -289,6 +306,7 @@ object InsightsEngine {
             feeExposurePct = feeExposurePct,
             scamExposurePct = scamExposurePct,
             duplicateClusters = duplicateClusters,
+            weeklyHealthSummary = weeklyHealthSummary,
         )
     }
 

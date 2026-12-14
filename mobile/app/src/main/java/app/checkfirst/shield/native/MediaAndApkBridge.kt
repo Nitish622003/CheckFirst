@@ -466,9 +466,13 @@ object MediaAndApkBridge {
 
     /** EXIF orientation degrees for a gallery [uri] (0 when unreadable/flat). */
     private fun exifRotationDegrees(context: Context, uri: Uri): Int {
-        val stream = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull() ?: return 0
+        val stream = runCatching { context.contentResolver.openInputStream(uri) }
+            .onFailure { DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "exif_stream_failed") }
+            .getOrNull() ?: return 0
         return stream.use {
-            val exif = runCatching { ExifInterface(it) }.getOrNull() ?: return 0
+            val exif = runCatching { ExifInterface(it) }
+                .onFailure { DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "exif_read_failed") }
+                .getOrNull() ?: return 0
             when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
                 ExifInterface.ORIENTATION_ROTATE_90 -> 90
                 ExifInterface.ORIENTATION_ROTATE_180 -> 180
@@ -561,6 +565,8 @@ object MediaAndApkBridge {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.setPixels(out, 0, w, 0, 0, w, h)
         bmp
+    }.onFailure {
+        DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "binarize_failed")
     }.getOrDefault(src)
 
     /** One OCR pass over [bitmap] → layout-reconstructed text ("" on failure). */
@@ -568,6 +574,8 @@ object MediaAndApkBridge {
         runCatching {
             val res = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), timeoutSeconds, TimeUnit.SECONDS)
             reconstructLayoutText(res)
+        }.onFailure {
+            DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "ocr_pass_failed")
         }.getOrDefault("")
 
     /**
@@ -632,6 +640,8 @@ object MediaAndApkBridge {
                 } finally {
                     runCatching { devRecognizer.close() }
                 }
+            } else {
+                DiagnosticLog.record(DiagnosticCategory.OCR_LOW_CONFIDENCE, "devanagari_unavailable")
             }
         }
 
@@ -705,6 +715,8 @@ object MediaAndApkBridge {
                             }
                         }
                     }
+                }.onFailure {
+                    DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "pdf_render_failed")
                 }
                 val pdfText = sb.toString().trim()
                 val (score, tier, hint) = scoreOcrQuality(pdfText, pageLengths)
@@ -914,7 +926,10 @@ object MediaAndApkBridge {
                 context.contentResolver.openInputStream(uri)?.use { src ->
                     copyBounded(src, tempFile, MAX_APK_BYTES)
                 } ?: false
+            }.onFailure {
+                DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "apk_copy_failed")
             }.getOrDefault(false)
+            if (!copiedOk) DiagnosticLog.record(DiagnosticCategory.OCR_DECODE_FAILED, "apk_inspect_failed")
             check(copiedOk) { "APK inspection copy aborted (oversized/unreadable)." }
             val flags = PackageManager.GET_PERMISSIONS or
                 @Suppress("DEPRECATION")

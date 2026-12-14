@@ -674,8 +674,8 @@ internal fun parseSnapshotJson(raw: String): VaultSnapshot {
                     amountMinor = if (!o.isNull("amountMinor")) o.optLong("amountMinor") else null,
                     currency = o.optString("currency", "INR"),
                     docDateUtc = o.optString("docDateUtc").takeIf { it.isNotEmpty() },
-                    createdAtUtc = o.getString("createdAtUtc"),
-                    updatedAtUtc = o.getString("updatedAtUtc"),
+                    createdAtUtc = o.optString("createdAtUtc").ifEmpty { Formatters.nowUtcIso() },
+                    updatedAtUtc = o.optString("updatedAtUtc").ifEmpty { Formatters.nowUtcIso() },
                     deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
                     previewPath = o.optString("previewPath").takeIf { it.isNotEmpty() },
                     // Web-parity fields: absent in pre-migration Kotlin snapshots → null defaults.
@@ -704,10 +704,10 @@ internal fun parseSnapshotJson(raw: String): VaultSnapshot {
                     amountMinor = if (!o.isNull("amountMinor")) o.optLong("amountMinor") else null,
                     currency = o.optString("currency", "INR"),
                     billingCycle = BillingCycle.fromWireId(o.optString("billingCycle")),
-                    dueAtUtc = o.getString("dueAtUtc"),
+                    dueAtUtc = o.optString("dueAtUtc").ifEmpty { Formatters.nowUtcIso() },
                     status = DeadlineStatus.fromWireId(o.optString("status")),
-                    createdAtUtc = o.getString("createdAtUtc"),
-                    updatedAtUtc = o.getString("updatedAtUtc"),
+                    createdAtUtc = o.optString("createdAtUtc").ifEmpty { Formatters.nowUtcIso() },
+                    updatedAtUtc = o.optString("updatedAtUtc").ifEmpty { Formatters.nowUtcIso() },
                     deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
                     remindOffsetsSec = run {
                         val arr = o.optJSONArray("remindOffsetsSec")
@@ -732,7 +732,7 @@ internal fun parseSnapshotJson(raw: String): VaultSnapshot {
                     summary = o.getString("summary"),
                     snippet = o.getString("snippet"),
                     fullText = o.optString("fullText").takeIf { it.isNotEmpty() },
-                    analyzedAtUtc = o.getString("analyzedAtUtc"),
+                    analyzedAtUtc = o.optString("analyzedAtUtc").ifEmpty { Formatters.nowUtcIso() },
                     deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
                 )
             )

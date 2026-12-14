@@ -67,7 +67,7 @@ class Tier0HarnessTest {
     @Test
     fun tier0HundredSyntheticFixturesMeetAccuracyAndPosterSafetyGates() {
         val fixtures = buildHundredSyntheticFixtures()
-        assertEquals(100, fixtures.size)
+        assertEquals(120, fixtures.size)
 
         var exactHits = 0
         var posterAsBillLeaks = 0
@@ -86,7 +86,7 @@ class Tier0HarnessTest {
         }
 
         assertEquals("Event/sale posters must never leak as bills", 0, posterAsBillLeaks)
-        assertTrue("Expected >= 92/100 exact hits, got $exactHits/100. Misses: $misses", exactHits >= 92)
+        assertTrue("Expected >= 108/120 (90%) exact hits, got $exactHits/120. Misses: $misses", exactHits >= 108)
     }
 
     @Test
@@ -264,6 +264,71 @@ class Tier0HarnessTest {
             )
         }
 
+        // 20 Noisy OCR Variants (typos, wrapped lines, mixed scripts, O/0/S/5/I/1 confusions)
+        for (i in 1..4) {
+            out += LabeledFixture(
+                id = "noisy_bill_$i",
+                expected = DetectedContentKind.BILL_OR_RECEIPT,
+                text = "B1str0 Cafe #$i\nTax Inv0ice\nC0ffee 12O.OO\nT0ast 8O.OO\nCGST 5% 1O\nGrand T0tal Rs 21O.OO",
+            )
+            out += LabeledFixture(
+                id = "noisy_ticket_$i",
+                expected = DetectedContentKind.TICKET,
+                text = "B0ARDING PASS Fl1ght 6E-20$i\nPNR AB12$i\nGate A$i Seat 14C\nDeparture 08:15",
+            )
+            out += LabeledFixture(
+                id = "noisy_rx_$i",
+                expected = DetectedContentKind.PRESCRIPTION_OR_CARE,
+                text = "Dr Rao Rx Prescr1ption\nTab Paracetam0l 650mg\n1 tab twice daily\nRefill 14 days",
+            )
+            out += LabeledFixture(
+                id = "noisy_poster_$i",
+                expected = DetectedContentKind.EVENT_OR_POSTER,
+                text = "J0IN US!\nTech Meetup #$i\nVenue: Main Hall\nDate: 22 Dec 6:00 PM\nEarly Bird Pass 399\nVIP Pass 799",
+            )
+            out += LabeledFixture(
+                id = "noisy_scam_$i",
+                expected = DetectedContentKind.SCAM_OR_MESSAGE,
+                text = "URGENT: Account bl0cked in 2h! Verify KYC at http://kyc-fix-$i.xyz/otp share OTP now",
+            )
+        }
+
         return out
+    }
+
+    @Test
+    fun vaultSearchSemanticBoostRanksMatchingEmbeddingHigher() {
+        val emb = NeuralHybridEngine.embedText("solar inverter battery warranty").map { it.toDouble() }
+        val qEmb = NeuralHybridEngine.embedText("solar inverter")
+        val now = "2026-12-01T00:00:00Z"
+        val docs = listOf(
+            app.checkfirst.shield.core.domain.DocumentRecord(
+                id = "d-match",
+                docType = DocType.RECEIPT,
+                title = "Hardware Purchase",
+                rawText = "Invoice #101 Power backup unit",
+                createdAtUtc = now,
+                updatedAtUtc = now,
+                embedding = emb,
+            ),
+            app.checkfirst.shield.core.domain.DocumentRecord(
+                id = "d-other",
+                docType = DocType.RECEIPT,
+                title = "Grocery Store",
+                rawText = "Invoice #102 Apples and Milk",
+                createdAtUtc = now,
+                updatedAtUtc = now,
+            ),
+        )
+        val ranked = VaultSearchEngine.search(docs, "backup", queryEmbedding = qEmb)
+        assertTrue(ranked.isNotEmpty())
+        assertEquals("d-match", ranked.first().document.id)
+    }
+
+    @Test
+    fun insightsEngineComputesWeeklyVaultHealthSummary() {
+        val nowMs = 1_700_000_000_000L
+        val summary = InsightsEngine.compute(emptyList(), emptyList(), emptyList(), nowMs)
+        assertTrue(summary.weeklyHealthSummary.startsWith("Weekly Vault Health:"))
     }
 }

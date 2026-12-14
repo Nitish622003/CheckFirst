@@ -19,6 +19,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.checkfirst.shield.MainActivity
 import app.checkfirst.shield.R
+import app.checkfirst.shield.core.domain.Capabilities
 import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.domain.DeadlineStatus
 import app.checkfirst.shield.core.utils.Formatters
@@ -46,9 +47,13 @@ internal fun buildRadarWidgetState(
     dnsActive: Boolean,
     nowMs: Long = System.currentTimeMillis(),
 ): RadarWidgetState {
-    val active = deadlines
-        .filter { it.deletedAtUtc == null && it.status == DeadlineStatus.ACTIVE }
-        .sortedBy { Formatters.parseUtcMillis(it.dueAtUtc) ?: Long.MAX_VALUE }
+    val active = if (!Capabilities.current().radarDeadlineReminders) {
+        emptyList()
+    } else {
+        deadlines
+            .filter { it.deletedAtUtc == null && it.status == DeadlineStatus.ACTIVE }
+            .sortedBy { Formatters.parseUtcMillis(it.dueAtUtc) ?: Long.MAX_VALUE }
+    }
 
     val urgentCount = active.count { dl ->
         Formatters.formatCountdownLabel(dl.dueAtUtc, nowMs).urgent

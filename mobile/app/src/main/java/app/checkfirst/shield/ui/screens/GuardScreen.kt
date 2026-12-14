@@ -113,6 +113,7 @@ fun GuardScreen(
     onRemoveTrustRule: (String, TrustRuleKind) -> Unit,
     onSaveFeedUrl: (String) -> Unit,
     onClearCorruptQueue: () -> Unit = {},
+    onExportDiagnostics: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -456,12 +457,30 @@ fun GuardScreen(
                                     Text("$count", style = MaterialTheme.typography.labelMedium, color = p.warnFg)
                                 }
                             }
-                            TextButton(
-                                onClick = {
-                                    app.checkfirst.shield.core.utils.DiagnosticLog.clear()
-                                    diagClearedTick++
-                                },
-                            ) { Text("Clear diagnostics", color = p.accent) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        val events = app.checkfirst.shield.core.utils.DiagnosticLog.snapshot()
+                                        val body = buildString {
+                                            appendLine("CheckFirst Shield Diagnostics (category/code only, zero user content)")
+                                            diagCounts.forEach { (cat, cnt) -> appendLine("- ${cat.label}: $cnt") }
+                                            if (events.isNotEmpty()) {
+                                                appendLine("\nRecent codes:")
+                                                events.take(20).forEach { ev ->
+                                                    appendLine("${ev.atMs} | ${ev.category.name} | ${ev.code}")
+                                                }
+                                            }
+                                        }
+                                        onExportDiagnostics(body)
+                                    },
+                                ) { Text("Export summary", color = p.accent) }
+                                TextButton(
+                                    onClick = {
+                                        app.checkfirst.shield.core.utils.DiagnosticLog.clear()
+                                        diagClearedTick++
+                                    },
+                                ) { Text("Clear diagnostics", color = p.textMuted) }
+                            }
                         }
                     }
                 }
