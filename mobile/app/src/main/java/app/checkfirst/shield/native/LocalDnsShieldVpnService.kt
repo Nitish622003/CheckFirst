@@ -289,14 +289,14 @@ class LocalDnsShieldVpnService : VpnService() {
         val txId = dnsTxId(query)
         return runCatching {
             DatagramSocket().use { sock ->
-                protect(sock)
+                if (!protect(sock)) return@use null
                 sock.soTimeout = 2200
                 sock.send(DatagramPacket(query, query.size, InetAddress.getByName(resolverIp), 53))
                 val resp = ByteArray(1400)
                 val pkt = DatagramPacket(resp, resp.size)
                 sock.receive(pkt)
                 val bytes = resp.copyOf(pkt.length)
-                if (bytes.size >= 2 && dnsTxId(bytes) != txId) null else bytes
+                if (HttpDnsParser.isPlausibleDnsResponse(bytes, txId)) bytes else null
             }
         }.getOrNull()
     }
@@ -323,7 +323,13 @@ class LocalDnsShieldVpnService : VpnService() {
                 ssl.soTimeout = 2200
                 ssl.startHandshake()
                 val cert = ssl.session.peerCertificates.firstOrNull() as? java.security.cert.X509Certificate
-                    ?: return@runCatching null
+                    ?: run {
+                        app.checkfirst.shield.core.utils.DiagnosticLog.record(
+                            app.checkfirst.shield.core.utils.DiagnosticCategory.DOH_FAILED,
+                            "no_peer_cert",
+                        )
+                        return@runCatching null
+                    }
                 val sanDns = cert.subjectAlternativeNames
                     ?.mapNotNull { entry ->
                         if (entry.size >= 2 && (entry[0] as? Int) == 2) entry[1]?.toString() else null
@@ -350,79 +356,15 @@ class LocalDnsShieldVpnService : VpnService() {
                     write(query)
                     flush()
                 }
-                val raw = readBounded(ssl.inputStream, 8192) ?: return@runCatching null
-                val bytes = extractHttpBody(raw, 4096) ?: return@runCatching null
-                if (bytes.size >= 2 && dnsTxId(bytes) != txId) null else bytes
+                val deadlineNs = System.nanoTime() + 4_000_000_000L
+                val raw = HttpDnsParser.readBounded(ssl.inputStream, 8192, deadlineNs) ?: return@runCatching null
+                val bytes = HttpDnsParser.extractHttpBody(raw, 4096) ?: return@runCatching null
+                if (HttpDnsParser.isPlausibleDnsResponse(bytes, txId)) bytes else null
             } finally {
                 runCatching { ssl?.close() }
                 runCatching { socket.close() }
             }
         }.getOrNull()
-    }
-
-    private fun ByteArray.indexOf(needle: ByteArray, fromIndex: Int = 0): Int {
-        if (needle.isEmpty() || size < needle.size) return -1
-        val start = fromIndex.coerceAtLeast(0)
-        outer@ for (i in start..size - needle.size) {
-            for (j in needle.indices) {
-                if (this[i + j] != needle[j]) continue@outer
-            }
-            return i
-        }
-        return -1
-    }
-
-    private fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray? {
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(1024)
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            if (out.size() + n > maxBytes) return null
-            out.write(buf, 0, n)
-        }
-        return out.toByteArray()
-    }
-
-    private fun decodeChunkedBody(body: ByteArray, maxBytes: Int): ByteArray? {
-        val out = java.io.ByteArrayOutputStream()
-        var pos = 0
-        val crlf = byteArrayOf(13, 10)
-        while (pos <= body.size) {
-            val lineEnd = body.indexOf(crlf, pos)
-            if (lineEnd < 0) return null
-            val sizeText = String(body, pos, lineEnd - pos, Charsets.US_ASCII)
-                .substringBefore(';').trim()
-            val size = sizeText.toIntOrNull(16) ?: return null
-            if (size < 0 || out.size() + size > maxBytes) return null
-            val dataStart = lineEnd + 2
-            if (size == 0) return out.toByteArray()
-            val dataEnd = dataStart + size
-            if (dataEnd + 2 > body.size) return null
-            if (body[dataEnd] != 13.toByte() || body[dataEnd + 1] != 10.toByte()) return null
-            out.write(body, dataStart, size)
-            pos = dataEnd + 2
-        }
-        return null
-    }
-
-    private fun extractHttpBody(raw: ByteArray, maxBytes: Int): ByteArray? {
-        val sep = raw.indexOf(byteArrayOf(13, 10, 13, 10))
-        if (sep < 0) return null
-        val header = String(raw, 0, sep, Charsets.US_ASCII)
-        if (!header.startsWith("HTTP/1.1 200") && !header.startsWith("HTTP/1.0 200")) return null
-        val headers = header.lowercase(java.util.Locale.US)
-        val bodyStart = sep + 4
-        val body = raw.copyOfRange(bodyStart, raw.size)
-        if (headers.contains("transfer-encoding: chunked")) {
-            return decodeChunkedBody(body, maxBytes)
-        }
-        val lengthLine = headers.lineSequence()
-            .firstOrNull { it.startsWith("content-length:") }
-            ?: return body.takeIf { it.size <= maxBytes }
-        val declared = lengthLine.substringAfter(':').trim().toIntOrNull() ?: return null
-        if (declared < 0 || declared > maxBytes || body.size < declared) return null
-        return body.copyOf(declared)
     }
 
     private fun ipChecksum(buf: ByteArray, offset: Int, len: Int): Int {
@@ -474,5 +416,84 @@ class LocalDnsShieldVpnService : VpnService() {
     override fun onDestroy() {
         stopShield()
         super.onDestroy()
+    }
+}
+
+internal object HttpDnsParser {
+    fun isPlausibleDnsResponse(packet: ByteArray, expectedTxId: Int): Boolean {
+        if (packet.size < 12) return false
+        val txId = ((packet[0].toInt() and 0xFF) shl 8) or (packet[1].toInt() and 0xFF)
+        val isResponse = (packet[2].toInt() and 0x80) != 0
+        return isResponse && txId == expectedTxId
+    }
+
+    fun readBounded(
+        input: java.io.InputStream,
+        maxBytes: Int,
+        deadlineNs: Long = Long.MAX_VALUE,
+    ): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(1024)
+        while (true) {
+            if (System.nanoTime() > deadlineNs) return null
+            val n = input.read(buf)
+            if (n < 0) break
+            if (out.size() + n > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    fun decodeChunkedBody(body: ByteArray, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        var pos = 0
+        val crlf = byteArrayOf(13, 10)
+        while (pos <= body.size) {
+            val lineEnd = indexOf(body, crlf, pos)
+            if (lineEnd < 0) return null
+            val sizeText = String(body, pos, lineEnd - pos, Charsets.US_ASCII)
+                .substringBefore(';').trim()
+            val size = sizeText.toIntOrNull(16) ?: return null
+            if (size < 0 || out.size() + size > maxBytes) return null
+            val dataStart = lineEnd + 2
+            if (size == 0) return out.toByteArray()
+            val dataEnd = dataStart + size
+            if (dataEnd + 2 > body.size) return null
+            if (body[dataEnd] != 13.toByte() || body[dataEnd + 1] != 10.toByte()) return null
+            out.write(body, dataStart, size)
+            pos = dataEnd + 2
+        }
+        return null
+    }
+
+    fun extractHttpBody(raw: ByteArray, maxBytes: Int): ByteArray? {
+        val sep = indexOf(raw, byteArrayOf(13, 10, 13, 10), 0)
+        if (sep < 0) return null
+        val header = String(raw, 0, sep, Charsets.US_ASCII)
+        if (!header.startsWith("HTTP/1.1 200") && !header.startsWith("HTTP/1.0 200")) return null
+        val headers = header.lowercase(java.util.Locale.US)
+        val bodyStart = sep + 4
+        val body = raw.copyOfRange(bodyStart, raw.size)
+        if (headers.contains("transfer-encoding: chunked")) {
+            return decodeChunkedBody(body, maxBytes)
+        }
+        val lengthLine = headers.lineSequence()
+            .firstOrNull { it.startsWith("content-length:") }
+            ?: return body.takeIf { it.size <= maxBytes }
+        val declared = lengthLine.substringAfter(':').trim().toIntOrNull() ?: return null
+        if (declared < 0 || declared > maxBytes || body.size < declared) return null
+        return body.copyOf(declared)
+    }
+
+    private fun indexOf(haystack: ByteArray, needle: ByteArray, fromIndex: Int): Int {
+        if (needle.isEmpty() || haystack.size < needle.size) return -1
+        val start = fromIndex.coerceAtLeast(0)
+        outer@ for (i in start..haystack.size - needle.size) {
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) continue@outer
+            }
+            return i
+        }
+        return -1
     }
 }

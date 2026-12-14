@@ -43,6 +43,7 @@ object BillMathEngine {
     private val TAX_KEYWORD = Regex("""\b(?:gst|cgst|sgst|igst|vat|sales\s*tax|tax)\b""", RegexOption.IGNORE_CASE)
     private val FEE_KEYWORD = Regex("""\b(?:service\s*charge|convenience\s*fee|platform\s*fee|admin\s*fee|handling\s*fee|packaging(?:\s*charge)?|late\s*fee|surcharge|delivery\s*fee)\b""", RegexOption.IGNORE_CASE)
     private val SERVICE_CHARGE_REGEX = Regex("""service\s*charge""", RegexOption.IGNORE_CASE)
+    private val SENTENCE_SPLIT_REGEX = Regex("""(?<=[.!?])\s+|\r?\n+""")
 
     fun analyzeBillMath(
         rawText: String,
@@ -151,7 +152,13 @@ object BillMathEngine {
                     findings.add(FindingItem(tag, "rule", RiskLevel.WARN, "$label (${Formatters.formatMinorCurrency(amountMinor, currency)})", "Review if optional or undisclosed — tap to toggle off below."))
                 }
                 else -> {
-                    val unitMinor = (amountMinor.toDouble() / qty.toDouble()).roundToLong()
+                    // Integer division matching the old Double rounding for
+                    // non-negative amounts: (a + q/2) / q truncation.
+                    val unitMinor = if (amountMinor >= 0L) {
+                        (amountMinor + qty / 2L) / qty
+                    } else {
+                        -((-amountMinor + qty / 2L) / qty)
+                    }
                     items.add(MathLineItem("item_${idx + 1}", label, qty, unitMinor, amountMinor, isFee = false, included = true))
                 }
             }
@@ -298,6 +305,8 @@ object OcrVariantChooser {
 }
 
 object FinePrintEngine {
+    private val SENTENCE_SPLIT_REGEX = Regex("""(?<=[.!?;\n])\s+|\n+""")
+
     private data class ClauseRule(
         val id: String,
         val tag: String,
@@ -381,7 +390,7 @@ object FinePrintEngine {
         rulepackVersion: String = ThreatSeedList.DEFAULT_RULEPACK_VERSION,
     ): AnalysisReport {
         val text = rawText.trim().take(40_000)
-        val sentences = text.split(Regex("""(?<=[.!?])\s+|\r?\n+"""))
+        val sentences = text.split(SENTENCE_SPLIT_REGEX)
             .map { it.trim() }
             .filter { it.length >= 9 }
             .take(400)
@@ -481,6 +490,7 @@ object CareEngine {
     private val DOSE_LINE_REGEX = Regex("""\b\d+(?:\.\d+)?\s*(?:mg|mcg|ml|iu|tab|caps?)\b""", RegexOption.IGNORE_CASE)
     private val CAUTION_REGEX = Regex("""\b(?:sos|steroid|antibiotic|insulin|warfarin|blood\s+thinner)\b""", RegexOption.IGNORE_CASE)
     private val REFILL_REGEX = Regex("""\b(?:refill|course|supply|continue|follow[- ]?up|review|next\s+visit)\s*(?:for|in|after)?\s*(\d{1,3})\s*(days?|weeks?|months?)\b""", RegexOption.IGNORE_CASE)
+    private val FOLLOW_UP_HINT_REGEX = Regex("""follow[- ]?up|review|visit""", RegexOption.IGNORE_CASE)
 
     fun analyzeCareDocument(
         rawText: String,
@@ -542,7 +552,7 @@ object CareEngine {
             if (days in 1..365) {
                 val earlyDays = max(1, days - 2).toLong()
                 val dueIso = LocalDate.now(ZoneOffset.UTC).plusDays(earlyDays).atTime(9, 0).toInstant(ZoneOffset.UTC).toString()
-                val isFollowUp = Regex("""follow[- ]?up|review|visit""", RegexOption.IGNORE_CASE).containsMatchIn(m.groupValues[0])
+                val isFollowUp = FOLLOW_UP_HINT_REGEX.containsMatchIn(m.groupValues[0])
                 deadlineHints.add(
                     ExtractedDeadlineHint(
                         deadlineType = DeadlineType.REFILL,

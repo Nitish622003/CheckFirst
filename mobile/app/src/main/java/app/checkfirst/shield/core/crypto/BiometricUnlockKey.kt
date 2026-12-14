@@ -27,11 +27,16 @@ object BiometricUnlockKey {
 
     private const val ALIAS = "checkfirst_biometric_unlock_v1"
     private val CANARY = "CHECKFIRST_UNLOCK_V1".toByteArray(Charsets.UTF_8)
+    private const val PROOF_TTL_MS = 30_000L
+    private val PROOF_LOCK = Any()
 
     // One-time proof: minted inside onAuthenticationSucceeded, consumed once
     // by CheckFirstViewModel.unlockWithBiometricProof. Cleared on any use.
     @Volatile
     private var pendingProof: ByteArray? = null
+
+    @Volatile
+    private var pendingProofIssuedAtMs: Long = 0L
 
     private fun getOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -46,6 +51,9 @@ object BiometricUnlockKey {
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Enrolling/removing a biometric invalidates this proof key: an
+            // invalidated key fails createCipher → caller falls back to PIN.
+            builder.setInvalidatedByBiometricEnrollment(true)
             // STRONG biometrics only; no device-credential fallback on this key.
             builder.setUserAuthenticationParameters(
                 0, // Authorization timeout handled by prompt flow; 0 = per-use auth
@@ -75,26 +83,53 @@ object BiometricUnlockKey {
      * `onAuthenticationSucceeded`. Returns false on any failure.
      */
     fun issueProofFromAuthenticatedCipher(cipher: Cipher): Boolean {
-        pendingProof = null
-        return runCatching {
-            val sealed = cipher.doFinal(CANARY)
-            pendingProof = sealed
-            sealed.isNotEmpty()
-        }.getOrDefault(false)
+        synchronized(PROOF_LOCK) {
+            clearProofLocked()
+            return runCatching {
+                val sealed = cipher.doFinal(CANARY)
+                // GCM(14-byte canary) = 14 bytes ciphertext + 16-byte tag; the
+                // IV is held by the already-initialized cipher and is not in
+                // doFinal's output. Reject truncated/empty proof material.
+                if (sealed.size != CANARY.size + 16) {
+                    sealed.fill(0)
+                    return@runCatching false
+                }
+                pendingProof = sealed
+                pendingProofIssuedAtMs = System.currentTimeMillis()
+                true
+            }.getOrDefault(false)
+        }
     }
 
-    /** Consumes and verifies the pending proof. One-time: always cleared. */
-    fun consumeProof(): Boolean {
-        val proof = pendingProof
-        pendingProof = null
-        if (proof == null || proof.isEmpty()) return false
-        // Length sanity: GCM(14-byte canary) = 14 + 16-byte tag (ciphertext
-        // returned by doFinal excludes IV for an already-initialized cipher).
-        return proof.size >= CANARY.size
-    }
+    /**
+     * Consumes the pending proof. One-time: always cleared and wiped,
+     * including expired/malformed proofs. The only path that can
+     * create a proof is [issueProofFromAuthenticatedCipher] running `doFinal`
+     * on the prompt-authenticated cipher; consumption additionally requires
+     * the exact GCM output size and a 30-second freshness window. A fresh
+     * decrypt-verify cipher cannot be used here because the authenticated
+     * cipher's IV is not part of `doFinal` output and a per-use-auth key
+     * would require a new prompt to initialize decrypt mode.
+     */
+    fun consumeProof(nowMs: Long = System.currentTimeMillis()): Boolean =
+        synchronized(PROOF_LOCK) {
+            val proof = pendingProof ?: return@synchronized false
+            val issuedAtMs = pendingProofIssuedAtMs
+            clearProofLocked()
+            val fresh = issuedAtMs > 0L && nowMs - issuedAtMs in 0..PROOF_TTL_MS
+            val valid = fresh && proof.size == CANARY.size + 16
+            proof.fill(0)
+            valid
+        }
 
     /** Drops any minted proof (cancel/error/relock paths). */
     fun clearProof() {
+        synchronized(PROOF_LOCK) { clearProofLocked() }
+    }
+
+    private fun clearProofLocked() {
+        pendingProof?.fill(0)
         pendingProof = null
+        pendingProofIssuedAtMs = 0L
     }
 }

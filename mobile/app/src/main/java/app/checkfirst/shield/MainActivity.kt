@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -341,15 +342,15 @@ private fun CheckFirstRootScreen(
             }
     }
 
-    LaunchedEffect(ui.snackbar?.id) {
-        val req = ui.snackbar ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(
-            message = req.message,
-            actionLabel = req.undoLabel,
-            duration = SnackbarDuration.Long,
-        )
-        if (result == SnackbarResult.ActionPerformed) req.onUndo?.invoke()
-        vm.clearSnackbar()
+    LaunchedEffect(vm) {
+        vm.snackbarEvents.collect { req ->
+            val result = snackbarHostState.showSnackbar(
+                message = req.message,
+                actionLabel = req.undoLabel,
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) req.onUndo?.invoke()
+        }
     }
 
     BackHandler(enabled = ui.profileSubView != ProfileSubView.NONE || (ui.activeTab == MainTab.CHECK && (ui.activeReport != null || ui.activeQrResult != null))) {
@@ -594,6 +595,8 @@ private fun CheckFirstRootScreen(
                 .background(p.canvas),
         ) {
             if (ui.storageError != null && ui.snapshot == null) {
+                var recoveryPass by remember { mutableStateOf("") }
+                var confirmReset by remember { mutableStateOf(false) }
                 Surface(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     shape = RoundedCornerShape(20.dp),
@@ -605,6 +608,39 @@ private fun CheckFirstRootScreen(
                     ) {
                         Text("Encrypted Vault Unavailable", fontWeight = FontWeight.Bold, color = p.dangerFg)
                         Text(ui.storageError.orEmpty(), color = p.textMain)
+                        androidx.compose.material3.OutlinedTextField(
+                            value = recoveryPass,
+                            onValueChange = { recoveryPass = it },
+                            label = { Text("Backup passphrase (.vaultbak)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                vm.setTransientBackupPassphrase(recoveryPass)
+                                restoreBackupLauncher.launch(arrayOf("*/*"))
+                            },
+                            enabled = recoveryPass.length >= 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Restore Encrypted Backup (.vaultbak)")
+                        }
+                        if (!confirmReset) {
+                            androidx.compose.material3.TextButton(
+                                onClick = { confirmReset = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Reset & Start Fresh (Deletes Corrupt Data)", color = p.dangerFg)
+                            }
+                        } else {
+                            androidx.compose.material3.Button(
+                                onClick = { confirmReset = false; vm.resetCorruptVault() },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = p.dangerFg),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Confirm Vault Reset", color = p.accentInk)
+                            }
+                        }
                     }
                 }
             } else {
@@ -715,6 +751,7 @@ private fun CheckFirstRootScreen(
                                 onAddTrustRule = vm::addTrustRule,
                                 onRemoveTrustRule = vm::removeTrustRule,
                                 onSaveFeedUrl = vm::setCustomFeedUrl,
+                                onClearCorruptQueue = vm::clearCorruptAutoQueue,
                             )
 
                             MainTab.VAULT -> VaultScreen(

@@ -109,6 +109,7 @@ fun GuardScreen(
     onAddTrustRule: (String, TrustRuleKind, ((Boolean) -> Unit)?) -> Unit,
     onRemoveTrustRule: (String, TrustRuleKind) -> Unit,
     onSaveFeedUrl: (String) -> Unit,
+    onClearCorruptQueue: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -210,25 +211,41 @@ fun GuardScreen(
 
         if (native?.autoQueueCorrupt == true) {
             item {
+                var confirmClearQueue by rememberSaveable { mutableStateOf(false) }
                 AppCard(containerColor = p.warnBg) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = p.warnFg,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Encrypted capture queue needs reset", style = MaterialTheme.typography.titleSmall, color = p.textMain)
-                            Text(
-                                "Stored auto-capture items failed decryption and were preserved. Toggle Screenshot Auto-Scan off below to clear and reset.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = p.textMuted,
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = p.warnFg,
+                                modifier = Modifier.size(20.dp),
                             )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Encrypted capture queue needs reset", style = MaterialTheme.typography.titleSmall, color = p.textMain)
+                                Text(
+                                    "Stored auto-capture items failed decryption and were preserved.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = p.textMuted,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!confirmClearQueue) {
+                                TextButton(onClick = { confirmClearQueue = true }) {
+                                    Text("Clear preserved queue", color = p.warnFg, fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                TextButton(onClick = { confirmClearQueue = false; onClearCorruptQueue() }) {
+                                    Text("Confirm clear", color = p.dangerFg, fontWeight = FontWeight.Bold)
+                                }
+                                TextButton(onClick = { confirmClearQueue = false }) {
+                                    Text("Cancel", color = p.textMuted)
+                                }
+                            }
                         }
                     }
                 }
@@ -417,6 +434,31 @@ fun GuardScreen(
                     subtitle = "Checks .APK permissions & signing cert locally",
                     trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.textMuted) },
                 )
+            }
+        }
+
+        val diagCounts = app.checkfirst.shield.core.utils.DiagnosticLog.countsByCategory()
+        if (diagCounts.isNotEmpty()) {
+            item {
+                var diagClearedTick by remember { mutableStateOf(0) }
+                if (diagClearedTick >= 0) {
+                    GroupedSection(title = "Shield Diagnostics (category-only)") {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            diagCounts.entries.forEach { (cat, count) ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(cat.label, style = MaterialTheme.typography.bodySmall, color = p.textMain)
+                                    Text("$count", style = MaterialTheme.typography.labelMedium, color = p.warnFg)
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    app.checkfirst.shield.core.utils.DiagnosticLog.clear()
+                                    diagClearedTick++
+                                },
+                            ) { Text("Clear diagnostics", color = p.accent) }
+                        }
+                    }
+                }
             }
         }
     }

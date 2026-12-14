@@ -25,34 +25,6 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  android-unit-tests:
-    name: Android JUnit Verification
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-      - run: npm ci --ignore-scripts
-      - name: Sync Capacitor Android project
-        run: |
-          mkdir -p dist
-          touch dist/index.html
-          npx cap sync android
-      - uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Accept Android SDK licenses
-        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-      - name: Run Android JUnit tests
-        working-directory: android
-        run: |
-          chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest --no-daemon
-
   kotlin-mobile-tests:
     name: Kotlin (mobile) JUnit + Assemble Verification
     runs-on: ubuntu-latest
@@ -65,8 +37,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Accept Android SDK licenses
         run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-      - name: Kotlin unit tests + debug assemble
+      - name: Kotlin unit tests + lint + debug assemble
         working-directory: mobile
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon
+      - name: Verify dummy-signed release build (R8/minify)
+        working-directory: mobile
+        run: |
+          keytool -genkeypair -v -keystore /tmp/ci-release.jks -alias ci -keyalg RSA -keysize 2048 -validity 1 -storepass cipass123 -keypass cipass123 -dname "CN=CI,O=CheckFirst,C=IN"
+          CHECKFIRST_STORE_FILE=/tmp/ci-release.jks CHECKFIRST_STORE_PASSWORD=cipass123 CHECKFIRST_KEY_ALIAS=ci CHECKFIRST_KEY_PASSWORD=cipass123 ./gradlew :app:assembleRelease --no-daemon
+          rm -f /tmp/ci-release.jks

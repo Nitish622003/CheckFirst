@@ -21,7 +21,8 @@ val releaseKeyAlias = releaseSigningValue("keyAlias", "CHECKFIRST_KEY_ALIAS")
 val releaseKeyPassword = releaseSigningValue("keyPassword", "CHECKFIRST_KEY_PASSWORD")
 val signingInputs = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
 val hasReleaseSigning = signingInputs.all { it != null }
-if (!hasReleaseSigning && signingInputs.any { it != null }) {
+val isReleaseTaskRequested = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+if (isReleaseTaskRequested && !hasReleaseSigning && signingInputs.any { it != null }) {
     throw GradleException(
         "Partial release signing config detected: provide all 4 properties " +
             "(storeFile, storePassword, keyAlias, keyPassword) in mobile/keystore.properties or CHECKFIRST_* env vars."

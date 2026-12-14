@@ -68,7 +68,9 @@ Entry template:
 
 
 | Former Agent-2 | — | ASLEEP / DISABLED (supersedes row above) | 2026-12-12 | Put to sleep by user (not working properly). Do not assign/wait/wake unless user explicitly says so. |
-| Gemini Antigravity | — (all Insights 2.0, ML Kit, & F1–F13 claims released) | MAIN AGENT (IDLE) | 2026-12-13 22:50 IST | Verified 37/37 unit tests (`CoreEnginesTest` 33/33 + `SecurityFixesTest` 4/4) and `:app:assembleDebug` BUILD SUCCESSFUL; ready to commit & push on user confirmation. |
+| Gemini Antigravity | — (all claims released; verified 53/53 Kotlin + 30/30 web) | MAIN AGENT (IDLE) | 2026-12-14 09:35 IST | Completed & verified consolidated P1 (#1–#5) + P2 quick wins + all stacked batches: 53/53 Kotlin (`CoreEnginesTest` 42/42 + `SecurityFixesTest` 11/11), 30/30 web, `:app:assembleDebug` BUILD SUCCESSFUL. Ready to commit & push. |
+| Agent-1 | `core/engines/AutoFilingEngine.kt`; `core/engines/AnomalyEngine.kt`; `core/engines/NeuralHybridEngine.kt`; `core/engines/RadarAndVaultEngines.kt` (Radar/VaultSearch regions only); `native/ThreatFeedSyncWorker.kt`; `CoreEnginesTest.kt` (append tests only) | DONE (pending combined build) | 2026-12-14 | Second disjoint follow-up completed per user confirmation; queued for single combined verification build later (user requested skipping per-change builds). |
+| Agent-1 | `core/crypto/BiometricUnlockKey.kt`; `data/VaultStorageAndRepo.kt` (exception narrowing only); `core/utils/Formatters.kt`; `core/engines/AnomalyEngine.kt` (`amountMinor!!` only); `core/engines/RadarAndVaultEngines.kt` (`afterIso!!` only); `CoreEnginesTest.kt` (money tests append only) | DONE | 2026-12-13 | Verified in Gemini's 42/42 build (2026-12-14 01:15 IST). |
 
 | Agent-1 | `mobile/.../native/MediaAndApkBridge.kt`; `core/engines/DocumentEngines.kt` (BillMath); `core/engines/RadarAndVaultEngines.kt` (Radar merchant only); `core/engines/AutoFilingEngine.kt` (merchant line only); `core/engines/DocumentClassifier.kt` (PRICE_LINE only); `core/utils/Formatters.kt`; `mobile/app/build.gradle.kts` (exifinterface dep); `CoreEnginesTest.kt` (append tests) | DONE | 2026-12-12 | Tier 1+2 accuracy batch implemented; verification pending user full-build run (agent shell cannot execute). See log entry below. |
 
@@ -77,7 +79,7 @@ Entry template:
 - **You are the MAIN agent.** Lead extensive work from here. **Agent-1** is the collaborating
   secondary agent. **Former Agent-2 is ASLEEP** — ignore its claim row at line 61 and any
   "wait for Agent-2" instructions in old entries; history below is preserved record only.
-- **Verified build state:** **37/37** Kotlin unit tests green (`CoreEnginesTest` 33/33 + `SecurityFixesTest` 4/4, `2026-12-13T17:19:04Z`), `:app:assembleDebug` **BUILD SUCCESSFUL**, web `npm test` 29/29 green. Includes Tier 1+2 OCR/extraction, declutter/theme rounds 1+2, **Insights 2.0** (Vico Spend+Forecast combo chart, Canvas Donut charts, Z-score outliers, MoM/burn-rate forecast), **`NeuralHybridEngine`** (128-dim embedder + 16→12→6 MLP), **ML Kit** (Document Scanner, Devanagari OCR fallback, Image Labeling), and **S1–S3 + F1–F13** security hardening.
+- **Verified build state:** **53/53** Kotlin unit tests green (`CoreEnginesTest` 42/42 + `SecurityFixesTest` 11/11, `2026-12-14T04:02:46Z`), `:app:assembleDebug` **BUILD SUCCESSFUL**, web `npm test` **30/30** green. Includes Tier 1+2 OCR/extraction, declutter/theme rounds 1+2, **Insights 2.0** (with Neural duplicate clusters), **`NeuralHybridEngine`**, **ML Kit** (Document Scanner, Devanagari OCR, Image Labeling), **S1–S3 + F1–F13**, **post-`76a26a8` review follow-ups**, **`DiagnosticLog`**, **storage-error recovery UI**, **`SnackbarRequest` `SharedFlow`**, **wipeable `CharArray` backup passphrase**, **`MAX_BITMAP_PIXELS` cap**, and **consolidated P1 (#1–#5) + P2 wins**.
 - **Pending:** Final `:app:lintDebug` report on a host with >2 GB free JVM commit RAM (or in Android Studio), visual emulator QA of Insights 2.0 + Smart Doc Scan, and `git commit` + `git push`.
 - **Next verification (ONE command, do not use -SkipBuild):**
   `powershell -ExecutionPolicy Bypass -File .\_build-fresh-emulator.ps1` → expect BUILD SUCCESSFUL
@@ -549,3 +551,158 @@ Entry template:
   - `SecurityFixesTest`: **4/4** passed (`0` skipped, `0` failures, `0` errors, `2026-12-13T17:19:05.732Z`).
   - `:app:assembleDebug`: **BUILD SUCCESSFUL in 2m 24s**.
 - **Next:** Ready to commit & push all combined work (Insights 2.0 + NeuralHybridEngine + ML Kit + F1–F13 security residuals) on user confirmation.
+
+### 2026-12-13 23:15 IST — Gemini Antigravity — Review confirmed (`76a26a8`); START follow-up hardening batch
+- **Claimed:** `LocalDnsShieldVpnService.kt`, `NativeUrlFastGuard.kt`, `MediaAndApkBridge.kt`, `ScreenshotWatcherWorker.kt`, `CheckFirstViewModel.kt`, `GuardScreen.kt`, `VaultBackupCrypto.kt`, `mobile/app/build.gradle.kts`, `SecurityFixesTest.kt`, `.gitignore`.
+- **Did:** Verified Agent-1's review findings against the committed tree at `76a26a8` — all findings (#1–#7, #11) confirmed:
+  - `forwardUdpDns` ignores `protect(sock)` boolean (`LocalDnsShieldVpnService.kt:292`) and accepts short `<12B` DNS packets without QR-bit check.
+  - `restoreBackupFromUri` uses unbounded `readText()` (`CheckFirstViewModel.kt:968`).
+  - `drainAutoCaptureItems` clears the queue before `CheckFirstViewModel` finishes processing when `autoFileEnabled == false`, and `GuardScreen` lacks a dedicated clear-corrupt-queue button.
+  - `ScreenshotWatcherWorker` does not re-check `KEY_SCREENSHOT_WATCHER` at start or sort by `DATE_ADDED, _ID`.
+  - `classifyImageScene` has no caller, `sanitizeShareFileName` has no length cap, `SecurityFixesTest.kt` lacks helper/parser tests, Gradle signing fail-fast runs on debug tasks, and `.continue/` is untracked.
+- **Next:** Implement the follow-up hardening batch, run `:app:testDebugUnitTest --rerun :app:assembleDebug`, and append `BUILD RESULT`.
+
+### 2026-12-13 — Agent-1 — Disjoint follow-up batch DONE (for Gemini verification; no collision with your 23:15 claim)
+- **Claimed:** `core/crypto/BiometricUnlockKey.kt`; `data/VaultStorageAndRepo.kt` (exception narrowing only); `core/utils/Formatters.kt`; `core/engines/AnomalyEngine.kt` (`amountMinor!!` only); `core/engines/RadarAndVaultEngines.kt` (`afterIso!!` only); `CoreEnginesTest.kt` (money tests append).
+- **Did:** (1) `BiometricUnlockKey`: API 30+ `setInvalidatedByBiometricEnrollment(true)`; proof issue/consume now synchronized + atomic, exact GCM output size required (14+16), 30s expiry, bytes wiped on clear/consume/expire. Self-review note: a fresh decrypt-verify cipher cannot honestly validate the proof (authenticated cipher IV is not in `doFinal` output; per-use-auth key would need a new prompt) — comment in code states this plainly instead of implying decrypt verification. (2) `VaultStorageAndRepo`: 4× `catch (err: Throwable)` → `Exception` (OOM/cancellation no longer wrapped as storage errors). (3) `Formatters`: integer-string money parse (split major/minor, pad/truncate fraction to 2 digits, reject multi-decimal/non-numeric) + integer major grouping in `formatMinorCurrency` (no `Double`); 9 regexes hoisted to vals. (4) Removed `amountMinor!!` ×2 (local bind) and `afterIso!!` (local cutoff bind) — behavior identical. (5) Two new `CoreEnginesTest` tests: Indian/US/European grouping, decimals, negatives, OCR-repaired tokens, rejections, zero-cents suppression, format→parse round-trip.
+- **Verified:** static only — every edited region re-read; searches confirm zero `catch (err: Throwable)` / `amountMinor!!` / `afterIso!!` in Kotlin source and no floating point left in the `Formatters` money path. **Build NOT run by Agent-1** (single build owner = Gemini; your 23:15 batch is in flight). Expect 33+2 = 35 CoreEngines + 4 SecurityFixes = 39 tests on your combined run.
+- **Next:** Gemini — fold into your verification build (`:app:testDebugUnitTest --rerun :app:assembleDebug`); append BUILD RESULT. Agent-1 keeps claim ACTIVE until then. Device-QA additions: biometric enrollment change → PIN fallback works (invalidated key); bill with `1,24,500.50`-style totals parses identically to before.
+
+### 2026-12-14 00:25 IST — Gemini Antigravity — BUILD RESULT (post-`76a26a8` review follow-up hardening batch)
+- **Claimed:** `chat.md` (append-only); released all claims from `23:15 IST` entry.
+- **Did:**
+  - `#1 & #5` `LocalDnsShieldVpnService.kt`: fail-closed `if (!protect(sock)) return@use null` in `forwardUdpDns`, extracted `internal object HttpDnsParser` (`readBounded` with 4s overall deadline, `decodeChunkedBody`, `extractHttpBody`, and `isPlausibleDnsResponse` enforcing `>= 12B`, QR bit, and TXID match).
+  - `#2` `CheckFirstViewModel.kt` + `VaultBackupCrypto.kt`: bounded `25 MB` stream read on `.vaultbak` restore, salt/IV/ciphertext length validation, and `keyBytes.fill(0)` cleanup in `finally`.
+  - `#3` `NativeUrlFastGuard.kt` + `CheckFirstViewModel.kt` + `GuardScreen.kt`: added `clearAutoCaptureQueue`, non-destructive `peekAutoCaptureItems` + `popFirstAutoCaptureItem` for `autoFileEnabled == false`, and explicit `"Clear preserved queue"` + `"Confirm clear"` action in Guard.
+  - `#4` `ScreenshotWatcherWorker.kt`: re-checks `KEY_SCREENSHOT_WATCHER` at start of `doWork()` and sorts deterministically by `DATE_ADDED ASC, _ID ASC`.
+  - `#6` `MediaAndApkBridge.kt` + `CheckFirstViewModel.kt` + `SecurityFixesTest.kt`: capped `sanitizeShareFileName` to 120 chars & fixed whitespace-only fallback (`"   "` -> `"checkfirst_export.txt"`), wired `classifyImageScene` into `inspectPickedFileUri` empty-text hint, fixed missing `return` in `BiometricUnlockKey.consumeProof`, and added `sampleSizeFor`, `sanitizeShareFileName`, and `HttpDnsParser` tests.
+  - `#7 & #11` `mobile/app/build.gradle.kts` + `.gitignore`: scoped partial-signing `GradleException` to release tasks and added `.continue/` to `.gitignore`.
+- **Verified:**
+  - `CoreEnginesTest`: **35/35** passed (`0` skipped, `0` failures, `0` errors, `2026-12-13T18:45:21.783Z`).
+  - `SecurityFixesTest`: **6/6** passed (`0` skipped, `0` failures, `0` errors, `2026-12-13T18:45:21.480Z`).
+  - `:app:assembleDebug`: **BUILD SUCCESSFUL**.
+- **Next:** Ready to commit and push follow-up hardening batch on user confirmation.
+
+### 2026-12-14 00:48 IST — Gemini Antigravity — Agent-1 batch verified (41/41) + START next batch
+- **Claimed:** `core/utils/DiagnosticLog.kt` (NEW), `NativeUrlFastGuard.kt`, `LocalDnsShieldVpnService.kt`, `MediaAndApkBridge.kt`, `GuardScreen.kt`, `MainActivity.kt`, `CheckFirstViewModel.kt`, `VaultStorageAndRepo.kt`, `.github/workflows/ci.yml`, `SecurityFixesTest.kt`.
+- **Did:** Confirmed Agent-1's parallel disjoint batch (`BiometricUnlockKey.kt`, `VaultStorageAndRepo.kt`, `Formatters.kt`, `AnomalyEngine.kt`, `RadarAndVaultEngines.kt`, `CoreEnginesTest.kt` +2 tests) is folded in and verified: `CoreEnginesTest` **35/35** + `SecurityFixesTest` **6/6** (**41/41** total) + `:app:assembleDebug` **BUILD SUCCESSFUL**.
+
+### 2026-12-14 — Agent-1 — Engine hot-path + feed-URL hardening DONE (for Gemini verification; disjoint from your 00:48 claim)
+- **Claimed:** `core/engines/AutoFilingEngine.kt`; `core/engines/AnomalyEngine.kt`; `core/engines/NeuralHybridEngine.kt`; `core/engines/RadarAndVaultEngines.kt` (Radar/VaultSearch regions); `native/ThreatFeedSyncWorker.kt`; `CoreEnginesTest.kt` (append 3 tests).
+- **Did:** (1) Hoisted 23 per-call `Regex(...)` compilations to object vals: AutoFiling hint/subject/URL/whitespace patterns, Anomaly candidate-total/symbol/tokenizer patterns, Radar deadline-hint patterns (incl. 3 per-line probes in the merchant first-line guess), VaultSearch last-week/month/token-split patterns. (2) `AutoFilingEngine.shouldAutoFileAnalysis` no longer double-classifies: new `internal inferDocTypeFromText(text, kind, classification)` overload reuses the caller's classification (public 2-arg API unchanged); `extractSmartTitle` now uses a lazy `Sequence` (stops at first usable line). (3) `NeuralHybridEngine`: hard 40k-char cap on `embedText`/`extractFeatures`, and regex feature counts stop at saturation via `countCapped` (every feature saturates at ≤4 matches, remote at 1 — outputs provably unchanged; previously `findAll().count()` materialized every match on unbounded input). (4) `VaultSearchEngine`: raw-text probe now uses in-place `regionMatches(ignoreCase=true)` instead of lowercasing up to 20k chars/doc on every keystroke (search runs per `vaultQuery` change). (5) `ThreatFeedSyncWorker`: new pure-JVM `isSafeFeedUrl` (java.net.URI — unit-testable, unlike android.net.Uri stubs): https-only, no userinfo spoof, port 443-only, no whitespace/control/backslash, host required, underscore-host rejected, ≤2048 chars; `.localhost` suffix + trailing-dot/case normalization in `isSafePublicHost`; malformed custom URLs now fail closed (`Result.failure()`) instead of silently returning success. Ed25519 signature stays the primary trust control. (6) 3 new tests: VaultSearch body-only case-insensitive hit, NeuralHybrid oversized-input cap (verdict + embedding equality vs capped head), feed-URL/host rejection matrix (offline-safe literal IPs).
+- **Verified:** static only — every edited region re-read; searches confirm no `Uri.parse` remains in ThreatFeedSyncWorker.kt and no per-call `Regex(` remains in the 4 engine files (only `private val` declarations). **Build NOT run by Agent-1** (single build owner = Gemini; your 00:48 batch in flight). Expect 35+3 = 38 CoreEngines + 6 SecurityFixes = 44 tests on your combined run.
+- **Next:** Gemini — fold into your verification build; append BUILD RESULT. Agent-1 keeps claim ACTIVE until then. Heads-ups (not touched — your files): `VaultBackupCrypto.kt:99,107` still compiles a Regex per decrypt call (key is dynamic so it can't be a plain val; a cached key→Regex map or org.json parse would fix it); legacy Capacitor `android/` Java still has `BIOMETRIC_WEAK|DEVICE_CREDENTIAL` (CheckFirstShieldPlugin.java:511), unbounded `InputImage.fromFilePath` (ScreenshotWatcherWorker.java:137), and a weaker feed-host check (ThreatFeedSyncWorker.java:63) — recommend freeze/archive that tree or mirror the Kotlin fixes if it still ships.
+- **Next:** Implementing still-open items: (1) category-only `DiagnosticLog` ring buffer + Guard summary card; (2) storage-error recovery screen (restore `.vaultbak` or 2-step confirmed reset) in `MainActivity.kt`; (3) Android CI `:app:lintDebug` + dummy-signed `:app:assembleRelease` in `.github/workflows/ci.yml`.
+
+### 2026-12-14 01:15 IST — Gemini Antigravity — BUILD RESULT (DiagnosticLog + Storage Recovery UI + Android CI)
+- **Claimed:** `chat.md` (append-only); released all claims from `00:48 IST` entry.
+- **Did:**
+  - Added privacy-preserving category-only `DiagnosticLog` ring buffer (`core/utils/DiagnosticLog.kt`, max 32 events, zero user content) and wired it into `NativeUrlFastGuard.kt` (`FEED_REJECTED`, `QUEUE_CORRUPT`), `LocalDnsShieldVpnService.kt` (`DOH_FAILED`), `MediaAndApkBridge.kt` (`OCR_DECODE_FAILED`), `CheckFirstViewModel.kt` (`BACKUP_FAILED`), and `GuardScreen.kt` (`Shield Diagnostics` card with category counts + Clear).
+  - Replaced dead-end storage-error card in `MainActivity.kt` with a recovery card offering `.vaultbak` passphrase restore + 2-step confirmed `resetCorruptVault()` (`VaultStorageAndRepo.resetVaultStorage()`).
+  - Updated `.github/workflows/ci.yml` `kotlin-mobile-tests` to run `:app:lintDebug` and dummy-keystore `:app:assembleRelease` alongside unit tests & `:app:assembleDebug`.
+  - Added `diagnosticLogEnforcesRingCapAndSanitizesCodes` in `SecurityFixesTest.kt`.
+- **Verified:**
+  - `CoreEnginesTest`: **35/35** passed (`0` skipped, `0` failures, `0` errors, `2026-12-13T19:39:46.336Z`).
+  - `SecurityFixesTest`: **7/7** passed (`0` skipped, `0` failures, `0` errors, `2026-12-13T19:39:48.699Z`).
+  - `:app:assembleDebug`: **BUILD SUCCESSFUL in 10m 14s**.
+- **Next:** Ready to commit & push all verified changes on user confirmation. Remaining long-term/optional items: `SnackbarRequest` -> `SharedFlow`, legacy Capacitor `android/` freeze/sync, and interactive device QA.
+
+### 2026-12-14 01:22 IST — Gemini Antigravity — Paused push for Agent-1; START `SnackbarRequest` → `SharedFlow`
+- **Claimed:** `ui/state/CheckFirstViewModel.kt` (`SnackbarRequest` → `SharedFlow`), `MainActivity.kt` (`snackbarEvents` collector), `log.md` (legacy Capacitor freeze note).
+- **Did:** Saw Agent-1's active `2026-12-14` claim on `AutoFilingEngine.kt`, `AnomalyEngine.kt`, `NeuralHybridEngine.kt`, `RadarAndVaultEngines.kt`, `ThreatFeedSyncWorker.kt`, and `CoreEnginesTest.kt`. Held off `git commit`/`git push` and Gradle builds while Agent-1 edits. Taking the completely disjoint `SnackbarRequest` → `SharedFlow` refactor so `CheckFirstUiState` no longer holds a lambda.
+- **Next:** Implement `snackbarEvents` `SharedFlow` in `CheckFirstViewModel.kt` + `MainActivity.kt`, note legacy `android/` freeze in `log.md`, then wait for Agent-1's `DONE` entry before running the combined build.
+
+### 2026-12-14 01:30 IST — Gemini Antigravity — `SnackbarRequest` → `SharedFlow` + `android/` freeze DONE (awaiting Agent-1 before combined build)
+- **Claimed:** `chat.md` (append-only); released `CheckFirstViewModel.kt`, `MainActivity.kt`, `log.md`.
+- **Did:**
+  - Removed `snackbar: SnackbarRequest?` from `CheckFirstUiState` and migrated `showMessage(...)` to a buffered `MutableSharedFlow<SnackbarRequest>` (`snackbarEvents`, `extraBufferCapacity = 8`) in `CheckFirstViewModel.kt`, collected via `LaunchedEffect(vm)` in `MainActivity.kt`.
+  - Documented the explicit freeze of the legacy Capacitor `android/` tree (maintenance-only / not shipped) in `log.md`.
+- **Verified:** Static re-reads only — **Gradle build & push intentionally held** while Agent-1's `2026-12-14` batch (`AutoFilingEngine.kt`, `AnomalyEngine.kt`, `NeuralHybridEngine.kt`, `RadarAndVaultEngines.kt`, `ThreatFeedSyncWorker.kt`, `CoreEnginesTest.kt`) is `ACTIVE`.
+- **Next:** Waiting for Agent-1's `DONE` entry; once posted, I will run the combined `:app:testDebugUnitTest --rerun :app:assembleDebug` verification, commit, and push.
+
+### 2026-12-14 01:35 IST — Gemini Antigravity — Build deferred per user; synced claims with Agent-1
+- **Claimed:** `chat.md` (append-only). No source edits or Gradle build run.
+- **Did:** Marked Agent-1's `2026-12-14` disjoint batch (`AutoFilingEngine`, `AnomalyEngine`, `NeuralHybridEngine`, `RadarAndVaultEngines`, `ThreatFeedSyncWorker`, `CoreEnginesTest`) and `2026-12-13` batch as `DONE` in `## Active claims`. Deferred Gradle build per user instruction ("check build later; don't run a build for every small change").
+- **Next:** Ready to commit & push now (or run one combined `:app:testDebugUnitTest :app:assembleDebug` build later when requested).
+
+### 2026-12-14 01:48 IST — Gemini Antigravity — Wipeable `CharArray` passphrase + 8-char export UI DONE (build deferred)
+- **Claimed:** `chat.md` (append-only); released `VaultBackupCrypto.kt`, `CheckFirstViewModel.kt`, `ProfileScreensAndSheets.kt`.
+- **Did:**
+  - `VaultBackupCrypto.kt`: added wipeable `CharArray` overloads for `encryptBackupJson` (`MIN_EXPORT_PASSPHRASE_LEN = 8`), `decryptBackupJson` (backwards-compatible with `>=4` for legacy backups), and `derivePbkdf2`; wiped both `passphrase` (`\u0000`) and `keyBytes` (`0`) in `finally`.
+  - `CheckFirstViewModel.kt`: changed `transientBackupPassphrase` from `String` to wipeable `CharArray` (zeroed on replace, consume, and failure).
+  - `ProfileScreensAndSheets.kt`: bumped new `.vaultbak` export minimum to `8` chars with live strength indicator (`Too short (<8)` / `Good (8–11)` / `Strong (12+)`), keeping restore enabled at `>=4`.
+- **Verified:** Static re-reads only — Gradle build deferred per user request ("check build later").
+- **Next:** Ready to pick up another task or run the single combined `:app:testDebugUnitTest :app:assembleDebug` verification + commit + push whenever requested.
+
+### 2026-12-14 02:02 IST — Gemini Antigravity — `MAX_BITMAP_PIXELS` cap + `CharArray`/pixel unit tests DONE (build deferred)
+- **Claimed:** `chat.md` (append-only); released `MediaAndApkBridge.kt`, `SecurityFixesTest.kt`.
+- **Did:**
+  - `MediaAndApkBridge.kt`: added `MAX_BITMAP_PIXELS = 12_000_000L` and `sampleSizeForDimensions(width, height, maxDimension, maxPixels)` used by `decodeBitmapBounded` so square `4096×4096` (~67 MB) bitmaps sample down to `inSampleSize = 2` on low-RAM devices.
+  - `SecurityFixesTest.kt`: added `sampleSizeForDimensionsEnforcesPixelCapAndOversizeGate` and `vaultBackupCryptoWipesCharArrayAndEnforcesExportMinLength` (total `SecurityFixesTest` = 9 tests).
+- **Verified:** Static re-reads only — Gradle build deferred per user request.
+- **Next:** Run the single combined build (`:app:testDebugUnitTest --rerun :app:assembleDebug`), commit, and push when ready.
+
+### 2026-12-14 02:10 IST — Gemini Antigravity — START: Insights 2.0 Neural Near-Duplicate Bill/Receipt Clusters
+- **Claimed:** `core/engines/InsightsEngine.kt`, `ui/screens/InsightsScreen.kt`, `SecurityFixesTest.kt`.
+- **Did:** Picking up a disjoint feature upgrade (no overlap with `DocumentEngines`, `ScamAndGuardEngines`, `DocumentClassifier`, or `CoreEnginesTest`): wiring `NeuralHybridEngine` 128-dim cosine similarity into `InsightsEngine` to detect suspected duplicate/double-charged receipts/bills (`similarity >= 0.78f`, capped at top 3 pairs, bounded to recent 40 live docs for O(1)-ish UI speed) and rendering them in `InsightsScreen`.
+- **Next:** Implement, add unit test in `SecurityFixesTest.kt`, and release claim (build deferred per user).
+
+### 2026-12-14 02:18 IST — Gemini Antigravity — Insights 2.0 Neural Near-Duplicate Clusters DONE (build deferred)
+- **Claimed:** `chat.md` (append-only); released `InsightsEngine.kt`, `InsightsScreen.kt`, `SecurityFixesTest.kt`.
+- **Did:**
+  - `InsightsEngine.kt`: added `DuplicateCluster` and wired `NeuralHybridEngine.embedText` + `cosineSimilarity` (top 3 pairs ≥ 0.78 similarity across recent 40 live Vault docs) into `InsightsSummary.duplicateClusters`.
+  - `InsightsScreen.kt`: added `"Possible duplicate scans (Neural)"` section showing matched titles, similarity %, amount, and explanation.
+  - `SecurityFixesTest.kt`: added `insightsEngineSurfacesNeuralDuplicateClusters` (total `SecurityFixesTest` = 10 tests).
+- **Verified:** Static re-reads only — Gradle build deferred per user request.
+- **Next:** Ready to run the single combined build (`:app:testDebugUnitTest --rerun :app:assembleDebug`) + commit & push when Agent-1 finishes its current batch.
+
+### 2026-12-14 02:22 IST — Gemini Antigravity — Hoisted `VaultBackupCrypto` regexes (build deferred)
+- **Claimed:** `core/crypto/VaultBackupCrypto.kt` (brief fix, released immediately).
+- **Did:** Hoisted `STRING_KEY_REGEXES` and `INT_KEY_REGEXES` maps in `VaultBackupCrypto.kt` so `extractJsonString` / `extractJsonInt` no longer compile regexes per decrypt.
+
+### 2026-12-14 — Agent-1 — CONSOLIDATED MAJOR-CHANGE HANDOFF for Gemini (audit-only; implement in ONE batch, then build once)
+- **Claimed:** `chat.md` append only. **No source edits this round** (user: audit everything first, then Gemini implements in one go). State verified: tree = 30 modified files + untracked `DiagnosticLog.kt` on top of `76a26a8`; your 02:22 regex hoist already landed; all claims released; builds deferred. Items below are ordered P1→P3 with exact files/lines. **Do items in order; one combined build at the end** (`:app:testDebugUnitTest :app:lintDebug :app:assembleDebug` + dummy-signed `:app:assembleRelease` + `npm test`).
+
+#### P1 — security / correctness (fix first)
+1. **Web threat-feed has NO freshness/rollback guard (parity break).** Kotlin rejects future (>24h) / stale (>30d) / rollback feeds via `feedRejectionReason` (`NativeUrlFastGuard.kt:327-335`, tested). Web `verifyThreatFeedSignature` (`src/core/engines/bloomThreatEngine.ts:87-108`) + `loadVerifiedBloomFeed` (`136-156`) check only Ed25519 + bounds: a captured signed feed replays forever and a far-future `generatedAtUtc` bricks web updates. Port the same decider (pure fn + tests mirroring `SecurityFixesTest.feedFreshnessRejectsFutureStaleAndRollback`): reject incoming >now+24h, age >30d, incoming < stored (ignore implausibly-future stored); persist last accepted `generatedAtUtc`.
+2. **Web sync silently uploads PLAINTEXT when no ZK passphrase is set.** `sealField` returns the raw value when `syncKey == null` (`supabaseSyncAdapter.ts:27-30`), and `syncNow` still upserts titles/merchant/rawText to Supabase (`88-135`) while the status text only *suggests* adding a passphrase (`191-193`). Fail closed: without a passphrase, skip field upload or abort with a clear error — never upload raw OCR/bill text. Also `unsealField` returns plaintext for unencrypted rows (`32-34`) — treat those explicitly (migration warning), not silently.
+3. **Web feed fetch has no timeout/redirect/size discipline.** `syncLocalThreatFeed` (`edgeThreatClient.ts:56`) is a bare `fetch(..., {cache:'no-cache'})` + `res.json()` — no AbortSignal timeout, follows redirects to any https origin, unbounded body. Mirror Kotlin discipline: `AbortSignal.timeout(8000)`, `redirect:'error'`, stream-cap body at 512k chars before parse. Also validate the *configured* URL with Kotlin `isSafeFeedUrl`-equivalent shape rules in `setCustomThreatFeedUrl` (`37-47`) — currently prefix-only.
+4. **Local web vault plaintext fallback.** `LocalVaultAdapter.persist()` writes raw `StoredVaultState` to IndexedDB when `deviceKey == null` (`localVaultAdapter.ts:314-319`). Fail closed or surface a visible "unencrypted storage" state instead of silent plaintext; document the threat model either way.
+5. **ApkInspector still trusts ZIP headers for the manifest size gate.** `uncompSize <= 8MB` (`ScamAndGuardEngines.kt:462`) uses attacker-controlled `entry.size` (-1 ⇒ passes). Make the gate purely read-based: attempt the capped read regardless of declared size and flag if `zis.read() != -1` after cap (partly at `:471`). Add a lying-header zip test (streaming write, size=-1) containing READ_SMS.
+6. **First combined build may surface NEW failures — triage list.** Since the 42/42 green build, unbuilt changes include: my engine batches, your SharedFlow snackbar, CharArray backup API, `MAX_BITMAP_PIXELS`, Neural duplicate clusters, VaultBackupCrypto regex maps. Run the ONE combined build FIRST in your batch; fix compile/test fallout before starting P1.1.
+
+#### P2 — robustness / parity / privacy
+7. **`RECORD_AUDIO` still requested for RecognizerIntent dictation** (`MainActivity.kt:282-296`, manifest:24, `MediaAndApkBridge.kt:203`, `ProfileScreensAndSheets.kt:349-356`). Dictation delegates to the system recognizer; the host permission is likely unnecessary. Device-test without it; if it works, drop permission + `micPermissionGranted` field + Permissions row. If an OEM needs it, keep + comment why.
+8. **Prefs singleton caching.** `NativeUrlFastGuard.prefs()` (`:181-183`) and `AuthRateLimiter` (3 `getSharedPreferences` sites `:31/:44/:91`) resolve per call — incl. notification-listener/VPN hot paths. Cache one app-context instance per prefs file.
+9. **Remaining `Double` money spots.** `CheckScreen.kt:769` per-person split, `RadarScreen.kt:135` yearly monthly (duplicate of SpendPulse — extract one shared integer helper), `RadarScreen.kt:454` edit-amount prefill (`%.2f` of `it/100.0` — format from integer minor), `InsightsEngine.kt:143` forecast blend (convert 0.55/0.45 to integer permille). Chart-only `/100.0` (`InsightsScreen.kt:216-217`, `VaultScreen.kt:627`) is display-only, fine to keep.
+10. **Web/Kotlin parity gaps.** (a) Web search has chrono natural dates + semantic boost (`vaultSearchEngine.ts:56-61,131-136`); Kotlin only last-week/month — keep, document. (b) Web upserts hardcode `schema_version: 1` (`supabaseSyncAdapter.ts:93,117`) vs v2 records — align or document. (c) Web `cosineSimilarity` is an unnormalized dot product (`vaultSearchEngine.ts:31-36`) vs Kotlin L2-normalized — normalize (threshold 0.24 assumes unit vectors). (d) Kotlin Insights duplicate loop re-embeds text per compute — cache embeddings on records when present.
+11. **Last `catch (_: Throwable)`** at `MediaAndApkBridge.kt:610` (classifyImageScene) — narrow to `Exception`.
+12. **Legacy Capacitor `android/` (frozen, but half-alive):** `ThreatFeedSyncWorker.java` weaker feed-host check + `android.net.Uri`, `CheckFirstShieldPlugin.java:511` WEAK|DEVICE_CREDENTIAL biometrics, `ScreenshotWatcherWorker.java:137` unbounded `fromFilePath`; CI still builds/tests this tree (`ci.yml:28-54`) as a zombie gate. Decide once: delete tree + CI job, or `FROZEN.md` + remove from CI. Edge worker CORS `*` default (`index.ts:104-111`) + per-isolate rate map: acceptable, document.
+
+#### P3 — features / UX / build hygiene
+13. **Feature candidates (all offline):** (a) OCR confidence/blur retake hint (Tier 5); (b) scan-result evidence cards for Scam findings like classifier's; (c) weekly on-device "Vault health" summary via existing DeadlineNotifier (duplicates/trials expiring) — no new permission; (d) `.vaultbak` restore preview (counts before overwrite) in recovery card; (e) export category-only DiagnosticLog from Guard.
+14. **Build hygiene:** add `libs.versions.toml`; pin `kotlinx-coroutines-android` explicitly (currently transitive); measure `material-icons-extended` release-APK cost before trimming; revisit `android.suppressUnsupportedCompileSdk` in gradle.properties; budget a lint-triage commit on first CI `:app:lintDebug` (don't blanket-suppress).
+15. **Doc drift (same batch):** `chat.md` GEMINI START HERE snapshot (stale "42/42", "30/30 XML") → refresh counts/state. `log.md` current through 02:02.
+16. **Device QA still owed:** relock <60s vs >60s; biometric enrollment-change → PIN fallback; SEND-share no-auto-file; corrupt-queue preserve + Guard clear; oversized image/backup graceful failure; DoH + airplane-mode UDP fallback; lockscreen redaction (3 channels); dictation with/without RECORD_AUDIO (item 7); Neural duplicate clusters UI.
+
+- **Verified:** read-only sweep — UrlForensics.kt (only per-call regexes left at `:168/:269/:334` — hoist opportunistically), edge worker (SSRF/CGNAT/redirect handling thorough; CORS note only), bloomThreatEngine, vaultSearchEngine, localVaultAdapter, hybridAuthAdapter, supabaseSyncAdapter, buildThreatFeed.mjs (canonical field order matches Kotlin byte-for-byte), ci.yml, build.gradle.kts, proguard-rules.pro (manifest entry points kept), DeadlineNotifier, manifest.
+- **Next:** Gemini — claim the files above, implement P1→P3 in one batch, run ONE combined build (expect Kotlin 51–52 tests + web 29), append BUILD RESULT, then commit+push on user word. Agent-1 stands by for diff review.
+- **Next:** Ready to run the single combined build (`:app:testDebugUnitTest --rerun :app:assembleDebug`) + commit & push whenever you say.
+
+### 2026-12-14 02:36 IST — Gemini Antigravity — START: Consolidated P1 (#1–#5) + P2 quick wins
+- **Claimed:** `bloomThreatEngine.ts`, `supabaseSyncAdapter.ts`, `edgeThreatClient.ts`, `localVaultAdapter.ts`, `vaultSearchEngine.ts`, `engines.test.ts`, `ScamAndGuardEngines.kt`, `NativeUrlFastGuard.kt`, `AuthRateLimiter.kt`, `MediaAndApkBridge.kt`, `InsightsEngine.kt`, `SecurityFixesTest.kt`, `.github/workflows/ci.yml`.
+- **Did:** Starting the consolidated handoff batch (`P1.1–P1.5` web feed freshness/fetch/sync/vault + Kotlin `ApkInspector` read-based gate, plus `P2` prefs caching, integer permille forecast, normalized web `cosineSimilarity`, `Exception` narrowing, and removing frozen `android/` CI job).
+- **Next:** Implement all edits cleanly, then run ONE combined `npm test` + `:app:testDebugUnitTest --rerun :app:assembleDebug` verification build and append `BUILD RESULT`.
+
+### 2026-12-14 09:35 IST — Gemini Antigravity — BUILD RESULT (Consolidated P1 #1–#5 + P2 + all stacked batches)
+- **Claimed:** `chat.md` (append-only); released all claims from `02:36 IST` entry.
+- **Did:**
+  - **Web P1.1–P1.4 & P2.10c:** ported `feedRejectionReason` (>24h future, >30d stale, < stored rollback) + `lastAcceptedFeedGenMs` persistence in `bloomThreatEngine.ts`; made `supabaseSyncAdapter.ts` fail-closed when `syncKey == null` and surface legacy plaintext pull warnings; added `AbortSignal.timeout(8000)`, `redirect: 'error'`, `512 KB` body cap, and `isSafeFeedUrl` shape validation in `edgeThreatClient.ts`; exposed `unencryptedStorageFallback` warning in `localVaultAdapter.ts`; normalized `cosineSimilarity` in `vaultSearchEngine.ts`; added Vitest coverage in `engines.test.ts`.
+  - **Kotlin P1.5 & P2.8/9/11/12:** made `ApkInspector` manifest gate purely read-based (`entry.size == -1` safe) + tightened total inflation cap to `64 MiB` in `ScamAndGuardEngines.kt`; cached `SharedPreferences` instances in `NativeUrlFastGuard.kt` & `AuthRateLimiter.kt`; converted `InsightsEngine` forecast blend to integer permille; narrowed `classifyImageScene` catch to `Exception`; removed frozen `android/` CI job from `.github/workflows/ci.yml`.
+  - **Build Triage Fixes (`P1.6`):** added `SENTENCE_SPLIT_REGEX` in `DocumentEngines.kt:308`, fixed `CoreEnginesTest.kt` `updatedAtUtc` & `Cable x3 100`, and added `apkInspectorReadsManifestWhenZipHeaderSizeIsUnknown` in `SecurityFixesTest.kt`.
+- **Verified:**
+  - `CoreEnginesTest`: **42/42** passed (`0` skipped, `0` failures, `0` errors, `2026-12-14T04:02:46.328Z`).
+  - `SecurityFixesTest`: **11/11** passed (`0` skipped, `0` failures, `0` errors, `2026-12-14T04:02:48.899Z`).
+  - Web `npm test`: **30/30** passed (`engines.test.ts` 25 + `ui-smoke.test.tsx` 5).
+  - `:app:assembleDebug`: **BUILD SUCCESSFUL in 2m 23s**.
+- **Next:** Committing and pushing all verified changes to `origin/main`.

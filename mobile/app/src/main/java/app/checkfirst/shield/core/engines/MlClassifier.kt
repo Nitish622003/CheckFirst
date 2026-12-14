@@ -22,6 +22,10 @@ data class MlClassificationResult(
 )
 
 object MlClassifier {
+    // Hoisted tokenizer patterns (were Regex(...) compiled per tokenize call).
+    private val NON_TOKEN_REGEX = Regex("""[^a-z0-9₹$]+""")
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+
     private val SCAM_SAMPLES = listOf(
         "urgent kyc blocked sbi bank update pan link otp immediately suspended",
         "your hdfc account blocked 2 hrs click verify login http",
@@ -96,10 +100,10 @@ object MlClassifier {
     fun tokenize(raw: String): List<String> {
         val cleaned = raw.take(12_000)
             .lowercase(Locale.ENGLISH)
-            .replace(Regex("""[^a-z0-9₹$]+"""), " ")
+            .replace(NON_TOKEN_REGEX, " ")
             .trim()
         if (cleaned.isEmpty()) return emptyList()
-        val words = cleaned.split(Regex("""\s+""")).filter { it.length >= 2 }
+        val words = cleaned.split(WHITESPACE_REGEX).filter { it.length >= 2 }
         val tokens = ArrayList<String>(words.size * 2)
         tokens.addAll(words)
         for (i in 0 until words.size - 1) {

@@ -91,3 +91,6 @@ desktop.ini
 *.sw?
 *.png
 
+
+# Local IDE/agent tooling directory
+.continue/

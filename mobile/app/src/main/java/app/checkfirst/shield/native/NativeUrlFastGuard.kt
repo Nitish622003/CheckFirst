@@ -178,8 +178,15 @@ object NativeUrlFastGuard {
         val reason: String,
     )
 
+    @Volatile
+    private var cachedPrefs: SharedPreferences? = null
+
     fun prefs(context: Context): SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        cachedPrefs ?: synchronized(this) {
+            cachedPrefs ?: context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .also { cachedPrefs = it }
+        }
 
     fun applySecurityFlags(activity: Activity, themeId: ThemeId) {
         val flagSecure = prefs(activity).getBoolean(KEY_FLAG_SECURE, true)
@@ -325,7 +332,14 @@ object NativeUrlFastGuard {
             app.checkfirst.shield.core.utils.Formatters.parseUtcMillis(it)
         }
         // Freshness/rollback decision (residual F11, pure + unit-tested).
-        if (feedRejectionReason(incomingGenMs, storedGenMs, System.currentTimeMillis()) != null) return false
+        val feedReason = feedRejectionReason(incomingGenMs, storedGenMs, System.currentTimeMillis())
+        if (feedReason != null) {
+            app.checkfirst.shield.core.utils.DiagnosticLog.record(
+                app.checkfirst.shield.core.utils.DiagnosticCategory.FEED_REJECTED,
+                feedReason,
+            )
+            return false
+        }
 
         val canonical = buildString {
             append("{\"schemaVersion\":").append(schemaVersion)
@@ -515,6 +529,10 @@ object NativeUrlFastGuard {
         val looksJson = plain.trimStart().startsWith("[")
         if (!looksJson) {
             p.edit().putBoolean(KEY_AUTO_QUEUE_CORRUPT, true).apply()
+            app.checkfirst.shield.core.utils.DiagnosticLog.record(
+                app.checkfirst.shield.core.utils.DiagnosticCategory.QUEUE_CORRUPT,
+                "invalid_json",
+            )
             return AutoQueueDecode("[]", corrupt = true)
         }
         p.edit().putBoolean(KEY_AUTO_QUEUE_CORRUPT, false).apply()
@@ -576,13 +594,54 @@ object NativeUrlFastGuard {
         }
     }
 
+    fun clearAutoCaptureQueue(context: Context) {
+        synchronized(QUEUE_LOCK) {
+            prefs(context).edit()
+                .remove(KEY_AUTO_QUEUE)
+                .remove(KEY_AUTO_QUEUE_CORRUPT)
+                .apply()
+        }
+    }
+
+    /** Non-destructive peek (audit follow-up #3); call [popFirstAutoCaptureItem] after handling. */
+    fun peekAutoCaptureItems(context: Context): List<AutoCapturedItem> {
+        val decode = synchronized(QUEUE_LOCK) {
+            val p = prefs(context)
+            decodeAutoQueue(context, p, p.getString(KEY_AUTO_QUEUE, null))
+        }
+        if (decode.corrupt) return emptyList()
+        val nowMs = System.currentTimeMillis()
+        val arr = pruneStaleQueue(
+            runCatching { JSONArray(decode.json) }.getOrNull() ?: return emptyList(),
+            nowMs,
+        )
+        return parseQueueItems(arr)
+    }
+
+    fun popFirstAutoCaptureItem(context: Context) {
+        synchronized(QUEUE_LOCK) {
+            val p = prefs(context)
+            val decode = decodeAutoQueue(context, p, p.getString(KEY_AUTO_QUEUE, null))
+            if (decode.corrupt) return
+            val arr = pruneStaleQueue(
+                runCatching { JSONArray(decode.json) }.getOrNull() ?: return,
+                System.currentTimeMillis(),
+            )
+            val rest = JSONArray()
+            for (i in 1 until arr.length()) rest.put(arr.get(i))
+            if (rest.length() == 0) {
+                p.edit().putString(KEY_AUTO_QUEUE, "[]").apply()
+            } else {
+                val sealed = runCatching { KeystoreEnvelope.seal(rest.toString()) }.getOrNull() ?: return
+                p.edit().putString(KEY_AUTO_QUEUE, sealed).apply()
+            }
+        }
+    }
+
     fun drainAutoCaptureItems(context: Context): List<AutoCapturedItem> {
         val decode = synchronized(QUEUE_LOCK) {
             val p = prefs(context)
             val current = decodeAutoQueue(context, p, p.getString(KEY_AUTO_QUEUE, null))
-            // Corrupt payload stays put (F12) until the user clears it in Guard;
-            // healthy queues are cleared + sealed-empty bookkeeping replaced by
-            // the legacy "[]" sentinel below (next append re-seals properly).
             if (!current.corrupt) {
                 p.edit().putString(KEY_AUTO_QUEUE, "[]").apply()
             }
@@ -594,6 +653,10 @@ object NativeUrlFastGuard {
             runCatching { JSONArray(decode.json) }.getOrNull() ?: return emptyList(),
             nowMs,
         )
+        return parseQueueItems(arr)
+    }
+
+    private fun parseQueueItems(arr: JSONArray): List<AutoCapturedItem> {
         val out = mutableListOf<AutoCapturedItem>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue

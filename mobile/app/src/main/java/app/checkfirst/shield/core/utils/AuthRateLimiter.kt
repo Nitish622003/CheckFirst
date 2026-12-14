@@ -27,8 +27,18 @@ object AuthRateLimiter {
 
     private data class Stored(var failedCount: Int = 0, var lockoutTier: Int = 0, var lockedUntilMs: Long = 0L)
 
+    @Volatile
+    private var cachedPrefs: android.content.SharedPreferences? = null
+
+    private fun prefs(context: Context): android.content.SharedPreferences =
+        cachedPrefs ?: synchronized(this) {
+            cachedPrefs ?: context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .also { cachedPrefs = it }
+        }
+
     private fun read(context: Context, scope: String): Stored {
-        val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val p = prefs(context)
         val key = "rl.$scope"
         return Stored(
             failedCount = p.getInt("$key.failed", 0),
@@ -41,7 +51,7 @@ object AuthRateLimiter {
         val key = "rl.$scope"
         // commit() (not apply()) — limiter state must survive process death
         // immediately (audit P2-5); writes are rare. Best-effort: ignore result.
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        prefs(context).edit()
             .putInt("$key.failed", rec.failedCount)
             .putInt("$key.tier", rec.lockoutTier)
             .putLong("$key.lockedUntil", rec.lockedUntilMs)
@@ -88,7 +98,7 @@ object AuthRateLimiter {
 
     fun reset(context: Context, scope: String = PIN_SCOPE) {
         val key = "rl.$scope"
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        prefs(context).edit()
             .remove("$key.failed").remove("$key.tier").remove("$key.lockedUntil")
             .commit()
     }

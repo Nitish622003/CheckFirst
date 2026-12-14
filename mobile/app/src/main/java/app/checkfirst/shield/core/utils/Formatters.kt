@@ -13,11 +13,50 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.roundToLong
 
 object Formatters {
     private val SHORT_DATE_FMT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(ZoneOffset.UTC)
+
+    // Hoisted pattern vals (was Regex(...) compiled per call).
+    private val NON_NUMERIC_STRIP_REGEX = Regex("""[^\d.,-]""")
+    private val INR_CURRENCY_REGEX = Regex("""[₹]|\bINR\b|\bRs\.?(?=\s*\d|\b)""", RegexOption.IGNORE_CASE)
+    private val EUR_CURRENCY_REGEX = Regex("""[€]|\bEUR\b""", RegexOption.IGNORE_CASE)
+    private val GBP_CURRENCY_REGEX = Regex("""[£]|\bGBP\b""", RegexOption.IGNORE_CASE)
+    private val USD_CURRENCY_REGEX = Regex("""[$]|\bUSD\b""", RegexOption.IGNORE_CASE)
+    private val MERCHANT_PREFIX_REGEX = Regex("""^(?:from|sender|subject|merchant)\s*:\s*""", RegexOption.IGNORE_CASE)
+    private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
+    private val GSTIN_REGEX = Regex("""\bGSTIN[:\s]*\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b""", RegexOption.IGNORE_CASE)
+    private val GSTIN_BARE_REGEX = Regex("""\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b""", RegexOption.IGNORE_CASE)
+    private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
+
+    // parseFlexibleDate patterns (were Regex(...) compiled per call; the
+    // weekday table is also hoisted out of the per-call allocation).
+    private val DATE_WHITESPACE_REGEX = Regex("""\s+""")
+    private val ORDINAL_SUFFIX_REGEX = Regex("""(\d)(?:st|nd|rd|th)\b""", RegexOption.IGNORE_CASE)
+    private val MONTH_ABBREV_DOT_REGEX = Regex("""\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.""", RegexOption.IGNORE_CASE)
+    private val RELATIVE_DURATION_REGEX = Regex("""\b(?:in|within|after)\s+(\d{1,3})\s*(days?|weeks?|months?)\b""", RegexOption.IGNORE_CASE)
+    private val WEEKDAY_RELATIVE_REGEX = Regex("""\b(?:(next|this|coming)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
+    private val EXPLICIT_YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
+    private val BARE_DAY_MONTH_REGEX = Regex("""^(\d{1,2})[/-](\d{1,2})$""")
+    private val DATE_FORMATS: List<DateTimeFormatter> = listOf(
+        DateTimeFormatter.ISO_LOCAL_DATE,
+        DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("MMM d yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("MMMM d yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.ENGLISH),
+    )
+    private val WEEKDAY_NAMES: Map<String, DayOfWeek> = mapOf(
+        "monday" to DayOfWeek.MONDAY, "tuesday" to DayOfWeek.TUESDAY,
+        "wednesday" to DayOfWeek.WEDNESDAY, "thursday" to DayOfWeek.THURSDAY,
+        "friday" to DayOfWeek.FRIDAY, "saturday" to DayOfWeek.SATURDAY,
+        "sunday" to DayOfWeek.SUNDAY,
+    )
 
     fun newId(): String = UUID.randomUUID().toString()
 
@@ -55,10 +94,10 @@ object Formatters {
 
     fun detectCurrencySymbol(text: String): String {
         return when {
-            Regex("""[₹]|\bINR\b|\bRs\.?(?=\s*\d|\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "INR"
-            Regex("""[€]|\bEUR\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "EUR"
-            Regex("""[£]|\bGBP\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "GBP"
-            Regex("""[$]|\bUSD\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "USD"
+            INR_CURRENCY_REGEX.containsMatchIn(text) -> "INR"
+            EUR_CURRENCY_REGEX.containsMatchIn(text) -> "EUR"
+            GBP_CURRENCY_REGEX.containsMatchIn(text) -> "GBP"
+            USD_CURRENCY_REGEX.containsMatchIn(text) -> "USD"
             else -> "INR"
         }
     }
@@ -84,7 +123,7 @@ object Formatters {
     }
 
     fun parseAmountToMinor(raw: String): Long? {
-        val stripped = repairOcrNumericToken(raw).replace(Regex("""[^\d.,-]"""), "").trim()
+        val stripped = repairOcrNumericToken(raw).replace(NON_NUMERIC_STRIP_REGEX, "").trim()
         if (stripped.isEmpty() || stripped == "-") return null
         val cleaned = when {
             stripped.contains(',') && stripped.contains('.') -> {
@@ -104,12 +143,33 @@ object Formatters {
             }
             else -> stripped
         }
-        val d = cleaned.toDoubleOrNull() ?: return null
-        return (d * 100.0).roundToLong()
+        return decimalStringToMinor(cleaned)
+    }
+
+    /**
+     * Exact integer-string decimal → minor conversion (was `(d * 100.0).roundToLong()`):
+     * splits on the single remaining `.`, pads/truncates the fraction to exactly
+     * 2 digits (truncation matches the old rounding behavior for ≤2-digit inputs
+     * and is deterministic for longer OCR noise), and rejects anything that is
+     * not digits with an optional leading `-`. No floating point anywhere.
+     */
+    private fun decimalStringToMinor(cleaned: String): Long? {
+        if (cleaned.isEmpty() || cleaned == "-") return null
+        val negative = cleaned.startsWith('-')
+        val unsigned = if (negative) cleaned.substring(1) else cleaned
+        if (unsigned.isEmpty() || unsigned.count { it == '.' } > 1) return null
+        val intPart = unsigned.substringBefore('.')
+        val fracPart = unsigned.substringAfter('.', "")
+        if (intPart.isEmpty() && fracPart.isEmpty()) return null
+        if (intPart.isNotEmpty() && !intPart.all { it.isDigit() }) return null
+        if (!fracPart.all { it.isDigit() }) return null
+        val major = intPart.toLongOrNull() ?: 0L
+        val minorPart = fracPart.padEnd(2, '0').take(2).toLongOrNull() ?: 0L
+        val total = major * 100L + minorPart
+        return if (negative) -total else total
     }
 
     fun formatMinorCurrency(minor: Long, currency: String = "INR"): String {
-        val major = minor / 100.0
         val sym = when (currency.uppercase(Locale.ENGLISH)) {
             "USD" -> "$"
             "EUR" -> "€"
@@ -121,22 +181,30 @@ object Formatters {
         } else {
             Locale.US
         }
+        // Integer-only formatting: group the major part with a locale
+        // NumberFormat over the Long major value (no Double division), and
+        // append the exact two-digit minor part only when nonzero.
+        val negative = minor < 0L
+        val absMinor = if (negative) -minor else minor
+        val major = absMinor / 100L
+        val cents = (absMinor % 100L).toInt()
         val nf = NumberFormat.getNumberInstance(locale)
-        val hasCents = minor % 100L != 0L
-        nf.minimumFractionDigits = if (hasCents) 2 else 0
-        nf.maximumFractionDigits = if (hasCents) 2 else 0
-        return "$sym${nf.format(major)}"
+        nf.minimumFractionDigits = 0
+        nf.maximumFractionDigits = 0
+        val groupedMajor = nf.format(major)
+        val centsText = if (cents == 0) "" else ".%02d".format(Locale.US, cents)
+        return "${if (negative) "-" else ""}$sym$groupedMajor$centsText"
     }
 
     fun formatCleanMerchant(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         val cleaned = raw
-            .replace(Regex("""^(?:from|sender|subject|merchant)\s*:\s*""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""<[^>]+>"""), "")
+            .replace(MERCHANT_PREFIX_REGEX, "")
+            .replace(HTML_TAG_REGEX, "")
             .trim()
         val noNoise = cleaned
-            .replace(Regex("""\bGSTIN[:\s]*\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s{2,}"""), " ")
+            .replace(GSTIN_REGEX, "")
+            .replace(MULTI_SPACE_REGEX, " ")
             .trim()
         val capped = if (noNoise.length > 36) noNoise.take(35).trimEnd() + "…" else noNoise
         return capped
@@ -166,7 +234,7 @@ object Formatters {
 
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val gstinIdx = lines.indexOfFirst {
-            Regex("""\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b""").containsMatchIn(it)
+            GSTIN_BARE_REGEX.containsMatchIn(it)
         }
         if (gstinIdx > 0) {
             val prev = formatCleanMerchant(lines[gstinIdx - 1].substringBefore('|'))
@@ -193,9 +261,9 @@ object Formatters {
     fun parseFlexibleDate(raw: String, refDate: LocalDate = LocalDate.now(ZoneOffset.UTC)): LocalDate? {
         // Normalize: collapse whitespace, strip ordinals (15th → 15), drop a
         // trailing period/comma, and fold dotted month abbreviations.
-        var cleaned = raw.trim().replace(Regex("""\s+"""), " ")
-        cleaned = Regex("""(\d)(?:st|nd|rd|th)\b""", RegexOption.IGNORE_CASE).replace(cleaned) { it.groupValues[1] }
-        cleaned = cleaned.replace(Regex("""\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.""", RegexOption.IGNORE_CASE)) { it.groupValues[1] }
+        var cleaned = raw.trim().replace(DATE_WHITESPACE_REGEX, " ")
+        cleaned = ORDINAL_SUFFIX_REGEX.replace(cleaned) { it.groupValues[1] }
+        cleaned = MONTH_ABBREV_DOT_REGEX.replace(cleaned) { it.groupValues[1] }
         cleaned = cleaned.trimEnd('.', ',').trim()
         if (cleaned.isEmpty()) return null
         val low = cleaned.lowercase(Locale.ENGLISH)
@@ -204,7 +272,7 @@ object Formatters {
         if (low == "today") return refDate
 
         // Relative durations: "in 5 days", "within 10 days", "after 2 weeks".
-        Regex("""\b(?:in|within|after)\s+(\d{1,3})\s*(days?|weeks?|months?)\b""", RegexOption.IGNORE_CASE)
+        RELATIVE_DURATION_REGEX
             .find(low)?.let { m ->
                 val n = m.groupValues[1].toLongOrNull() ?: return@let
                 val unit = m.groupValues[2]
@@ -216,15 +284,9 @@ object Formatters {
             }
 
         // Weekday-relative: "next Monday" / "this Friday" / bare "on Tuesday".
-        val weekdayNames = mapOf(
-            "monday" to DayOfWeek.MONDAY, "tuesday" to DayOfWeek.TUESDAY,
-            "wednesday" to DayOfWeek.WEDNESDAY, "thursday" to DayOfWeek.THURSDAY,
-            "friday" to DayOfWeek.FRIDAY, "saturday" to DayOfWeek.SATURDAY,
-            "sunday" to DayOfWeek.SUNDAY,
-        )
-        Regex("""\b(?:(next|this|coming)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
+        WEEKDAY_RELATIVE_REGEX
             .find(low)?.let { m ->
-                val dow = weekdayNames[m.groupValues[2]] ?: return@let
+                val dow = WEEKDAY_NAMES[m.groupValues[2]] ?: return@let
                 val prefix = m.groupValues[1]
                 val nextOccurrence = refDate.with(TemporalAdjusters.nextOrSame(dow))
                 return when (prefix) {
@@ -237,29 +299,17 @@ object Formatters {
         // Month-day without year ("15 Dec", "Dec 15"): next occurrence.
         parseMonthDayNoYear(cleaned, refDate)?.let { return it }
 
-        val fmts = listOf(
-            DateTimeFormatter.ISO_LOCAL_DATE,
-            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("MMM d yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("MMMM d yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("yyyy/MM/dd", Locale.ENGLISH),
-        )
-        for (fmt in fmts) {
+        for (fmt in DATE_FORMATS) {
             val parsed = runCatching { LocalDate.parse(cleaned, fmt) }.getOrNull() ?: continue
             // Plausibility: reject wild OCR years unless a 4-digit year was printed.
-            val explicitYear = Regex("""\b(19|20)\d{2}\b""").containsMatchIn(cleaned)
+            val explicitYear = EXPLICIT_YEAR_REGEX.containsMatchIn(cleaned)
             val daysFromRef = kotlin.math.abs(ChronoUnit.DAYS.between(refDate, parsed))
             if (!explicitYear && daysFromRef > 800L) continue
             return parsed
         }
 
         // Bare dd/MM (no year): day-first (Indian convention), next occurrence.
-        Regex("""^(\d{1,2})[/-](\d{1,2})$""").matchEntire(cleaned)?.let { m ->
+        BARE_DAY_MONTH_REGEX.matchEntire(cleaned)?.let { m ->
             val d = m.groupValues[1].toIntOrNull() ?: return@let
             val mo = m.groupValues[2].toIntOrNull() ?: return@let
             val candidate = runCatching { MonthDay.of(mo, d).atYear(refDate.year) }.getOrNull() ?: return@let

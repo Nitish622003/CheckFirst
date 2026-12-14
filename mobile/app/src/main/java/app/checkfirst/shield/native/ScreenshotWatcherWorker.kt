@@ -79,7 +79,9 @@ class ScreenshotWatcherWorker(
 
     override fun doWork(): Result {
         val ctx = applicationContext
-        if (!hasMediaPermission(ctx)) return Result.success()
+        if (!hasMediaPermission(ctx) || !NativeUrlFastGuard.prefs(ctx).getBoolean(NativeUrlFastGuard.KEY_SCREENSHOT_WATCHER, false)) {
+            return Result.success()
+        }
 
         val prefs = NativeUrlFastGuard.prefs(ctx)
         val nowSec = System.currentTimeMillis() / 1000L
@@ -103,7 +105,7 @@ class ScreenshotWatcherWorker(
                     projection,
                     "${MediaStore.Images.Media.DATE_ADDED} > ?",
                     arrayOf(lastSeenSec.toString()),
-                    "${MediaStore.Images.Media.DATE_ADDED} ASC",
+                    "${MediaStore.Images.Media.DATE_ADDED} ASC, ${MediaStore.Images.Media._ID} ASC",
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)

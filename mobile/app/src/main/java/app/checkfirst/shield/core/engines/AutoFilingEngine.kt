@@ -31,46 +31,58 @@ object AutoFilingEngine {
         RegexOption.IGNORE_CASE,
     )
 
-    fun inferDocTypeFromText(text: String, kind: CheckKind): DocType {
+    // Hoisted hint patterns (were Regex(...) compiled per call).
+    private val TICKET_HINT_REGEX = Regex("""\b(pnr|irctc|flight|boarding\s+pass|train|express|seat\s+\d+|departure|ticket)\b""", RegexOption.IGNORE_CASE)
+    private val BILL_CONTEXT_HINT_REGEX = Regex("""\b(subtotal|gst|service\s+charge|electricity|consumer\s*#|water\s+bill|broadband)\b""", RegexOption.IGNORE_CASE)
+    private val UTILITY_HINT_REGEX = Regex("""\b(electricity|broadband|utility|rent|gas\s+bill|water\s+bill)\b""", RegexOption.IGNORE_CASE)
+    private val CONTRACT_HINT_REGEX = Regex("""\b(lease|agreement|terms|membership|cancellation|warranty|subscription|trial)\b""", RegexOption.IGNORE_CASE)
+    private val RECEIPT_HINT_REGEX = Regex("""\b(order\s*#|invoice|receipt|paid|warranty|delivered)\b""", RegexOption.IGNORE_CASE)
+    private val SUBJECT_PREFIX_REGEX = Regex("""^Subject:\s*""", RegexOption.IGNORE_CASE)
+    private val URL_LINE_PREFIX_REGEX = Regex("""^https?://""", RegexOption.IGNORE_CASE)
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+
+    fun inferDocTypeFromText(text: String, kind: CheckKind): DocType =
+        inferDocTypeFromText(text, kind, DocumentClassifier.classify(text))
+
+    /** Classification-taking overload: avoids re-classifying when the caller already did. */
+    internal fun inferDocTypeFromText(text: String, kind: CheckKind, classification: DocumentClassification): DocType {
         // Evidence-gated: classifier decides first, legacy hints only narrow
         // WITHIN a bill (utility bill vs receipt). kind==BILL_MATH alone no
         // longer forces RECEIPT — that misfiled posters as bills.
-        val classification = DocumentClassifier.classify(text)
         if (classification.isConfident) return classification.toDocType()
 
-        if (Regex("""\b(pnr|irctc|flight|boarding\s+pass|train|express|seat\s+\d+|departure|ticket)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+        if (TICKET_HINT_REGEX.containsMatchIn(text)) {
             return DocType.TICKET
         }
         if (classification.kind == DetectedContentKind.BILL_OR_RECEIPT ||
-            Regex("""\b(subtotal|gst|service\s+charge|electricity|consumer\s*#|water\s+bill|broadband)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            BILL_CONTEXT_HINT_REGEX.containsMatchIn(text)
         ) {
-            return if (Regex("""\b(electricity|broadband|utility|rent|gas\s+bill|water\s+bill)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            return if (UTILITY_HINT_REGEX.containsMatchIn(text)) {
                 DocType.BILL
             } else {
                 DocType.RECEIPT
             }
         }
-        if (kind == CheckKind.FINE_PRINT ||
-            Regex("""\b(lease|agreement|terms|membership|cancellation|warranty|subscription|trial)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
-        ) {
+        if (kind == CheckKind.FINE_PRINT || CONTRACT_HINT_REGEX.containsMatchIn(text)) {
             return DocType.CONTRACT
         }
         if (kind == CheckKind.CARE) return DocType.OTHER
-        if (Regex("""\b(order\s*#|invoice|receipt|paid|warranty|delivered)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+        if (RECEIPT_HINT_REGEX.containsMatchIn(text)) {
             return DocType.RECEIPT
         }
         return DocType.MESSAGE
     }
 
     fun extractSmartTitle(text: String, fallback: String = "Captured Item"): String {
-        val line = text.lines()
-            .map { it.trim().replace(Regex("""^Subject:\s*""", RegexOption.IGNORE_CASE), "") }
-            .firstOrNull { it.length >= 4 && !Regex("""^https?://""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+        // Sequence: stops at the first usable line instead of mapping all lines.
+        val line = text.lines().asSequence()
+            .map { it.trim().replace(SUBJECT_PREFIX_REGEX, "") }
+            .firstOrNull { it.length >= 4 && !URL_LINE_PREFIX_REGEX.containsMatchIn(it) }
         return truncateAtWord(line ?: fallback, 56)
     }
 
     fun truncateAtWord(raw: String, maxLen: Int = 52): String {
-        val clean = raw.trim().replace(Regex("\\s+"), " ")
+        val clean = raw.trim().replace(WHITESPACE_REGEX, " ")
         if (clean.length <= maxLen) return clean
         val cut = clean.substring(0, maxLen)
         val lastSpace = cut.lastIndexOf(' ')
@@ -80,7 +92,9 @@ object AutoFilingEngine {
 
     fun shouldAutoFileAnalysis(text: String, report: AnalysisReport): AutoFileDecision {
         val classification = DocumentClassifier.classify(text)
-        val docType = inferDocTypeFromText(text, report.kind)
+        // Reuses the classification above (inferDocTypeFromText previously
+        // re-classified the same text internally — double regex sweep).
+        val docType = inferDocTypeFromText(text, report.kind, classification)
         val title = extractSmartTitle(text, report.headline)
         val looksTransactional = RECEIPT_OR_BILL_KEYWORDS.containsMatchIn(text)
 
@@ -135,7 +149,7 @@ object AutoFilingEngine {
 
     fun hasMatchingDocument(existing: List<DocumentRecord>, text: String, sourceTag: String? = null): Boolean {
         if (!sourceTag.isNullOrBlank() && existing.any { d -> d.tags.any { it == sourceTag } }) return true
-        fun norm(s: String) = s.trim().replace(Regex("\\s+"), " ").take(160).lowercase()
+        fun norm(s: String) = s.trim().replace(WHITESPACE_REGEX, " ").take(160).lowercase()
         val normalized = norm(text)
         if (normalized.length < 16) return false
         return existing.any { norm(it.rawText) == normalized }
@@ -218,7 +232,7 @@ object AutoFilingEngine {
             score = report.score,
             headline = report.headline,
             summary = report.summary,
-            snippet = text.trim().replace(Regex("\\s+"), " ").take(120),
+            snippet = text.trim().replace(WHITESPACE_REGEX, " ").take(120),
             fullText = text.trim().take(20_000),
             analyzedAtUtc = report.analyzedAtUtc,
         )

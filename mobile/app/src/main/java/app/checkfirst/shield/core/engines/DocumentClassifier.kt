@@ -134,11 +134,18 @@ object DocumentClassifier {
     )
     private val CARE_CUE_CS = Regex("""\b(?:OD|HS|AC|PC)\b""")
 
+    // Hoisted patterns (were Regex(...) compiled per snippet/classify call).
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+    private val TOTALISH_LINE_REGEX = Regex(
+        """\b(?:grand\s*total|total|subtotal|amount\s*payable|balance\s*due|cgst|sgst|igst|gst|tax|discount|coupon|service\s*charge)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun snippet(text: String, match: MatchResult?, maxLen: Int = 72): String {
         if (match == null) return ""
         val start = match.range.first.coerceAtLeast(0)
         val end = (match.range.last + 1).coerceAtMost(text.length)
-        val raw = text.substring(start, end).replace(Regex("""\s+"""), " ").trim()
+        val raw = text.substring(start, end).replace(WHITESPACE_REGEX, " ").trim()
         return if (raw.length > maxLen) raw.take(maxLen - 1) + "…" else raw
     }
 
@@ -154,17 +161,26 @@ object DocumentClassifier {
         val priceLines = lines.filter { PRICE_LINE.containsMatchIn(it) }
         val priceLineCount = priceLines.size
 
-        val totalish = Regex(
-            """\b(?:grand\s*total|total|subtotal|amount\s*payable|balance\s*due|cgst|sgst|igst|gst|tax|discount|coupon|service\s*charge)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        val itemLines = priceLines.filter { !totalish.containsMatchIn(it) }
+        val itemLines = priceLines.filter { !TOTALISH_LINE_REGEX.containsMatchIn(it) }
         val qtyLines = lines.count { QUANTITY_LINE.containsMatchIn(it) }
         val itemLineCount = itemLines.size + qtyLines
 
-        val billTotalMatches = BILL_TOTAL_CUE.findAll(text).toList()
-        val billTaxMatches = BILL_TAX_CUE.findAll(text).toList()
-        val billTotalCueCount = billTotalMatches.size
+        // Bounded match capture: counts stay exact (they are stored on the
+        // result and gate confidence), but only the first match of each cue
+        // is retained for evidence. A "total total total..." payload no
+        // longer materializes a MatchResult list per cue.
+        var billTotalCueCount = 0
+        var firstBillTotalMatch: MatchResult? = null
+        for (m in BILL_TOTAL_CUE.findAll(text)) {
+            billTotalCueCount++
+            if (firstBillTotalMatch == null) firstBillTotalMatch = m
+        }
+        var billTaxMatchCount = 0
+        var firstBillTaxMatch: MatchResult? = null
+        for (m in BILL_TAX_CUE.findAll(text)) {
+            billTaxMatchCount++
+            if (firstBillTaxMatch == null) firstBillTaxMatch = m
+        }
 
         val scam = SCAM_CUE.find(text)
         val lure = SCAM_LURE.find(text)
@@ -173,9 +189,21 @@ object DocumentClassifier {
         val eventPrice = EVENT_PRICE_CUE.find(text)
         val fine = FINE_PRINT_CUE.find(text)
         val legal = LEGAL_CUE.find(text)
-        val careCi = CARE_CUE_CI.findAll(text).toList()
-        val careCs = CARE_CUE_CS.findAll(text).toList()
-        val careCount = careCi.size + careCs.size
+        // Care cues: exact count preserved (evidence weight uses it), only
+        // the first match of each list retained for the snippet.
+        var careCiCount = 0
+        var firstCareCi: MatchResult? = null
+        for (m in CARE_CUE_CI.findAll(text)) {
+            careCiCount++
+            if (firstCareCi == null) firstCareCi = m
+        }
+        var careCsCount = 0
+        var firstCareCs: MatchResult? = null
+        for (m in CARE_CUE_CS.findAll(text)) {
+            careCsCount++
+            if (firstCareCs == null) firstCareCs = m
+        }
+        val careCount = careCiCount + careCsCount
         val dateCue = DATE_CUE.find(text)
         val timeCue = TIME_CUE.find(text)
 
@@ -199,7 +227,7 @@ object DocumentClassifier {
         if (careCount >= 2) {
             evidence += ClassificationEvidence(
                 "Prescription / care cues ($careCount)",
-                snippet(text, careCi.firstOrNull() ?: careCs.firstOrNull()),
+                snippet(text, firstCareCi ?: firstCareCs),
                 3 + careCount,
             )
             return DocumentClassification(
@@ -248,11 +276,11 @@ object DocumentClassifier {
         // Bill gate (the accuracy fix): require a total/tax/invoice cue AND
         // at least 2 item-like lines. Prices alone are NOT a bill.
         val invoiceWord = INVOICE_WORD.find(text)
-        val billGate = (billTotalCueCount >= 1 || billTaxMatches.isNotEmpty() || invoiceWord != null) && itemLineCount >= 2
+        val billGate = (billTotalCueCount >= 1 || billTaxMatchCount >= 1 || invoiceWord != null) && itemLineCount >= 2
         if (billGate) {
-            billTotalMatches.firstOrNull()?.let {
+            firstBillTotalMatch?.let {
                 evidence += ClassificationEvidence("Bill total cue", snippet(text, it), 4)
-            } ?: billTaxMatches.firstOrNull()?.let {
+            } ?: firstBillTaxMatch?.let {
                 evidence += ClassificationEvidence("Tax cue", snippet(text, it), 3)
             } ?: invoiceWord?.let {
                 evidence += ClassificationEvidence("Invoice / receipt cue", snippet(text, it), 3)
@@ -291,7 +319,7 @@ object DocumentClassifier {
         if (text.length > 260) {
             evidence += ClassificationEvidence(
                 "Long-form text (${text.length} chars)",
-                text.take(72).replace(Regex("""\s+"""), " "),
+                text.take(72).replace(WHITESPACE_REGEX, " "),
                 1,
             )
             return DocumentClassification(
@@ -332,7 +360,7 @@ object DocumentClassifier {
         } else {
             evidence += ClassificationEvidence(
                 "No strong document cues",
-                text.take(72).replace(Regex("""\s+"""), " "),
+                text.take(72).replace(WHITESPACE_REGEX, " "),
                 1,
             )
         }

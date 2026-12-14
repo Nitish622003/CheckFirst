@@ -34,10 +34,27 @@ export function getConfiguredThreatFeedUrl(): string | null {
   return null;
 }
 
+const MAX_FEED_BODY_CHARS = 512 * 1024;
+
+/** Mirrors Kotlin NativeUrlFastGuard.isSafeFeedUrl: HTTPS, no userinfo/fragment/IP/localhost. */
+export function isSafeFeedUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== 'https:') return false;
+    if (u.username || u.password || u.hash) return false;
+    const host = u.hostname.toLowerCase();
+    if (!host || host === 'localhost' || !host.includes('.')) return false;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function setCustomThreatFeedUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
-  if (trimmed && !/^https:\/\//i.test(trimmed)) {
-    throw new Error('Threat feed URL must start with https://');
+  if (trimmed && !isSafeFeedUrl(trimmed)) {
+    throw new Error('Threat feed URL must be a public https:// host (no IP, localhost, or credentials).');
   }
   if (typeof window !== 'undefined' && window.localStorage) {
     if (trimmed) window.localStorage.setItem(STORAGE_FEED_URL_KEY, trimmed);
@@ -53,9 +70,17 @@ export async function syncLocalThreatFeed(publicKeyB64: string): Promise<{ loade
   try {
     const configured = getConfiguredThreatFeedUrl();
     const endpoint = configured ?? (EDGE_API_URL ? `${EDGE_API_URL.replace(/\/$/, '')}/threat-feed.json` : '/threat-feed.json');
-    const res = await fetch(endpoint, { cache: 'no-cache' });
+    const res = await fetch(endpoint, {
+      cache: 'no-cache',
+      redirect: 'error',
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(8000) : undefined,
+    });
     if (!res.ok) return { loaded: false, domains: 0, verified: false };
-    const feed = (await res.json()) as SignedThreatFeed;
+    const rawBody = await res.text();
+    if (rawBody.length > MAX_FEED_BODY_CHARS) {
+      return { loaded: false, domains: 0, verified: false };
+    }
+    const feed = JSON.parse(rawBody) as SignedThreatFeed;
 
     const verified = await verifyThreatFeedSignature(feed, publicKeyB64);
     if (!verified) {

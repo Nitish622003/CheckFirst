@@ -16,6 +16,7 @@ import app.checkfirst.shield.core.domain.RiskLevel
 import app.checkfirst.shield.core.domain.ThemeId
 import app.checkfirst.shield.core.domain.UserTrustLists
 import app.checkfirst.shield.core.utils.Formatters
+import app.checkfirst.shield.native.ThreatFeedSyncWorker
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -591,5 +592,182 @@ class CoreEnginesTest {
         assertTrue("Expected forecastNextMonthMinor > 0", summary.forecastNextMonthMinor > 0L)
         assertTrue("Expected Laptop Repair Z-score outlier", summary.outliers.any { it.docId == "o4" && it.zScore >= 1.6 })
         assertTrue(summary.insights.any { it.title.contains("Outlier", ignoreCase = true) })
+    }
+
+    @Test
+    fun integerMoneyParsingHandlesIndianGroupingDecimalsAndNegatives() {
+        // US grouping + explicit cents.
+        assertEquals(124500L, Formatters.parseAmountToMinor("1,245.00"))
+        assertEquals(124550L, Formatters.parseAmountToMinor("1,245.50"))
+        assertEquals(100L, Formatters.parseAmountToMinor("1.00"))
+        assertEquals(100L, Formatters.parseAmountToMinor("1"))
+        assertEquals(50L, Formatters.parseAmountToMinor("0.5"))
+        assertEquals(5L, Formatters.parseAmountToMinor("0.05"))
+        // Indian lakh grouping (commas are value-neutral grouping here).
+        assertEquals(12450000L, Formatters.parseAmountToMinor("1,24,500"))
+        assertEquals(10000000L, Formatters.parseAmountToMinor("1,00,000.00"))
+        // European decimal comma (single comma + 1-2 digit tail = decimal sep).
+        assertEquals(124550L, Formatters.parseAmountToMinor("1245,50"))
+        assertEquals(125L, Formatters.parseAmountToMinor("1,25"))
+        // Both separators: last one wins as decimal separator.
+        assertEquals(124550L, Formatters.parseAmountToMinor("1.245,50"))
+        assertEquals(124550L, Formatters.parseAmountToMinor("1,245.50"))
+        // Negatives and OCR-repaired tokens.
+        assertEquals(-250L, Formatters.parseAmountToMinor("-2.50"))
+        assertEquals(12300L, Formatters.parseAmountToMinor("1Z3"))
+        assertEquals(100000L, Formatters.parseAmountToMinor("₹1,000"))
+        // Rejections: empty/garbage/multiple decimals keep returning null.
+        assertEquals(null, Formatters.parseAmountToMinor(""))
+        assertEquals(null, Formatters.parseAmountToMinor("-"))
+        assertEquals(null, Formatters.parseAmountToMinor("abc"))
+        assertEquals(null, Formatters.parseAmountToMinor("1.2.3"))
+        assertEquals(null, Formatters.parseAmountToMinor("--5"))
+    }
+
+    @Test
+    fun integerMoneyFormattingSuppressesZeroCentsAndGroupsMajor() {
+        // Zero-cents form omits the fraction (matches previous behavior).
+        assertEquals("₹1,245", Formatters.formatMinorCurrency(124500L, "INR"))
+        assertEquals("₹0", Formatters.formatMinorCurrency(0L, "INR"))
+        // Non-zero cents are exact two digits, no floating point drift.
+        assertEquals("₹1,245.50", Formatters.formatMinorCurrency(124550L, "INR"))
+        assertEquals("₹0.05", Formatters.formatMinorCurrency(5L, "INR"))
+        assertEquals("$1,245.50", Formatters.formatMinorCurrency(124550L, "USD"))
+        assertEquals("-₹2.50", Formatters.formatMinorCurrency(-250L, "INR"))
+        // Round-trip: format (strip symbol/grouping via parser) == original minor.
+        for (minor in listOf(0L, 5L, 50L, 105L, 124550L, 12450000L, -250L)) {
+            val formatted = Formatters.formatMinorCurrency(minor, "INR")
+            assertEquals(minor, Formatters.parseAmountToMinor(formatted))
+        }
+    }
+
+    @Test
+    fun vaultSearchFindsBodyOnlyTokenCaseInsensitively() {
+        // Regression guard for the lazy raw-text scan (no full lowercasing):
+        // token appears only in rawText, uppercased there.
+        val now = Formatters.nowUtcIso()
+        val docs = listOf(
+            DocumentRecord("b1", DocType.BILL, "Cafe Invoice", null, "Paid towards TURTLE membership plan total 500", createdAtUtc = now, updatedAtUtc = now),
+            DocumentRecord("b2", DocType.BILL, "Other Invoice", null, "Nothing relevant here", createdAtUtc = now, updatedAtUtc = now),
+        )
+        val hits = VaultSearchEngine.search(docs, "turtle")
+        assertEquals(listOf("b1"), hits.map { it.document.id })
+    }
+
+    @Test
+    fun neuralHybridCapsOversizedInputWithoutChangingVerdict() {
+        val scam = "URGENT: Your KYC is suspended! Share OTP immediately or install AnyDesk at http://hdfc-kyc.xyz"
+        val oversized = scam.repeat(600) // ~58k chars, beyond the 40k feature cap
+        val prediction = NeuralHybridEngine.classifyIntent(oversized)
+        assertEquals(NeuralIntent.SCAM_PHISHING, prediction.primaryIntent)
+        assertTrue(prediction.scamProbability >= 0.70f)
+        // Embedding of oversized text equals embedding of its capped head.
+        val longText = "spice garden bistro invoice ".repeat(3000)
+        val embLong = NeuralHybridEngine.embedText(longText)
+        val embCapped = NeuralHybridEngine.embedText(longText.take(40_000))
+        assertTrue(embLong.contentEquals(embCapped))
+    }
+
+    @Test
+    fun threatFeedUrlValidationRejectsSpoofsAndNonHttps() {
+        assertTrue(ThreatFeedSyncWorker.isSafeFeedUrl("https://feeds.example.com/threat-feed.json"))
+        assertTrue(ThreatFeedSyncWorker.isSafeFeedUrl("https://feeds.example.com:443/feed.json?src=ci#frag"))
+        assertTrue(ThreatFeedSyncWorker.isSafeFeedUrl("HTTPS://FEEDS.EXAMPLE.COM/feed.json"))
+        assertFalse(ThreatFeedSyncWorker.isSafeFeedUrl("http://feeds.example.com/feed.json"))
+        assertFalse(ThreatFeedSyncWorker.isSafeFeedUrl("https://user:pass@feeds.example.com/feed.json"))
+        assertFalse(ThreatFeedSyncWorker.isSafeFeedUrl("https://feeds.example.com:8443/feed.json"))
+        assertFalse(ThreatFeedSyncWorker.isSafeFeedUrl("https://feeds.example.com/feed .json"))
+        assertFalse(ThreatFeedSyncWorker.isSafeFeedUrl("https://feeds_example.com/feed.json"))
+        assertFalse(ThreatFeedSyncWorker.isSafeFeedUrl("https://feeds.example.com\\feed.json"))
+        assertFalse(ThreatFeedSyncWorker.isSafeFeedUrl(""))
+        assertFalse(ThreatFeedSyncWorker.isSafeFeedUrl("not a url"))
+        // Literal-IP public-host checks need no DNS and stay offline-safe.
+        assertFalse(ThreatFeedSyncWorker.isSafePublicHost("localhost"))
+        assertFalse(ThreatFeedSyncWorker.isSafePublicHost("127.0.0.1"))
+        assertFalse(ThreatFeedSyncWorker.isSafePublicHost("10.0.0.5"))
+        assertFalse(ThreatFeedSyncWorker.isSafePublicHost("192.168.1.1"))
+        assertFalse(ThreatFeedSyncWorker.isSafePublicHost(""))
+        assertTrue(ThreatFeedSyncWorker.isSafePublicHost("1.1.1.1"))
+    }
+
+    @Test
+    fun classifierCapsMatchMaterializationOnCueFlood() {
+        // 40k-char cue flood: previously findAll().toList() materialized
+        // thousands of MatchResults per cue. Verdicts must be unchanged.
+        val flood = "total ".repeat(6_000) + "\nCoffee 180\nTea 120\nGrand Total 300"
+        val c = DocumentClassifier.classify(flood)
+        assertEquals(DetectedContentKind.BILL_OR_RECEIPT, c.kind)
+        assertTrue(c.billTotalCueCount >= 1)
+        // Care confidence still gates at 3 cues (HIGH) on a genuine Rx.
+        val rx = DocumentClassifier.classify("Tab Amox Tab BD syrup OD")
+        assertEquals(DetectedContentKind.PRESCRIPTION_OR_CARE, rx.kind)
+    }
+
+    @Test
+    fun billMathUnitPriceUsesExactIntegerRounding() {
+        val report = BillMathEngine.analyzeBillMath(
+            "Widget 2 x 100 = 200\nGadget 100\nGrand Total 300",
+        )
+        val summary = report.mathSummary!!
+        val widget = summary.items.first { it.label.contains("Widget") }
+        assertEquals(10000L, widget.unitMinor)
+        assertEquals(20000L, widget.totalMinor)
+        // Odd division: 100 minor over qty 3 -> 33 (integer (100+1)/3 = 33,
+        // matching (100.0/3).roundToLong()).
+        val odd = BillMathEngine.analyzeBillMath("Cable x3 100\nGrand Total 100")
+        val cable = odd.mathSummary!!.items.first { it.label.contains("Cable") }
+        assertEquals(3333L, cable.unitMinor)
+    }
+
+    @Test
+    fun spendPulseYearlySubscriptionUsesIntegerMonthlyEquivalent() {
+        val nowMs = System.currentTimeMillis()
+        val dl = DeadlineRecord(
+            id = "dl-yr", deadlineType = DeadlineType.SUBSCRIPTION, title = "Yearly Plan",
+            amountMinor = 120_000L, currency = "INR", billingCycle = BillingCycle.YEARLY,
+            dueAtUtc = Formatters.daysFromNowIso(10, nowMs),
+            createdAtUtc = Formatters.daysAgoIso(1, nowMs),
+            updatedAtUtc = Formatters.daysAgoIso(1, nowMs),
+        )
+        val summary = SpendPulseEngine.compute(emptyList(), listOf(dl), nowMs)
+        assertEquals(10_000L, summary.monthlyRecurringMinor)
+        assertEquals(120_000L, summary.annualizedRecurringMinor)
+    }
+
+    @Test
+    fun apkInspectorFlagsMultiEntryInflationBombAndStaysFastOnNormalApk() {
+        // 71 × 1 MiB of zeros compresses to a few KB: a classic multi-entry
+        // bomb shape. Header sizes stay honest here, so the flag must come
+        // from the bounded inflation accounting (total > 64 MiB budget
+        // crossed partway through the entry list).
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            zos.setLevel(java.util.zip.Deflater.BEST_COMPRESSION)
+            zos.putNextEntry(java.util.zip.ZipEntry("assets/blob.bin"))
+            zos.write(ByteArray(1024 * 1024)) // 1 MiB of zeros per entry
+            zos.closeEntry()
+            repeat(70) { i ->
+                zos.putNextEntry(java.util.zip.ZipEntry("assets/blob$i.bin"))
+                zos.write(ByteArray(1024 * 1024))
+                zos.closeEntry()
+            }
+        }
+        val ext = ApkInspector.extractFromApkStream(java.io.ByteArrayInputStream(baos.toByteArray()))
+        assertTrue("expected zip-bomb flag from bounded inflation accounting", ext.zipBombFlag)
+        assertTrue("assets/*.bin should flag embedded payload", ext.hasEmbeddedApk)
+
+        // Normal tiny APK-shaped zip must NOT flag.
+        val ok = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(ok).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("AndroidManifest.xml"))
+            zos.write("manifest android.permission.READ_SMS".toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("classes.dex"))
+            zos.write(ByteArray(2048))
+            zos.closeEntry()
+        }
+        val extOk = ApkInspector.extractFromApkStream(java.io.ByteArrayInputStream(ok.toByteArray()))
+        assertFalse(extOk.zipBombFlag)
+        assertTrue(extOk.permissionsFound.contains("android.permission.READ_SMS"))
     }
 }

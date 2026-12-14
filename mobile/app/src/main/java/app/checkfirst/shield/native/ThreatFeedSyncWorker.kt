@@ -2,7 +2,6 @@ package app.checkfirst.shield.native
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -15,6 +14,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.URI
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -44,8 +44,32 @@ class ThreatFeedSyncWorker(
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
         }
 
-        internal fun isSafePublicHost(host: String): Boolean {
-            if (host.isEmpty() || host == "localhost") return false
+        /**
+         * Pure-JVM feed URL shape check (unit-testable; deliberately NOT
+         * android.net.Uri, whose local-unit-test stub throws). Requires
+         * https, a parseable host, no userinfo (authority-spoof vector),
+         * default port only, and no whitespace/control/backslash tricks.
+         * The Ed25519 signature remains the primary trust control; this is
+         * defense-in-depth against tricking the worker into fetching from
+         * an attacker-chosen origin.
+         */
+        internal fun isSafeFeedUrl(rawUrl: String): Boolean {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty() || trimmed.length > 2048) return false
+            if (trimmed.any { it <= ' ' || it == '\u007F' || it == '\\' }) return false
+            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+            if (!uri.scheme.equals("https", ignoreCase = true)) return false
+            if (!uri.userInfo.isNullOrEmpty()) return false
+            val host = uri.host ?: return false
+            if (host.isEmpty() || '_' in host) return false
+            val port = uri.port
+            if (port != -1 && port != 443) return false
+            return true
+        }
+
+        internal fun isSafePublicHost(hostRaw: String): Boolean {
+            val host = hostRaw.lowercase(Locale.US).trim().removeSuffix(".")
+            if (host.isEmpty() || host == "localhost" || host.endsWith(".localhost")) return false
             val addrs = runCatching { InetAddress.getAllByName(host) }.getOrNull() ?: return false
             if (addrs.isEmpty()) return false
             return addrs.none { a ->
@@ -68,9 +92,13 @@ class ThreatFeedSyncWorker(
     override fun doWork(): Result {
         val ctx = applicationContext
         val rawUrl = NativeUrlFastGuard.prefs(ctx).getString(NativeUrlFastGuard.KEY_FEED_URL, null)?.trim().orEmpty()
-        if (!rawUrl.lowercase(Locale.US).startsWith("https://")) return Result.success()
+        // Empty = no custom feed configured (offline seed list is used).
+        if (rawUrl.isEmpty()) return Result.success()
+        // Malformed/unsafe custom URL (incl. plain http, userinfo spoof,
+        // non-443 port) fails closed instead of silently fetching.
+        if (!isSafeFeedUrl(rawUrl)) return Result.failure()
 
-        val host = runCatching { Uri.parse(rawUrl).host?.lowercase(Locale.US) }.getOrNull().orEmpty()
+        val host = runCatching { URI(rawUrl).host?.lowercase(Locale.US) }.getOrNull().orEmpty()
         if (!isSafePublicHost(host)) return Result.failure()
 
         var conn: HttpURLConnection? = null

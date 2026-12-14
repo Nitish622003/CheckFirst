@@ -108,7 +108,7 @@ internal object KeystoreEnvelope {
             val iv = cipher.iv
             val enc = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
             "$PREFIX${Base64.encodeToString(iv, Base64.NO_WRAP)}:${Base64.encodeToString(enc, Base64.NO_WRAP)}"
-        } catch (err: Throwable) {
+        } catch (err: Exception) {
             throw VaultStorageException("Failed to seal Vault snapshot with Android Keystore.", err)
         }
     }
@@ -134,7 +134,7 @@ internal object KeystoreEnvelope {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             String(cipher.doFinal(enc), Charsets.UTF_8)
-        } catch (err: Throwable) {
+        } catch (err: Exception) {
             throw VaultStorageException("Failed to decrypt Vault data from Android Keystore.", err)
         }
     }
@@ -176,6 +176,13 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
         _state.value = null
     }
 
+    /** Explicit user-confirmed recovery reset when stored vault is corrupt/undecryptable. */
+    suspend fun resetVaultStorage(): VaultSnapshot = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            buildSeedSnapshot().also { saveSnapshotInternal(it) }
+        }
+    }
+
     private fun loadOrInitLocked(): VaultSnapshot {
         val raw = db.readSnapshot()
         val loaded = if (raw == null) {
@@ -186,7 +193,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             // this load, and unparseable legacy data fails closed (no reseed).
             val migrated = try {
                 parseSnapshotJson(raw)
-            } catch (err: Throwable) {
+            } catch (err: Exception) {
                 throw VaultStorageException("Legacy plaintext Vault snapshot could not be parsed; refusing to reseed.", err)
             }
             migrated.also { saveSnapshotInternal(it) }
@@ -194,7 +201,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             val plain = KeystoreEnvelope.unseal(raw)
             try {
                 parseSnapshotJson(plain)
-            } catch (err: Throwable) {
+            } catch (err: Exception) {
                 throw VaultStorageException("Vault snapshot data could not be parsed cleanly.", err)
             }
         }

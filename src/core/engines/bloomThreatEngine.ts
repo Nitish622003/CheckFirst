@@ -84,6 +84,27 @@ export function canonicalThreatPayload(feed: Omit<SignedThreatFeed, 'signatureB6
   });
 }
 
+export const FEED_MAX_FUTURE_MS = 24 * 60 * 60 * 1000;
+export const FEED_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const LAST_FEED_GEN_KEY = 'cf_threat_feed_gen_ms';
+
+/**
+ * Pure threat-feed freshness/rollback decision (mirrors Kotlin NativeUrlFastGuard.feedRejectionReason).
+ * Returns a human-readable rejection reason, or null to accept.
+ */
+export function feedRejectionReason(
+  incomingGenMs: number,
+  storedGenMs: number | null,
+  nowMs: number = Date.now()
+): string | null {
+  if (!Number.isFinite(incomingGenMs)) return 'invalid feed timestamp';
+  if (incomingGenMs > nowMs + FEED_MAX_FUTURE_MS) return 'feed dated in the future';
+  if (nowMs - incomingGenMs > FEED_MAX_AGE_MS) return 'feed stale';
+  const prev = storedGenMs != null && storedGenMs <= nowMs + FEED_MAX_FUTURE_MS ? storedGenMs : null;
+  if (prev != null && incomingGenMs < prev) return 'feed rollback';
+  return null;
+}
+
 export async function verifyThreatFeedSignature(
   feed: SignedThreatFeed,
   spkiPublicKeyB64: string
@@ -133,7 +154,7 @@ let activeFeed: { bytes: Uint8Array; bitCount: number; hashCount: number } = {
   hashCount: SEED_HASH_COUNT,
 };
 
-export function loadVerifiedBloomFeed(feed: SignedThreatFeed): void {
+export function loadVerifiedBloomFeed(feed: SignedThreatFeed, nowMs: number = Date.now()): void {
   if (
     !Number.isInteger(feed.bitCount) ||
     feed.bitCount < 1024 ||
@@ -144,6 +165,21 @@ export function loadVerifiedBloomFeed(feed: SignedThreatFeed): void {
   ) {
     throw new Error('Rejected malformed Bloom threat feed bounds.');
   }
+  const incomingGenMs = Date.parse(feed.generatedAtUtc);
+  let storedGenMs: number | null = null;
+  try {
+    const rawStored = typeof window !== 'undefined' ? window.localStorage?.getItem(LAST_FEED_GEN_KEY) : null;
+    if (rawStored) {
+      const parsed = Number(rawStored);
+      if (Number.isFinite(parsed)) storedGenMs = parsed;
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+  const rejection = feedRejectionReason(incomingGenMs, storedGenMs, nowMs);
+  if (rejection) {
+    throw new Error(`Rejected threat feed: ${rejection}.`);
+  }
   const bytes = base64ToBytes(feed.bloomBase64);
   if (bytes.length * 8 < feed.bitCount) {
     throw new Error('Rejected truncated Bloom threat feed payload.');
@@ -153,6 +189,13 @@ export function loadVerifiedBloomFeed(feed: SignedThreatFeed): void {
     bitCount: feed.bitCount,
     hashCount: feed.hashCount,
   };
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage?.setItem(LAST_FEED_GEN_KEY, String(incomingGenMs));
+    }
+  } catch {
+    // Ignore storage restriction
+  }
 }
 
 export function isKnownThreatDomain(rootOrFullHost: string): boolean {

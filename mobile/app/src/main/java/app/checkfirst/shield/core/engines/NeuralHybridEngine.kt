@@ -38,6 +38,13 @@ data class SemanticMatch(
 object NeuralHybridEngine {
     const val EMBEDDING_DIM = 128
 
+    // Hard input bounds: classifyIntent/embedText previously scanned the
+    // entire caller string with 12 regex sweeps + tokenization. Analysis
+    // callers already cap text (≤40k), but OCR/notification text can arrive
+    // larger; cap here so a pathological payload cannot monopolize a core.
+    private const val MAX_FEATURE_CHARS = 40_000
+    private const val MAX_COUNTED_MATCHES = 8
+
     private val WORD_REGEX = Regex("""[a-z0-9\u0900-\u097F]{2,}""")
     private val CURRENCY_REGEX = Regex("""(?:₹|rs\.?|inr|\$|usd|eur|€|£)\s*\d|\b(?:total|grand\s*total|subtotal|amount\s*paid|mrp|net\s*payable)\b""", RegexOption.IGNORE_CASE)
     private val TAX_REGEX = Regex("""\b(?:cgst|sgst|igst|gst|vat|tax|service\s*charge|convenience\s*fee|platform\s*fee)\b""", RegexOption.IGNORE_CASE)
@@ -55,7 +62,7 @@ object NeuralHybridEngine {
     /** Produces an L2-normalized 128-dim embedding tolerant to OCR character typos. */
     fun embedText(text: String): FloatArray {
         val vec = FloatArray(EMBEDDING_DIM)
-        val clean = text.lowercase(Locale.ENGLISH).trim()
+        val clean = text.take(MAX_FEATURE_CHARS).lowercase(Locale.ENGLISH).trim()
         if (clean.isEmpty()) return vec
 
         val tokens = WORD_REGEX.findAll(clean).map { it.value }.take(120).toList()
@@ -152,29 +159,45 @@ object NeuralHybridEngine {
         )
     }
 
-    private fun extractFeatures(text: String): FloatArray {
+    private fun extractFeatures(rawText: String): FloatArray {
         val f = FloatArray(16)
+        val text = rawText.take(MAX_FEATURE_CHARS)
         if (text.isBlank()) return f
         val len = text.length.toFloat().coerceAtLeast(1f)
         val lines = text.lines().count { it.isNotBlank() }.toFloat()
 
-        f[0] = (CURRENCY_REGEX.findAll(text).count() / 3f).coerceIn(0f, 1f)
-        f[1] = (TAX_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
-        f[2] = (PRICE_ROW_REGEX.findAll(text).count() / 4f).coerceIn(0f, 1f)
-        f[3] = (SUB_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
-        f[4] = (URGENCY_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
-        f[5] = (URL_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
-        f[6] = (REMOTE_REGEX.findAll(text).count().toFloat()).coerceIn(0f, 1f)
-        f[7] = (PROMO_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
-        f[8] = (EVENT_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
-        f[9] = (CARE_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
-        f[10] = (TRAVEL_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
-        f[11] = (WARRANTY_REGEX.findAll(text).count() / 2f).coerceIn(0f, 1f)
+        // Early-stop counting: every feature saturates at ≤4 matches after
+        // its divisor (remote at 1), so counting beyond the saturation point
+        // cannot change any output. findAll().count() materialized every
+        // match object for the whole (previously unbounded) input.
+        f[0] = (countCapped(CURRENCY_REGEX, text, 3) / 3f).coerceIn(0f, 1f)
+        f[1] = (countCapped(TAX_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
+        f[2] = (countCapped(PRICE_ROW_REGEX, text, 4) / 4f).coerceIn(0f, 1f)
+        f[3] = (countCapped(SUB_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
+        f[4] = (countCapped(URGENCY_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
+        f[5] = (countCapped(URL_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
+        f[6] = countCapped(REMOTE_REGEX, text, 1).toFloat().coerceIn(0f, 1f)
+        f[7] = (countCapped(PROMO_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
+        f[8] = (countCapped(EVENT_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
+        f[9] = (countCapped(CARE_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
+        f[10] = (countCapped(TRAVEL_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
+        f[11] = (countCapped(WARRANTY_REGEX, text, 2) / 2f).coerceIn(0f, 1f)
         f[12] = (text.count { it.isDigit() } / len * 4f).coerceIn(0f, 1f)
         f[13] = (text.count { it.isUpperCase() } / len * 3f).coerceIn(0f, 1f)
         f[14] = (lines / 15f).coerceIn(0f, 1f)
         f[15] = (ln(1f + len) / 7f).coerceIn(0f, 1f)
         return f
+    }
+
+    /** Counts matches but stops at [cap]; callers only need saturation-level counts. */
+    private fun countCapped(regex: Regex, text: String, cap: Int): Int {
+        val limit = minOf(cap, MAX_COUNTED_MATCHES)
+        var n = 0
+        for (match in regex.findAll(text)) {
+            n++
+            if (n >= limit) break
+        }
+        return n
     }
 
     private fun addSignedHash(vec: FloatArray, key: String, weight: Float) {

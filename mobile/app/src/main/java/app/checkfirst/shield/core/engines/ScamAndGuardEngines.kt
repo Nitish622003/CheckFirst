@@ -80,6 +80,13 @@ object ScamEngine {
     )
     private val MOBILE_CALLBACK_PATTERN = Regex("""(?:\+?91[-\s]?)?[6-9]\d{9}(?!\d)|wa\.me/\d+""", RegexOption.IGNORE_CASE)
 
+    // Prebuilt brand-mention patterns (were Regex("\b$brandKey\b") compiled
+    // per URL × per brand inside the analysis loop — 18 brands × N URLs).
+    private val OFFICIAL_BRAND_PATTERNS: List<Triple<String, List<String>, Regex>> =
+        OFFICIAL_BRANDS.map { (key, domains) ->
+            Triple(key, domains, Regex("""\b$key\b""", RegexOption.IGNORE_CASE))
+        }
+
     fun analyzeScamMessage(
         rawText: String,
         rulepackVersion: String = ThreatSeedList.DEFAULT_RULEPACK_VERSION,
@@ -151,9 +158,8 @@ object ScamEngine {
                         break
                     }
                 }
-                for ((brandKey, officialDomains) in OFFICIAL_BRANDS) {
-                    val brandRegex = Regex("""\b$brandKey\b""", RegexOption.IGNORE_CASE)
-                    val hostLabels = host.split('.')
+                val hostLabels = host.split('.')
+                for ((brandKey, officialDomains, brandRegex) in OFFICIAL_BRAND_PATTERNS) {
                     val textMention = brandRegex.containsMatchIn(text) || hostLabels.any { it == brandKey || brandKey in it && it != "taxi" }
                     if (textMention && u.rootDomain.isNotEmpty() && u.rootDomain !in officialDomains && !u.isShortener && !u.isUpiCollect && u.scheme != "intent") {
                         ruleScore += 45
@@ -433,7 +439,7 @@ object ApkInspector {
         runCatching {
             ZipInputStream(stream).use { zis ->
                 val buf = ByteArray(8192)
-                var totalRead = 0L
+                var totalInflated = 0L
                 while (entryCount < 1500) {
                     val entry = zis.nextEntry ?: break
                     entryCount++
@@ -442,22 +448,29 @@ object ApkInspector {
                     val compSize = entry.compressedSize
                     if (uncompSize > 64L * 1024L * 1024L || (compSize > 0L && uncompSize / compSize > 120L)) {
                         zipBombFlag = true
+                        // Header sizes can lie (streaming zips report -1), so
+                        // once flagged we stop inflating further entries.
+                        break
                     }
                     if (lowName != "androidmanifest.xml" &&
-                        (lowName.endsWith(".apk") || (lowName.startsWith("assets/") && Regex("""\.(dex|bin|jar)$""").containsMatchIn(lowName)))
+                        (lowName.endsWith(".apk") ||
+                            (lowName.startsWith("assets/") &&
+                                (lowName.endsWith(".dex") || lowName.endsWith(".bin") || lowName.endsWith(".jar"))))
                     ) {
                         hasEmbeddedApk = true
                     }
-                    if (lowName == "androidmanifest.xml" && uncompSize <= 8L * 1024L * 1024L) {
+                    // Purely read-based manifest gate (P1.5): ignore attacker-controlled
+                    // ZIP header size (-1 / lying size); bound by actual inflated bytes.
+                    if (lowName == "androidmanifest.xml") {
                         val out = java.io.ByteArrayOutputStream()
                         val maxManifestBytes = 4 * 1024 * 1024
                         while (out.size() < maxManifestBytes) {
                             val n = zis.read(buf, 0, min(buf.size, maxManifestBytes - out.size()))
                             if (n <= 0) break
                             out.write(buf, 0, n)
-                            totalRead += n
+                            totalInflated += n
                         }
-                        if (zis.read() != -1 || totalRead > 32L * 1024L * 1024L) {
+                        if (zis.read() != -1 || totalInflated > 32L * 1024L * 1024L) {
                             zipBombFlag = true
                         }
                         val bytes = out.toByteArray()
@@ -469,6 +482,26 @@ object ApkInspector {
                                 rawPermHits.add(p.permission)
                             }
                         }
+                    } else {
+                        // Bounded accounting drain: ZipInputStream only
+                        // inflates on read, so skipping reads made multi-entry
+                        // bombs invisible to every size check. Drain each
+                        // non-manifest entry counting inflated bytes (never
+                        // storing them); abort the scan past the budget so a
+                        // hostile archive can't stall inspection. Header
+                        // sizes (-1 for streaming entries) are never trusted.
+                        var entryInflated = 0L
+                        while (true) {
+                            val n = zis.read(buf)
+                            if (n <= 0) break
+                            entryInflated += n
+                            totalInflated += n
+                            if (entryInflated > 64L * 1024L * 1024L || totalInflated > 64L * 1024L * 1024L) {
+                                zipBombFlag = true
+                                break
+                            }
+                        }
+                        if (zipBombFlag) break
                     }
                     zis.closeEntry()
                 }

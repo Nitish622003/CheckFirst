@@ -546,7 +546,7 @@ fun ProfileSettingsScreen(
                             CfTextField(
                                 value = backupPassphrase,
                                 onValueChange = { backupPassphrase = it },
-                                label = { Text("Backup passphrase (min 4 chars)") },
+                                label = { Text("Passphrase (8+ chars export, 4+ restore)") },
                                 visualTransformation = if (passphraseVisible) VisualTransformation.None else PasswordVisualTransformation(),
                                 trailingIcon = {
                                     IconButton(onClick = { passphraseVisible = !passphraseVisible }) {
@@ -559,9 +559,17 @@ fun ProfileSettingsScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            if (backupPassphrase.isNotEmpty()) {
+                                val (strengthLabel, strengthColor) = when {
+                                    backupPassphrase.length >= 12 -> "Strong passphrase" to p.safeFg
+                                    backupPassphrase.length >= 8 -> "Good passphrase (ready to export)" to p.accent
+                                    else -> "Too short for new export (need 8+ chars)" to p.warnFg
+                                }
+                                Text(strengthLabel, fontSize = 11.sp, color = strengthColor)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
-                                    enabled = backupPassphrase.length >= 4,
+                                    enabled = backupPassphrase.length >= 8,
                                     onClick = {
                                         val pass = backupPassphrase
                                         backupPassphrase = ""

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { LocalVaultAdapter } from '../../../adapters/free/localVaultAdapter';
-import { syncLocalThreatFeed } from '../../../adapters/cloud/edgeThreatClient';
+import { isSafeFeedUrl, syncLocalThreatFeed } from '../../../adapters/cloud/edgeThreatClient';
+import { FEED_MAX_AGE_MS, FEED_MAX_FUTURE_MS, feedRejectionReason } from '../bloomThreatEngine';
+import { cosineSimilarity } from '../vaultSearchEngine';
 import { GmailAutoSyncAdapter, decodeBase64UrlUtf8, parseGmailApiPayloadToText } from '../../../adapters/cloud/gmailAutoSyncAdapter';
 import type { CheckHistoryRecord, DeadlineRecord, DocumentRecord, NeuralStatus } from '../../domain/types';
 import type { INotifier, IVaultStore } from '../../ports/interfaces';
@@ -846,5 +848,25 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     } finally {
       resetRateLimit(scope);
     }
+  });
+
+  it('enforces web threat-feed freshness/rollback, safe feed URL shape, and normalized cosine similarity', () => {
+    const now = 1_797_000_000_000;
+    expect(feedRejectionReason(now - 60_000, now - 120_000, now)).toBeNull();
+    expect(feedRejectionReason(now + FEED_MAX_FUTURE_MS + 5_000, null, now)).toBe('feed dated in the future');
+    expect(feedRejectionReason(now - FEED_MAX_AGE_MS - 5_000, null, now)).toBe('feed stale');
+    expect(feedRejectionReason(now - 200_000, now - 100_000, now)).toBe('feed rollback');
+    // Implausibly future stored timestamp does not block a valid current feed
+    expect(feedRejectionReason(now - 60_000, now + FEED_MAX_FUTURE_MS + 10_000, now)).toBeNull();
+
+    expect(isSafeFeedUrl('https://cdn.example.com/threat-feed.json')).toBe(true);
+    expect(isSafeFeedUrl('http://cdn.example.com/feed.json')).toBe(false);
+    expect(isSafeFeedUrl('https://user:pass@cdn.example.com/feed.json')).toBe(false);
+    expect(isSafeFeedUrl('https://127.0.0.1/feed.json')).toBe(false);
+    expect(isSafeFeedUrl('https://localhost/feed.json')).toBe(false);
+
+    // Normalized cosine similarity returns 1.0 for scaled collinear vectors
+    expect(cosineSimilarity([2, 0, 0], [5, 0, 0])).toBeCloseTo(1, 5);
+    expect(cosineSimilarity([1, 0], [0, 1])).toBeCloseTo(0, 5);
   });
 });

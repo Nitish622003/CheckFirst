@@ -374,6 +374,41 @@ private fun InsightsBody(summary: InsightsSummary) {
         }
     }
 
+    // 6b. Neural Near-Duplicate Receipt/Bill Clusters
+    if (summary.duplicateClusters.isNotEmpty()) {
+        SectionLabel("Possible duplicate scans (Neural)")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            summary.duplicateClusters.forEach { dup ->
+                AppCard(containerColor = p.subtle) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                "${dup.firstTitle} ↔ ${dup.secondTitle}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = p.textMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            Text(
+                                "${dup.similarityPct}% match",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.warnFg,
+                            )
+                        }
+                        val amtText = dup.amountMinor?.let { "Amount: ${Formatters.formatMinorCurrency(it, summary.primaryCurrency)} · " }.orEmpty()
+                        Text(
+                            "${amtText}128-dim neural embedding similarity ≥ 78% — check if billed twice.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.textMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // 7. Evidence-backed Insights
     SectionLabel("What changed / needs attention")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

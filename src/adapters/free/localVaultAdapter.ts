@@ -250,6 +250,11 @@ async function idbSet(db: IDBDatabase, val: PersistedVaultEntry): Promise<void> 
 export class LocalVaultAdapter implements IVaultStore {
   private db: IDBDatabase | null = null;
   private deviceKey: CryptoKey | null = null;
+  public unencryptedStorageFallback = false;
+
+  isUnencryptedStorageFallback(): boolean {
+    return this.unencryptedStorageFallback;
+  }
   private state: StoredVaultState = {
     schemaVersion: 2,
     documents: [],
@@ -312,10 +317,14 @@ export class LocalVaultAdapter implements IVaultStore {
     if (!this.db) return;
 
     if (this.deviceKey) {
+      this.unencryptedStorageFallback = false;
       const envelope = await encryptTextEnvelope(JSON.stringify(this.state), this.deviceKey);
       await idbSet(this.db, { schemaVersion: 2, encryptedEnvelope: envelope });
       return;
     }
+    // WebCrypto unavailable (e.g. non-HTTPS origin / test JSDOM): surface explicit state instead of silent plaintext.
+    this.unencryptedStorageFallback = true;
+    console.warn('CheckFirst: deviceKey unavailable; IndexedDB vault persisted unencrypted.');
     await idbSet(this.db, this.state);
   }
 

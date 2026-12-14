@@ -39,6 +39,15 @@ object AnomalyEngine {
 
     private const val SEVEN_DAYS_MS = 7L * 86_400_000L
 
+    // Hoisted patterns (were Regex(...) compiled per candidate/baseline).
+    private val CANDIDATE_TOTAL_REGEX = Regex(
+        """(?:grand\s*total|total\s*(?:payable|due|amount)?|amount\s*(?:paid|debited|due)?|debited(?:\s+for)?|charged|paid|price|plan|bill)\s*[:-]?\s*([₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val CANDIDATE_SYMBOL_AMOUNT_REGEX = Regex("""[₹$€£]\s*\d[\d,]*(?:\.\d{1,2})?""")
+    private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]""")
+    private val WHITESPACE_SPLIT_REGEX = Regex("""\s+""")
+
     fun detectVaultAnomalies(
         candidateText: String,
         candidateReport: AnalysisReport? = null,
@@ -98,11 +107,15 @@ object AnomalyEngine {
         )
 
         val baselines = mutableListOf<Baseline>()
-        activeDocs.filter { (it.amountMinor ?: 0L) > 0L && it.rawText.trim() != trimmed }.forEach { d ->
-            baselines += Baseline(d.id, d.title, d.merchant, d.amountMinor!!, d.currency.ifBlank { "INR" }, d.docDateUtc ?: d.createdAtUtc)
+        activeDocs.forEach { d ->
+            val amt = d.amountMinor ?: return@forEach
+            if (amt <= 0L || d.rawText.trim() == trimmed) return@forEach
+            baselines += Baseline(d.id, d.title, d.merchant, amt, d.currency.ifBlank { "INR" }, d.docDateUtc ?: d.createdAtUtc)
         }
-        existingDeadlines.filter { it.deletedAtUtc == null && it.status.wireId != "cancelled" && (it.amountMinor ?: 0L) > 0L }.forEach { dl ->
-            baselines += Baseline(dl.id, dl.title, dl.merchant, dl.amountMinor!!, dl.currency.ifBlank { "INR" }, dl.dueAtUtc)
+        existingDeadlines.forEach { dl ->
+            val amt = dl.amountMinor ?: return@forEach
+            if (dl.deletedAtUtc != null || dl.status.wireId == "cancelled" || amt <= 0L) return@forEach
+            baselines += Baseline(dl.id, dl.title, dl.merchant, amt, dl.currency.ifBlank { "INR" }, dl.dueAtUtc)
         }
 
         var bestHike: VaultAnomalyAlert? = null
@@ -149,14 +162,11 @@ object AnomalyEngine {
             val v = math.printedTotalMinor ?: math.expectedTotalMinor
             if (v > 0L) return v
         }
-        Regex(
-            """(?:grand\s*total|total\s*(?:payable|due|amount)?|amount\s*(?:paid|debited|due)?|debited(?:\s+for)?|charged|paid|price|plan|bill)\s*[:-]?\s*([₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)""",
-            RegexOption.IGNORE_CASE,
-        ).find(text)?.let { m ->
+        CANDIDATE_TOTAL_REGEX.find(text)?.let { m ->
             val parsed = Formatters.parseAmountToMinor(m.groupValues[1])
             if (parsed != null && parsed > 0L) return parsed
         }
-        Regex("""[₹$€£]\s*\d[\d,]*(?:\.\d{1,2})?""").find(text)?.let { m ->
+        CANDIDATE_SYMBOL_AMOUNT_REGEX.find(text)?.let { m ->
             val parsed = Formatters.parseAmountToMinor(m.value)
             if (parsed != null && parsed > 0L) return parsed
         }
@@ -165,8 +175,8 @@ object AnomalyEngine {
 
     private fun tokenizeVendor(raw: String): Set<String> =
         raw.lowercase()
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .split(Regex("\\s+"))
+            .replace(NON_ALNUM_REGEX, " ")
+            .split(WHITESPACE_SPLIT_REGEX)
             .filter { it.length >= 3 && it.any { c -> !c.isDigit() } && it !in GENERIC_TOKENS }
             .take(12)
             .toSet()

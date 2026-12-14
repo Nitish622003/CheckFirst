@@ -24,17 +24,16 @@ export function hasCloudSyncPassphrase(): boolean {
   return volatileSyncPassphrase.length > 0;
 }
 
-async function sealField(value: string, key: CryptoKey | null): Promise<string> {
-  if (!key) return value;
+async function sealField(value: string, key: CryptoKey): Promise<string> {
   return encryptTextEnvelope(value, key);
 }
 
-async function unsealField(value: string, key: CryptoKey | null): Promise<string> {
-  if (!isEncryptedEnvelope(value)) return value;
+async function unsealField(value: string, key: CryptoKey | null): Promise<{ text: string; legacyPlaintext: boolean }> {
+  if (!isEncryptedEnvelope(value)) return { text: value, legacyPlaintext: true };
   if (!key) {
     throw new Error('Zero-Knowledge Sync Passphrase required to decrypt cloud vault.');
   }
-  return decryptTextEnvelope(value, key);
+  return { text: await decryptTextEnvelope(value, key), legacyPlaintext: false };
 }
 
 export class SupabaseSyncAdapter implements ISyncEngine {
@@ -83,6 +82,15 @@ export class SupabaseSyncAdapter implements ISyncEngine {
       const syncKey = volatileSyncPassphrase
         ? await deriveDeterministicSyncKey(volatileSyncPassphrase, user.id)
         : null;
+      if (!syncKey) {
+        this.setStatus({
+          mode: 'cloud-supabase',
+          state: 'error',
+          pendingCount: snap.documents.length + snap.deadlines.length,
+          message: 'Set a Zero-Knowledge Sync Passphrase before cloud sync — plaintext upload blocked.',
+        });
+        return this.status;
+      }
 
       // 1. Push local documents (client-side E2EE when Zero-Knowledge Sync Passphrase is active)
       if (snap.documents.length > 0) {
@@ -142,14 +150,21 @@ export class SupabaseSyncAdapter implements ISyncEngine {
       if (docsErr) throw docsErr;
       if (dlsErr) throw dlsErr;
 
+      let legacyPlaintextPulled = false;
+      const unwrap = async (val: string) => {
+        const res = await unsealField(val, syncKey);
+        if (res.legacyPlaintext) legacyPlaintextPulled = true;
+        return res.text;
+      };
+
       const mappedDocs: DocumentRecord[] = await Promise.all(
         (remoteDocs ?? []).map(async (r) => ({
           id: r.id,
           schemaVersion: 2,
           docType: r.doc_type,
-          title: await unsealField(r.title, syncKey),
-          merchant: r.merchant ? await unsealField(r.merchant, syncKey) : undefined,
-          rawText: await unsealField(r.raw_text, syncKey),
+          title: await unwrap(r.title),
+          merchant: r.merchant ? await unwrap(r.merchant) : undefined,
+          rawText: await unwrap(r.raw_text),
           pinned: Boolean(r.pinned),
           tags: Array.isArray(r.tags_json) ? r.tags_json : [],
           amountMinor: r.amount_minor ?? undefined,
@@ -167,8 +182,8 @@ export class SupabaseSyncAdapter implements ISyncEngine {
           schemaVersion: 2,
           documentId: r.document_id ?? undefined,
           deadlineType: r.deadline_type,
-          title: await unsealField(r.title, syncKey),
-          merchant: r.merchant ? await unsealField(r.merchant, syncKey) : undefined,
+          title: await unwrap(r.title),
+          merchant: r.merchant ? await unwrap(r.merchant) : undefined,
           amountMinor: r.amount_minor ?? undefined,
           currency: r.currency ?? 'INR',
           billingCycle: r.billing_cycle ?? 'once',
@@ -188,9 +203,9 @@ export class SupabaseSyncAdapter implements ISyncEngine {
         state: 'synced',
         pendingCount: 0,
         lastSyncedUtc: nowUtc(),
-        message: syncKey
-          ? 'Zero-Knowledge E2EE Cloud Vault synced cleanly'
-          : 'Cloud vault synced (add Zero-Knowledge Sync Passphrase for E2EE)',
+        message: legacyPlaintextPulled
+          ? 'Cloud Vault synced (warning: legacy unencrypted remote rows migrated to E2EE)'
+          : 'Zero-Knowledge E2EE Cloud Vault synced cleanly',
       });
     } catch (err) {
       this.setStatus({

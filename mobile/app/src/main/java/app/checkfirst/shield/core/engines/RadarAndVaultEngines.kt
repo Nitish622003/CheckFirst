@@ -22,7 +22,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToLong
 
 object RadarEngine {
     private data class MerchantPolicy(val regex: Regex, val name: String, val returnDays: Int, val warrantyDays: Int? = null)
@@ -38,6 +37,25 @@ object RadarEngine {
 
     private val ICS_FMT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
 
+    // Hoisted patterns (were Regex(...) compiled per hint extraction; the
+    // first-line merchant probes recompiled 3 patterns per candidate line).
+    private val FROM_LINE_REGEX = Regex("""^from:\s*(.+)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+    private val TIME_LINE_REGEX = Regex("""\d{1,2}:\d{2}""")
+    private val PRICE_ONLY_LINE_REGEX = Regex("""^\s*[₹$€£]?\s*[\d,]+(?:\.\d+)?\s*$""")
+    private val MONTH_NAME_REGEX = Regex("""\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b""", RegexOption.IGNORE_CASE)
+    private val AMOUNT_CONTEXT_REGEX = Regex(
+        """(?:total|amount|paid|price|plan|@|rs\.?|inr|usd|\$|₹|€|£)\s*[:-]?\s*([₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TRIAL_DATE_REGEX = Regex("""\btrial\s+(?:ends|expires|converts)\s+(?:on\s+)?([^\n,.]{4,30})""", RegexOption.IGNORE_CASE)
+    private val TRIAL_DAYS_REGEX = Regex("""\b(\d{1,2})[- ]?day\s+free\s+trial\b""", RegexOption.IGNORE_CASE)
+    private val YEARLY_HINT_REGEX = Regex("""year|annual""", RegexOption.IGNORE_CASE)
+    private val RETURN_DATE_REGEX = Regex("""\b(?:returnable|return|exchange)\s+(?:until|by|before)\s+([^\n,.]{4,30})""", RegexOption.IGNORE_CASE)
+    private val RETURN_DAYS_REGEX = Regex("""\b(?:return|exchange)(?:\s+window|\s+policy)?\s*(?:within|of)?\s*(\d{1,2})\s*days?\b""", RegexOption.IGNORE_CASE)
+    private val WARRANTY_YEARS_REGEX = Regex("""\b(\d{1,2})[- ]?(?:year|yr)s?\s+(?:manufacturer\s+)?warranty\b""", RegexOption.IGNORE_CASE)
+    private val WARRANTY_MONTHS_REGEX = Regex("""\b(\d{1,2})[- ]?months?\s+(?:manufacturer\s+)?warranty\b""", RegexOption.IGNORE_CASE)
+    private val SUBSCRIPTION_HINT_REGEX = Regex("""\b(?:renews|subscription|next\s+billing|membership)\b""", RegexOption.IGNORE_CASE)
+
     fun extractDeadlineHints(rawText: String, refDate: LocalDate = LocalDate.now(ZoneOffset.UTC)): List<ExtractedDeadlineHint> {
         val text = rawText.trim().take(20_000)
         if (text.isEmpty()) return emptyList()
@@ -46,7 +64,7 @@ object RadarEngine {
         val merchant = policyMatch?.name
             // Tier 2: labeled/UPI/GSTIN/email hints beat the first-line guess.
             ?: Formatters.extractMerchantHint(text).takeIf { it.isNotEmpty() }
-            ?: Regex("""^from:\s*(.+)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+            ?: FROM_LINE_REGEX
                 .find(text)?.groupValues?.getOrNull(1)?.let { Formatters.formatCleanMerchant(it) }?.takeIf { it.isNotEmpty() }
             ?: text.lines().firstOrNull { l ->
                 val t = l.trim()
@@ -55,29 +73,27 @@ object RadarEngine {
                 t.length in 3..42 &&
                     t.any { it.isLetter() } &&
                     "@" !in t &&
-                    !Regex("""\d{1,2}:\d{2}""").containsMatchIn(t) &&
-                    !Regex("""^\s*[₹$€£]?\s*[\d,]+(?:\.\d+)?\s*$""").containsMatchIn(t) &&
-                    !Regex("""\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b""", RegexOption.IGNORE_CASE).containsMatchIn(t)
+                    !TIME_LINE_REGEX.containsMatchIn(t) &&
+                    !PRICE_ONLY_LINE_REGEX.containsMatchIn(t) &&
+                    !MONTH_NAME_REGEX.containsMatchIn(t)
             }?.let { Formatters.formatCleanMerchant(it) }?.takeIf { it.isNotEmpty() }
 
         val currency = Formatters.detectCurrencySymbol(text)
-        val amountMinor = Regex(
-            """(?:total|amount|paid|price|plan|@|rs\.?|inr|usd|\$|₹|€|£)\s*[:-]?\s*([₹$€£]?\s*\d[\d,]*(?:\.\d{1,2})?)""",
-            RegexOption.IGNORE_CASE
-        ).find(text)?.groupValues?.getOrNull(1)?.let { Formatters.parseAmountToMinor(it) }
+        val amountMinor = AMOUNT_CONTEXT_REGEX
+            .find(text)?.groupValues?.getOrNull(1)?.let { Formatters.parseAmountToMinor(it) }
 
         val hints = mutableListOf<ExtractedDeadlineHint>()
 
         // 1. Trial
-        val trialDateMatch = Regex("""\btrial\s+(?:ends|expires|converts)\s+(?:on\s+)?([^\n,.]{4,30})""", RegexOption.IGNORE_CASE).find(text)
-        val trialDaysMatch = Regex("""\b(\d{1,2})[- ]?day\s+free\s+trial\b""", RegexOption.IGNORE_CASE).find(text)
+        val trialDateMatch = TRIAL_DATE_REGEX.find(text)
+        val trialDaysMatch = TRIAL_DAYS_REGEX.find(text)
         val trialDue: LocalDate? = when {
             trialDateMatch != null -> Formatters.parseFlexibleDate(trialDateMatch.groupValues[1], refDate)
             trialDaysMatch != null -> refDate.plusDays(trialDaysMatch.groupValues[1].toLongOrNull() ?: 7L)
             else -> null
         }
         if (trialDue != null) {
-            val cycle = if (Regex("""year|annual""", RegexOption.IGNORE_CASE).containsMatchIn(text)) BillingCycle.YEARLY else BillingCycle.MONTHLY
+            val cycle = if (YEARLY_HINT_REGEX.containsMatchIn(text)) BillingCycle.YEARLY else BillingCycle.MONTHLY
             hints.add(
                 ExtractedDeadlineHint(
                     deadlineType = DeadlineType.TRIAL,
@@ -93,8 +109,8 @@ object RadarEngine {
         }
 
         // 2. Return window
-        val returnDateMatch = Regex("""\b(?:returnable|return|exchange)\s+(?:until|by|before)\s+([^\n,.]{4,30})""", RegexOption.IGNORE_CASE).find(text)
-        val returnDaysMatch = Regex("""\b(?:return|exchange)(?:\s+window|\s+policy)?\s*(?:within|of)?\s*(\d{1,2})\s*days?\b""", RegexOption.IGNORE_CASE).find(text)
+        val returnDateMatch = RETURN_DATE_REGEX.find(text)
+        val returnDaysMatch = RETURN_DAYS_REGEX.find(text)
         val returnDuePair: Pair<LocalDate, Boolean>? = when {
             returnDateMatch != null -> Formatters.parseFlexibleDate(returnDateMatch.groupValues[1], refDate)?.let { it to true }
             returnDaysMatch != null -> refDate.plusDays(returnDaysMatch.groupValues[1].toLongOrNull() ?: 7L) to true
@@ -117,8 +133,8 @@ object RadarEngine {
         }
 
         // 3. Warranty
-        val warYrMatch = Regex("""\b(\d{1,2})[- ]?(?:year|yr)s?\s+(?:manufacturer\s+)?warranty\b""", RegexOption.IGNORE_CASE).find(text)
-        val warMoMatch = Regex("""\b(\d{1,2})[- ]?months?\s+(?:manufacturer\s+)?warranty\b""", RegexOption.IGNORE_CASE).find(text)
+        val warYrMatch = WARRANTY_YEARS_REGEX.find(text)
+        val warMoMatch = WARRANTY_MONTHS_REGEX.find(text)
         val warDays = when {
             warYrMatch != null -> (warYrMatch.groupValues[1].toLongOrNull() ?: 1L) * 365L
             warMoMatch != null -> (warMoMatch.groupValues[1].toLongOrNull() ?: 12L) * 30L
@@ -140,8 +156,8 @@ object RadarEngine {
         }
 
         // 4. Subscription fallback
-        if (hints.isEmpty() && Regex("""\b(?:renews|subscription|next\s+billing|membership)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
-            val isYearly = Regex("""year|annual""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        if (hints.isEmpty() && SUBSCRIPTION_HINT_REGEX.containsMatchIn(text)) {
+            val isYearly = YEARLY_HINT_REGEX.containsMatchIn(text)
             val cycle = if (isYearly) BillingCycle.YEARLY else BillingCycle.MONTHLY
             val due = refDate.plusDays(if (isYearly) 365L else 30L)
             hints.add(
@@ -240,7 +256,11 @@ object SpendPulseEngine {
             .filter { it.deadlineType == DeadlineType.SUBSCRIPTION && it.currency == primaryCurrency }
             .sumOf { d ->
                 val a = d.amountMinor ?: 0L
-                if (d.billingCycle == BillingCycle.YEARLY) (a / 12.0).roundToLong() else a
+                // Integer monthly equivalent matching the old Double rounding
+                // for non-negative amounts: (a + 6) / 12.
+                if (d.billingCycle == BillingCycle.YEARLY) {
+                    if (a >= 0L) (a + 6L) / 12L else -((-a + 6L) / 12L)
+                } else a
             }
         val annualized = monthlyRecurringMinor * 12L
 
@@ -411,6 +431,12 @@ object ActionDraftEngine {
 }
 
 object VaultSearchEngine {
+    // Hoisted patterns (were Regex(...) compiled per keystroke: search runs
+    // on every vaultQuery change via remember in VaultScreen).
+    private val LAST_WEEK_REGEX = Regex("""\blast\s+week\b""", RegexOption.IGNORE_CASE)
+    private val LAST_MONTH_REGEX = Regex("""\blast\s+month\b""", RegexOption.IGNORE_CASE)
+    private val TOKEN_SPLIT_REGEX = Regex("""[^a-z0-9₹$]+""")
+
     private val SYNONYMS: Map<String, List<String>> = mapOf(
         "bill" to listOf("invoice", "receipt", "payment", "electricity", "water", "gas", "gst"),
         "invoice" to listOf("bill", "receipt", "gst"),
@@ -453,17 +479,17 @@ object VaultSearchEngine {
         val today = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).toLocalDate()
         var cleaned = trimmed
         var afterIso: String? = null
-        Regex("""\blast\s+week\b""", RegexOption.IGNORE_CASE).find(cleaned)?.let {
+        LAST_WEEK_REGEX.find(cleaned)?.let {
             afterIso = today.minusDays(7).atStartOfDay().toInstant(ZoneOffset.UTC).toString()
             cleaned = cleaned.replace(it.value, " ")
-        } ?: Regex("""\blast\s+month\b""", RegexOption.IGNORE_CASE).find(cleaned)?.let {
+        } ?: LAST_MONTH_REGEX.find(cleaned)?.let {
             afterIso = today.minusDays(31).atStartOfDay().toInstant(ZoneOffset.UTC).toString()
             cleaned = cleaned.replace(it.value, " ")
         }
 
         val inferredType = TYPE_HINTS.firstOrNull { it.second.containsMatchIn(cleaned) }?.first
         val rawTokens = cleaned.lowercase(Locale.ENGLISH)
-            .split(Regex("""[^a-z0-9₹$]+"""))
+            .split(TOKEN_SPLIT_REGEX)
             .filter { it.length >= 2 }
         val expanded = LinkedHashSet<String>(rawTokens)
         rawTokens.forEach { t -> SYNONYMS[t]?.forEach { expanded.add(it) } }
@@ -471,12 +497,17 @@ object VaultSearchEngine {
         val scored = mutableListOf<ScoredDocument>()
         for (doc in base) {
             val docDate = doc.docDateUtc ?: doc.createdAtUtc
-            if (afterIso != null && docDate < afterIso!!) continue
+            val cutoff = afterIso
+            if (cutoff != null && docDate < cutoff) continue
 
             val titleLow = doc.title.lowercase(Locale.ENGLISH)
             val merchLow = doc.merchant.orEmpty().lowercase(Locale.ENGLISH)
             val tagsLow = doc.tags.joinToString(" ").lowercase(Locale.ENGLISH)
-            val rawLow = doc.rawText.lowercase(Locale.ENGLISH)
+            // Lazy raw scan: rawText can be up to 20k chars/doc; lowercasing it
+            // on every keystroke for every doc dominated search latency.
+            // regionMatches(ignoreCase=true) checks in place with no copy and
+            // short-circuits on the first miss.
+            val rawText = doc.rawText
 
             var score = 0.0
             if (inferredType != null && inferredType == doc.docType) score += 4.0
@@ -484,12 +515,12 @@ object VaultSearchEngine {
                 if (tok in titleLow) score += 10.0
                 if (tok in merchLow) score += 8.0
                 if (tok in tagsLow) score += 6.0
-                if (tok in rawLow) score += 4.0
+                if (containsIgnoreCase(rawText, tok)) score += 4.0
             }
             for (syn in expanded) {
                 if (syn in rawTokens) continue
                 if (syn in titleLow) score += 4.0
-                if (syn in rawLow) score += 2.0
+                if (containsIgnoreCase(rawText, syn)) score += 2.0
             }
             if (rawTokens.isEmpty() && (inferredType != null || afterIso != null)) score += 1.0
             if (score > 0.0) scored.add(ScoredDocument(doc, score))
@@ -499,6 +530,19 @@ object VaultSearchEngine {
             compareByDescending<ScoredDocument> { it.score }
                 .thenByDescending { it.document.createdAtUtc }
         )
+    }
+
+    /** Case-insensitive substring check without allocating a lowercased copy. */
+    private fun containsIgnoreCase(haystack: String, needle: String): Boolean {
+        if (needle.isEmpty()) return true
+        if (needle.length > haystack.length) return false
+        val lastStart = haystack.length - needle.length
+        var i = 0
+        while (i <= lastStart) {
+            if (haystack.regionMatches(i, needle, 0, needle.length, ignoreCase = true)) return true
+            i++
+        }
+        return false
     }
 }
 

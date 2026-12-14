@@ -10,6 +10,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.checkfirst.shield.core.crypto.BiometricUnlockKey
 import app.checkfirst.shield.core.crypto.VaultBackupCrypto
+import app.checkfirst.shield.core.utils.DiagnosticCategory
+import app.checkfirst.shield.core.utils.DiagnosticLog
 import app.checkfirst.shield.core.domain.AnalysisReport
 import app.checkfirst.shield.core.domain.AppPreferences
 import app.checkfirst.shield.core.domain.CheckHistoryRecord
@@ -41,8 +43,11 @@ import app.checkfirst.shield.native.NativeUrlFastGuard
 import app.checkfirst.shield.native.ScreenshotWatcherWorker
 import app.checkfirst.shield.native.ThreatFeedSyncWorker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
@@ -86,7 +91,6 @@ data class CheckFirstUiState(
     val vaultFilter: DocType? = null,
     val vaultPinnedOnly: Boolean = false,
     val nativeShield: NativeShieldSnapshot? = null,
-    val snackbar: SnackbarRequest? = null,
     val vaultAnomalies: List<VaultAnomalyAlert> = emptyList(),
     val pinLockoutRemainingMs: Long = 0L,
     val pinAttemptsLeft: Int = AuthRateLimiter.DEFAULT_MAX_ATTEMPTS,
@@ -98,9 +102,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     private val repo = CheckFirstRepository.getInstance(application)
     private val _ui = MutableStateFlow(CheckFirstUiState())
     val ui: StateFlow<CheckFirstUiState> = _ui.asStateFlow()
+    private val _snackbarEvents = MutableSharedFlow<SnackbarRequest>(extraBufferCapacity = 8)
+    val snackbarEvents: SharedFlow<SnackbarRequest> = _snackbarEvents.asSharedFlow()
 
     private var pendingIncomingIntent: Intent? = null
-    private var transientBackupPassphrase: String = ""
+    private var transientBackupPassphrase: CharArray = CharArray(0)
 
     // Auto-relock (audit P1-1, web parity 60s grace): set when the app leaves
     // the foreground; a resume after the grace period re-locks if a PIN is set.
@@ -239,11 +245,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun showMessage(msg: String, undoLabel: String? = null, onUndo: (() -> Unit)? = null) {
-        _ui.update { it.copy(snackbar = SnackbarRequest(message = msg, undoLabel = undoLabel, onUndo = onUndo)) }
-    }
-
-    fun clearSnackbar() {
-        _ui.update { it.copy(snackbar = null) }
+        _snackbarEvents.tryEmit(SnackbarRequest(message = msg, undoLabel = undoLabel, onUndo = onUndo))
     }
 
     fun setProfileSheetVisible(open: Boolean) {
@@ -446,7 +448,9 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
             if (extracted.isBlank()) {
-                showMessage("No readable text found in \"$name\". Try a sharper image.")
+                val scenes = withContext(Dispatchers.IO) { MediaAndApkBridge.classifyImageScene(app, uri) }
+                val sceneHint = if (scenes.isNotEmpty()) " (detected: ${scenes.joinToString(", ")})" else ""
+                showMessage("No readable text found in \"$name\"$sceneHint. Try a sharper image.")
                 return@launch
             }
             if (saveIntoVault) {
@@ -818,14 +822,20 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun clearCorruptAutoQueue() {
+        NativeUrlFastGuard.clearAutoCaptureQueue(getApplication())
+        refreshNativeShield()
+        showMessage("Cleared preserved capture queue.")
+    }
+
     fun drainNativeAutoCaptures() {
         if (_ui.value.isLocked) return
         val app = getApplication<Application>()
         val autoFile = _ui.value.snapshot?.preferences?.autoFileEnabled ?: true
         viewModelScope.launch {
-            val items = withContext(Dispatchers.IO) { NativeUrlFastGuard.drainAutoCaptureItems(app) }
-            if (items.isEmpty()) return@launch
             if (autoFile) {
+                val items = withContext(Dispatchers.IO) { NativeUrlFastGuard.drainAutoCaptureItems(app) }
+                if (items.isEmpty()) return@launch
                 items.forEach { item ->
                     if (item.kind == "screenshot_ocr") {
                         saveScannedDocAndReport(item.text, item.title)
@@ -843,7 +853,13 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
             } else {
-                items.firstOrNull()?.let { runAnalysis(it.text, CheckKind.SCAM) }
+                // Non-destructive peek + pop only the handled first item so remaining captures aren't lost.
+                val first = withContext(Dispatchers.IO) {
+                    NativeUrlFastGuard.peekAutoCaptureItems(app).firstOrNull()?.also {
+                        NativeUrlFastGuard.popFirstAutoCaptureItem(app)
+                    }
+                } ?: return@launch
+                runAnalysis(first.text, CheckKind.SCAM)
             }
         }
     }
@@ -934,12 +950,13 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setTransientBackupPassphrase(passphrase: String) {
-        transientBackupPassphrase = passphrase
+        transientBackupPassphrase.fill('\u0000')
+        transientBackupPassphrase = passphrase.toCharArray()
     }
 
     fun exportBackupToUri(uri: Uri, selectedIds: Set<String>? = null) {
         val passphrase = transientBackupPassphrase
-        transientBackupPassphrase = ""
+        transientBackupPassphrase = CharArray(0)
         val app = getApplication<Application>()
         viewModelScope.launch {
             runCatching {
@@ -955,29 +972,58 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             }.onSuccess {
                 showMessage("Encrypted .vaultbak exported cleanly.")
             }.onFailure { err ->
+                passphrase.fill('\u0000')
                 showMessage(err.message ?: "Backup export failed.")
             }
         }
     }
 
+    fun resetCorruptVault() {
+        viewModelScope.launch {
+            runCatching { repo.resetVaultStorage() }
+                .onSuccess { snap ->
+                    _ui.update { it.copy(snapshot = snap, storageError = null, isLocked = false) }
+                    showMessage("Vault reset to a clean encrypted state.")
+                }
+                .onFailure { err ->
+                    showMessage(err.message ?: "Vault reset failed.")
+                }
+        }
+    }
+
     fun restoreBackupFromUri(uri: Uri) {
         val passphrase = transientBackupPassphrase
-        transientBackupPassphrase = ""
+        transientBackupPassphrase = CharArray(0)
         val app = getApplication<Application>()
         viewModelScope.launch {
             runCatching {
                 val packageJson = withContext(Dispatchers.IO) {
-                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: error("Could not open selected backup file.")
+                    val maxBackupBytes = 25 * 1024 * 1024
+                    app.contentResolver.openInputStream(uri)?.use { stream ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n < 0) break
+                            check(out.size() + n <= maxBackupBytes) { "Backup file exceeds 25 MB limit." }
+                            out.write(buf, 0, n)
+                        }
+                        String(out.toByteArray(), Charsets.UTF_8)
+                    } ?: error("Could not open selected backup file.")
                 }
                 val plain = withContext(Dispatchers.Default) {
                     VaultBackupCrypto.decryptBackupJson(packageJson, passphrase)
                 }
                 repo.restoreFromSnapshotJson(plain)
             }.onSuccess { snap ->
-                _ui.update { it.copy(snapshot = snap) }
+                _ui.update { it.copy(snapshot = snap, storageError = null, isLocked = false) }
                 showMessage("Encrypted Vault restored cleanly.")
             }.onFailure { err ->
+                passphrase.fill('\u0000')
+                DiagnosticLog.record(
+                    DiagnosticCategory.BACKUP_FAILED,
+                    "restore_failed",
+                )
                 showMessage(err.message ?: "Incorrect passphrase or invalid backup file.")
             }
         }

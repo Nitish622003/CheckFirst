@@ -31,6 +31,16 @@ data class SpendOutlier(
     val zScore: Double,
 )
 
+/** Pair of Vault documents flagged as near-duplicates by the on-device neural embedder. */
+data class DuplicateCluster(
+    val firstDocId: String,
+    val secondDocId: String,
+    val firstTitle: String,
+    val secondTitle: String,
+    val similarityPct: Int,
+    val amountMinor: Long?,
+)
+
 /** One insight with its evidence, so numbers are never unexplained. */
 data class InsightItem(
     val title: String,
@@ -58,6 +68,7 @@ data class InsightsSummary(
     val outliers: List<SpendOutlier> = emptyList(),
     val feeExposurePct: Int = 0,
     val scamExposurePct: Int = 0,
+    val duplicateClusters: List<DuplicateCluster> = emptyList(),
 )
 
 data class MerchantShare(
@@ -140,7 +151,7 @@ object InsightsEngine {
         val rollingAvg = if (nonZeroBaseline.isNotEmpty()) nonZeroBaseline.sumOf { it.totalMinor } / nonZeroBaseline.size else currMo
         val eomRunRate = dailyBurnMinor * daysInMonth
         val forecastNextMonthMinor = when {
-            currMo > 0L && rollingAvg > 0L -> ((eomRunRate * 0.55) + (rollingAvg * 0.45)).roundToLong()
+            currMo > 0L && rollingAvg > 0L -> (eomRunRate * 55L + rollingAvg * 45L) / 100L
             currMo > 0L -> eomRunRate
             else -> rollingAvg
         }
@@ -211,6 +222,33 @@ object InsightsEngine {
         val totalChecksCount = riskCounts.values.sum()
         val scamExposurePct = if (totalChecksCount > 0) (highOrWarnChecks * 100 / totalChecksCount) else 0
 
+        // On-device 128-dim neural near-duplicate scan over recent 40 live Vault docs.
+        val recentForDup = liveDocs.filter { it.rawText.length >= 16 }
+            .sortedByDescending { it.createdAtUtc }
+            .take(40)
+        val embedded = recentForDup.map { d -> d to NeuralHybridEngine.embedText("${d.title} ${d.rawText}") }
+        val duplicateClusters = buildList {
+            for (i in embedded.indices) {
+                for (j in i + 1 until embedded.size) {
+                    val sim = NeuralHybridEngine.cosineSimilarity(embedded[i].second, embedded[j].second)
+                    if (sim >= 0.78f) {
+                        val d1 = embedded[i].first
+                        val d2 = embedded[j].first
+                        add(
+                            DuplicateCluster(
+                                firstDocId = d1.id,
+                                secondDocId = d2.id,
+                                firstTitle = d1.title,
+                                secondTitle = d2.title,
+                                similarityPct = (sim * 100f).toInt().coerceIn(78, 100),
+                                amountMinor = d1.amountMinor ?: d2.amountMinor,
+                            ),
+                        )
+                    }
+                }
+            }
+        }.sortedByDescending { it.similarityPct }.take(3)
+
         val insights = buildInsights(
             monthlyTrend = monthlyTrend,
             merchantShares = merchantShares,
@@ -244,6 +282,7 @@ object InsightsEngine {
             outliers = outliers,
             feeExposurePct = feeExposurePct,
             scamExposurePct = scamExposurePct,
+            duplicateClusters = duplicateClusters,
         )
     }
 

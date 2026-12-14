@@ -92,6 +92,7 @@ object MediaAndApkBridge {
     private const val MAX_APK_BYTES = 200L * 1024L * 1024L
     private const val MAX_PREVIEW_BYTES = 100L * 1024L * 1024L
     private const val MAX_BITMAP_DIMENSION = 4096
+    private const val MAX_BITMAP_PIXELS = 12_000_000L
 
     /** Pure sample-size policy (unit-tested): smallest power of two keeping longest edge ≤ [maxDimension]. */
     internal fun sampleSizeFor(longestEdge: Int, maxDimension: Int = MAX_BITMAP_DIMENSION): Int {
@@ -101,13 +102,32 @@ object MediaAndApkBridge {
         return sample
     }
 
-    /** Pure share-filename sanitizer (unit-tested): basename only, safe charset. */
+    /** Pure dimension+pixel sample policy: bounds BOTH longest edge AND total pixel count. */
+    internal fun sampleSizeForDimensions(
+        width: Int,
+        height: Int,
+        maxDimension: Int = MAX_BITMAP_DIMENSION,
+        maxPixels: Long = MAX_BITMAP_PIXELS,
+    ): Int {
+        if (width <= 0 || height <= 0) return 1
+        var sample = 1
+        while (maxOf(width, height) / sample > maxDimension ||
+            (width.toLong() / sample) * (height.toLong() / sample) > maxPixels
+        ) {
+            sample = sample shl 1
+        }
+        return sample
+    }
+
+    /** Pure share-filename sanitizer (unit-tested): basename only, safe charset, length-capped. */
     internal fun sanitizeShareFileName(fileName: String): String {
-        val base = fileName
+        val base = fileName.trim()
             .substringAfterLast(File.separatorChar)
             .substringAfterLast('/')
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
-        return base.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "checkfirst_export.txt"
+            .take(120)
+        return base.takeIf { it.isNotBlank() && it != "." && it != ".." && it.any { c -> c.isLetterOrDigit() } }
+            ?: "checkfirst_export.txt"
     }
 
     /** Declared byte size via OpenableColumns, or -1 when the provider hides it. */
@@ -127,8 +147,9 @@ object MediaAndApkBridge {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSizeFor(longest) }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeForDimensions(bounds.outWidth, bounds.outHeight)
+        }
         return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
     }
 
@@ -485,7 +506,13 @@ object MediaAndApkBridge {
     suspend fun extractTextFromFileUri(context: Context, uri: Uri): Pair<String, String> = withContext(Dispatchers.IO) {
         if (!isSafeExternalUri(context, uri)) return@withContext "blocked" to ""
         // Pre-decode size gate (audit P2-4): oversized files never reach a decoder.
-        if (declaredSizeBytes(context, uri).let { it > MAX_INPUT_BYTES }) return@withContext resolveDisplayName(context, uri) to TOO_LARGE_MARKER
+        if (declaredSizeBytes(context, uri).let { it > MAX_INPUT_BYTES }) {
+            app.checkfirst.shield.core.utils.DiagnosticLog.record(
+                app.checkfirst.shield.core.utils.DiagnosticCategory.OCR_DECODE_FAILED,
+                "oversize_input",
+            )
+            return@withContext resolveDisplayName(context, uri) to TOO_LARGE_MARKER
+        }
         val name = resolveDisplayName(context, uri)
         val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.US)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -546,6 +573,10 @@ object MediaAndApkBridge {
                 } else {
                     // Residual F9: bounded decode failed — do NOT fall back to
                     // fromFilePath (unbounded decode). No text is the safe answer.
+                    app.checkfirst.shield.core.utils.DiagnosticLog.record(
+                        app.checkfirst.shield.core.utils.DiagnosticCategory.OCR_DECODE_FAILED,
+                        "bounded_decode_null",
+                    )
                     ""
                 }
             }.getOrDefault("")
@@ -576,7 +607,7 @@ object MediaAndApkBridge {
                 .sortedByDescending { it.confidence }
                 .take(4)
                 .map { it.text }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             emptyList()
         } finally {
             runCatching { labeler.close() }
