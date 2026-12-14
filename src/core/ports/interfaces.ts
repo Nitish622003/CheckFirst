@@ -71,6 +71,7 @@ export interface IVaultStore {
   exportRawSnapshot(): Promise<VaultSnapshot>;
   exportSyncSnapshot?(): Promise<VaultSnapshot>;
   importRawSnapshot(snapshot: VaultSnapshot): Promise<number>;
+  isUnencryptedStorageFallback?(): boolean;
 }
 
 export interface IAuthProvider {

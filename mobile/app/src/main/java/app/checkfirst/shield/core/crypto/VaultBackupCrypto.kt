@@ -118,25 +118,49 @@ object VaultBackupCrypto {
     private fun jsonEscape(value: String): String =
         value.replace("\\", "\\\\").replace("\"", "\\\"")
 
-    private val STRING_KEY_REGEXES: Map<String, Regex> = listOf(
+    private val STRING_KEY_PREFIXES: Map<String, Regex> = listOf(
         "magic", "kdf", "saltB64", "ivB64", "ciphertextB64",
-    ).associateWith { key -> Regex(""""${Regex.escape(key)}"\s*:\s*"((?:[^"\\]|\\.)*)"""") }
+    ).associateWith { key -> Regex(""""${Regex.escape(key)}"\s*:\s*""") }
 
     private val INT_KEY_REGEXES: Map<String, Regex> = listOf(
         "schemaVersion", "iterations",
     ).associateWith { key -> Regex(""""${Regex.escape(key)}"\s*:\s*(\d+)""") }
 
     private fun extractJsonString(json: String, key: String): String? {
-        val regex = STRING_KEY_REGEXES[key] ?: Regex(""""${Regex.escape(key)}"\s*:\s*"((?:[^"\\]|\\.)*)"""")
-        val m = regex.find(json) ?: return null
-        return m.groupValues[1]
-            .replace("\\/", "/")
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\")
+        // Linear scan instead of `(?:[^"\\]|\\.)*` regex: Java's Pattern recurses per
+        // character in alternation groups and StackOverflows on >1.5 KB ciphertextB64.
+        val prefixRegex = STRING_KEY_PREFIXES[key] ?: return null
+        val m = prefixRegex.find(json) ?: return null
+        val startQuote = json.indexOf('"', startIndex = m.range.last + 1)
+        if (startQuote < 0) return null
+        // Verify only whitespace between ':' and opening '"'.
+        for (i in (m.range.last + 1) until startQuote) {
+            if (!json[i].isWhitespace()) return null
+        }
+        val sb = StringBuilder()
+        var i = startQuote + 1
+        while (i < json.length) {
+            val ch = json[i]
+            if (ch == '\\' && i + 1 < json.length) {
+                when (val next = json[i + 1]) {
+                    '"', '\\', '/' -> sb.append(next)
+                    else -> {
+                        sb.append('\\').append(next)
+                    }
+                }
+                i += 2
+            } else if (ch == '"') {
+                return sb.toString()
+            } else {
+                sb.append(ch)
+                i++
+            }
+        }
+        return null
     }
 
     private fun extractJsonInt(json: String, key: String): Int? {
-        val regex = INT_KEY_REGEXES[key] ?: Regex(""""${Regex.escape(key)}"\s*:\s*(\d+)""")
+        val regex = INT_KEY_REGEXES[key] ?: return null
         return regex.find(json)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 

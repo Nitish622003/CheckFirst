@@ -129,7 +129,7 @@ object DocumentClassifier {
     )
 
     private val CARE_CUE_CI = Regex(
-        """\b(?:rx|tablet|capsule|syrup|dosage|mg|mcg|hba1c|tsh|creatinine|hemoglobin|ldl|cholesterol|vitamin\s*d|refill|bd|tds|bid|tid)\b""",
+        """\b(?:rx|prescription|tab\.?|tablet|capsule|syrup|dosage|mg|mcg|hba1c|tsh|creatinine|hemoglobin|ldl|cholesterol|vitamin\s*d|refill|bd|tds|bid|tid)\b|\b\d+\s*(?:mg|mcg)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val CARE_CUE_CS = Regex("""\b(?:OD|HS|AC|PC)\b""")

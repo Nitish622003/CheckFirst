@@ -264,6 +264,7 @@ fun ProfileSettingsScreen(
     onClearHistory: () -> Unit = {},
     onClearDocuments: () -> Unit = {},
     onClearDeadlines: () -> Unit = {},
+    onClearCorrections: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -497,6 +498,12 @@ fun ProfileSettingsScreen(
                                     dialogMessage = "Removes $dlCount reminders. Temporary Undo is offered.",
                                     onConfirm = onClearDeadlines,
                                 )
+                            }
+                            OutlinedButton(
+                                onClick = onClearCorrections,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Clear Learned Type Hints")
                             }
                         }
                     }

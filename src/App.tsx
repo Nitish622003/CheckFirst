@@ -156,6 +156,7 @@ export function App() {
   const [biometricEnabled, setBiometricEnabled] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
   const [hasSyncPass, setHasSyncPass] = useState(() => hasCloudSyncPassphrase());
+  const [unencryptedFallback, setUnencryptedFallback] = useState(false);
   const [pendingExternalIngest, setPendingExternalIngest] = useState<{
     title?: string;
     text: string;
@@ -214,6 +215,7 @@ export function App() {
       if (reqId !== vaultReqSeqRef.current) return;
       setDocuments(docs);
       setCheckHistory(hist);
+      setUnencryptedFallback(Boolean(services.vault.isUnencryptedStorageFallback?.()));
     },
     [services]
   );
@@ -1083,6 +1085,22 @@ export function App() {
           </div>
         )}
         <main ref={stageRef} className="w-full max-w-6xl mx-auto px-4 pt-3 pb-24 lg:px-6 lg:py-6">
+          {ready && unencryptedFallback && (
+            <div
+              role="status"
+              className="mb-4 card-atelier p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+              style={{ backgroundColor: 'var(--warn-bg)', color: 'var(--warn-fg)' }}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold">
+                  Browser Encryption Unavailable — Session-Only Vault Mode
+                </div>
+                <p className="opacity-90">
+                  Plaintext writes to IndexedDB are blocked for safety. Your Vault stays in memory for this tab only — export an encrypted .vaultbak in Profile to keep a copy.
+                </p>
+              </div>
+            </div>
+          )}
           {ready && pendingExternalIngest && (
             <div
               className="mb-4 card-atelier p-3.5 flex flex-wrap items-center justify-between gap-3"

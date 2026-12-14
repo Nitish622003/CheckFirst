@@ -132,7 +132,7 @@ fun RadarScreen(
             .filter { it.deadlineType == DeadlineType.SUBSCRIPTION }
             .sumOf { d ->
                 val a = d.amountMinor ?: 0L
-                if (d.billingCycle == BillingCycle.YEARLY) (a / 12.0).roundToLong() else a
+                Formatters.monthlyEquivalentMinor(a, d.billingCycle == BillingCycle.YEARLY)
             }
     }
     val protectedValueMinor = remember(active) {
@@ -451,7 +451,7 @@ private fun DeadlineDetailBottomSheet(
     var editTitle by remember(deadline.id) { mutableStateOf(deadline.title) }
     var editMerchant by remember(deadline.id) { mutableStateOf(deadline.merchant.orEmpty()) }
     var editType by remember(deadline.id) { mutableStateOf(deadline.deadlineType) }
-    var editAmount by remember(deadline.id) { mutableStateOf(deadline.amountMinor?.let { String.format(java.util.Locale.US, "%.2f", it / 100.0).removeSuffix(".00") }.orEmpty()) }
+    var editAmount by remember(deadline.id) { mutableStateOf(deadline.amountMinor?.let { Formatters.formatMinorInputString(it) }.orEmpty()) }
     val draft = remember(deadline.id) { ActionDraftEngine.buildDeadlineActionDraft(deadline) }
 
     SheetScaffold(

@@ -98,7 +98,7 @@ export class SupabaseSyncAdapter implements ISyncEngine {
           snap.documents.map(async (d) => ({
             id: d.id,
             user_id: user.id,
-            schema_version: 1,
+            schema_version: 2,
             doc_type: d.docType,
             title: await sealField(d.title, syncKey),
             merchant: d.merchant ? await sealField(d.merchant, syncKey) : null,
@@ -122,7 +122,7 @@ export class SupabaseSyncAdapter implements ISyncEngine {
           snap.deadlines.map(async (dl) => ({
             id: dl.id,
             user_id: user.id,
-            schema_version: 1,
+            schema_version: 2,
             document_id: dl.documentId ?? null,
             deadline_type: dl.deadlineType,
             title: await sealField(dl.title, syncKey),

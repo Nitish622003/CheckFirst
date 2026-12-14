@@ -160,6 +160,9 @@ data class BackupRestorePreview(
 
 class CheckFirstRepository private constructor(private val appContext: Context) {
     private val db = VaultDatabaseHelper(appContext)
+    private val uiTransferPrefs by lazy {
+        appContext.getSharedPreferences("checkfirst_ui_prefs", Context.MODE_PRIVATE)
+    }
     private val mutex = Mutex()
     private val _state = MutableStateFlow<VaultSnapshot?>(null)
     val state: StateFlow<VaultSnapshot?> = _state.asStateFlow()
@@ -242,7 +245,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
      * (U3: `data_extraction_rules.xml` includes ONLY this file; never PIN/keys).
      */
     private fun syncNonSecretTransferPrefs(prefs: AppPreferences) {
-        appContext.getSharedPreferences("checkfirst_ui_prefs", Context.MODE_PRIVATE)
+        uiTransferPrefs
             .edit()
             .putString("theme_id", prefs.themeId.wireId)
             .putBoolean("auto_file_enabled", prefs.autoFileEnabled)
@@ -552,7 +555,14 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
         )
     }
 
-    private fun serializeSnapshotJson(snap: VaultSnapshot): String {
+    private fun serializeSnapshotJson(snap: VaultSnapshot): String =
+        app.checkfirst.shield.data.serializeSnapshotJson(snap)
+
+    private fun parseSnapshotJson(raw: String): VaultSnapshot =
+        app.checkfirst.shield.data.parseSnapshotJson(raw)
+}
+
+internal fun serializeSnapshotJson(snap: VaultSnapshot): String {
         val root = JSONObject()
         root.put("schemaVersion", 2)
 
@@ -639,10 +649,10 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             put("allowlist", JSONArray(snap.trustLists.allowlist))
             put("blocklist", JSONArray(snap.trustLists.blocklist))
         })
-        return root.toString()
-    }
+    return root.toString()
+}
 
-    private fun parseSnapshotJson(raw: String): VaultSnapshot {
+internal fun parseSnapshotJson(raw: String): VaultSnapshot {
         val root = JSONObject(raw)
         val docs = mutableListOf<DocumentRecord>()
         val docsArr = root.optJSONArray("documents") ?: JSONArray()
@@ -746,6 +756,5 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             blocklist = List(blockArr.length()) { idx -> blockArr.optString(idx) }.filter { it.isNotEmpty() },
         )
 
-        return VaultSnapshot(docs, deadlines, history, prefs, trust)
-    }
+    return VaultSnapshot(docs, deadlines, history, prefs, trust)
 }

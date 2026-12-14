@@ -90,11 +90,23 @@ object AutoFilingEngine {
         return base.trimEnd() + "…"
     }
 
-    fun shouldAutoFileAnalysis(text: String, report: AnalysisReport): AutoFileDecision {
+    fun shouldAutoFileAnalysis(
+        text: String,
+        report: AnalysisReport,
+        correctionMemory: CorrectionMemory? = null,
+    ): AutoFileDecision {
         val classification = DocumentClassifier.classify(text)
         // Reuses the classification above (inferDocTypeFromText previously
         // re-classified the same text internally — double regex sweep).
-        val docType = inferDocTypeFromText(text, report.kind, classification)
+        val baseDocType = inferDocTypeFromText(text, report.kind, classification)
+        val merchantHint = report.deadlineHints.firstOrNull()?.merchant
+            ?: Formatters.extractMerchantHint(text).takeIf { it.isNotEmpty() }
+        // U6: local-only merchant->type correction tiebreak (never overrides confident evidence).
+        val docType = correctionMemory?.tiebreakDocType(
+            merchant = merchantHint,
+            defaultDocType = baseDocType,
+            isConfidentEvidence = classification.isConfident,
+        ) ?: baseDocType
         val title = extractSmartTitle(text, report.headline)
         val looksTransactional = RECEIPT_OR_BILL_KEYWORDS.containsMatchIn(text)
 
@@ -139,8 +151,7 @@ object AutoFilingEngine {
             docType = docType,
             title = title,
             // Tier 2: hint/deadline merchant first, then labeled/GSTIN/UPI extraction.
-            merchant = report.deadlineHints.firstOrNull()?.merchant
-                ?: Formatters.extractMerchantHint(text).takeIf { it.isNotEmpty() },
+            merchant = merchantHint,
             classification = classification,
             needsReview = needsReview,
             reviewReason = reviewReason,

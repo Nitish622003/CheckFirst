@@ -645,7 +645,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun maybeAutoFile(text: String, report: AnalysisReport) {
         val snap = _ui.value.snapshot ?: return
         if (AutoFilingEngine.hasMatchingDocument(snap.documents, text)) return
-        val decision = AutoFilingEngine.shouldAutoFileAnalysis(text, report)
+        val decision = AutoFilingEngine.shouldAutoFileAnalysis(text, report, loadCorrectionMemory())
         if (!decision.shouldSaveDocument && !decision.shouldTrackDeadlines) {
             // Honest feedback instead of silent/random behaviour: tell the user
             // WHY nothing was filed (poster / unknown / no bill lines).
@@ -725,8 +725,34 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun loadCorrectionMemory(): app.checkfirst.shield.core.engines.CorrectionMemory {
+        val prefs = getApplication<Application>().getSharedPreferences("checkfirst_corrections", android.content.Context.MODE_PRIVATE)
+        return app.checkfirst.shield.core.engines.CorrectionMemory.fromJson(prefs.getString("counts_json", null))
+    }
+
+    private fun saveCorrectionMemory(mem: app.checkfirst.shield.core.engines.CorrectionMemory) {
+        getApplication<Application>().getSharedPreferences("checkfirst_corrections", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString("counts_json", mem.toJson())
+            .apply()
+    }
+
+    fun clearLearnedCorrections() {
+        getApplication<Application>().getSharedPreferences("checkfirst_corrections", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+        showMessage("Learned merchant corrections cleared.")
+    }
+
     fun saveDocument(doc: DocumentRecord) {
+        val previous = _ui.value.snapshot?.documents?.firstOrNull { it.id == doc.id }
         viewModelScope.launch {
+            if (previous != null && previous.docType != doc.docType) {
+                val mem = loadCorrectionMemory()
+                mem.recordCorrection(doc.merchant ?: doc.title, doc.docType)
+                saveCorrectionMemory(mem)
+            }
             val snap = repo.saveDocument(doc)
             _ui.update { it.copy(snapshot = snap) }
             showMessage("Document saved.")
@@ -734,8 +760,18 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun deleteDocuments(ids: Set<String>? = null) {
+        val existing = _ui.value.snapshot?.documents.orEmpty()
         viewModelScope.launch {
             val (deletedIds, snap) = repo.softDeleteDocuments(ids)
+            if (deletedIds.isNotEmpty()) {
+                val mem = loadCorrectionMemory()
+                var changed = false
+                existing.filter { it.id in deletedIds && "auto-filed" in it.tags }.forEach { doc ->
+                    mem.recordRejection(doc.merchant ?: doc.title, doc.docType)
+                    changed = true
+                }
+                if (changed) saveCorrectionMemory(mem)
+            }
             _ui.update { it.copy(snapshot = snap) }
             if (deletedIds.isNotEmpty()) {
                 showMessage("Deleted ${deletedIds.size} Vault item${if (deletedIds.size == 1) "" else "s"}", "Undo") {

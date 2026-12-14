@@ -766,7 +766,7 @@ private fun ScanResultView(
             val includedSubtotal = currentItems.filter { !it.isFee && it.included }.sumOf { it.totalMinor }
             val includedFees = currentItems.filter { it.isFee && it.included }.sumOf { it.totalMinor }
             val fairTotal = max(0L, includedSubtotal + includedFees + math.taxMinor - math.discountMinor)
-            val perPerson = (fairTotal.toDouble() / splitWays.toDouble()).roundToLong()
+            val perPerson = Formatters.splitMinorEvenly(fairTotal, splitWays)
 
             item {
                 AppCard {

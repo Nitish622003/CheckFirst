@@ -169,6 +169,28 @@ object Formatters {
         return if (negative) -total else total
     }
 
+    /** Integer per-person split rounded to nearest minor unit (no Double). */
+    fun splitMinorEvenly(totalMinor: Long, ways: Int): Long {
+        if (ways <= 0) return 0L
+        return if (totalMinor >= 0L) (totalMinor + ways / 2L) / ways else -((-totalMinor + ways / 2L) / ways)
+    }
+
+    /** Integer yearly -> monthly equivalent rounded to nearest minor unit (no Double). */
+    fun monthlyEquivalentMinor(amountMinor: Long, isYearly: Boolean): Long {
+        if (!isYearly) return amountMinor
+        return if (amountMinor >= 0L) (amountMinor + 6L) / 12L else -((-amountMinor + 6L) / 12L)
+    }
+
+    /** Exact minor -> plain decimal input string (e.g. 1250 -> "12.50", 1200 -> "12"). */
+    fun formatMinorInputString(amountMinor: Long): String {
+        val neg = amountMinor < 0L
+        val abs = kotlin.math.abs(amountMinor)
+        val whole = abs / 100L
+        val cents = abs % 100L
+        val prefix = if (neg) "-" else ""
+        return if (cents == 0L) "$prefix$whole" else "$prefix$whole.${cents.toString().padStart(2, '0')}"
+    }
+
     fun formatMinorCurrency(minor: Long, currency: String = "INR"): String {
         val sym = when (currency.uppercase(Locale.ENGLISH)) {
             "USD" -> "$"

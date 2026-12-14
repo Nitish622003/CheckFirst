@@ -335,4 +335,16 @@ class SecurityFixesTest {
         val enabled = defaults.copy(largeTextEnabled = true)
         assertTrue(enabled.largeTextEnabled)
     }
+
+    @Test
+    fun integerMoneySplitMonthlyAndInputFormattingAvoidDouble() {
+        assertEquals(3333L, Formatters.splitMinorEvenly(10000L, 3))
+        assertEquals(3334L, Formatters.splitMinorEvenly(10001L, 3))
+        assertEquals(0L, Formatters.splitMinorEvenly(10000L, 0))
+        assertEquals(833L, Formatters.monthlyEquivalentMinor(10000L, isYearly = true))
+        assertEquals(10000L, Formatters.monthlyEquivalentMinor(10000L, isYearly = false))
+        assertEquals("125", Formatters.formatMinorInputString(12500L))
+        assertEquals("125.05", Formatters.formatMinorInputString(12505L))
+        assertEquals("-42.50", Formatters.formatMinorInputString(-4250L))
+    }
 }

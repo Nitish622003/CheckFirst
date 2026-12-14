@@ -714,6 +714,7 @@ private fun CheckFirstRootScreen(
                             onClearHistory = { vm.clearCheckHistory(null) },
                             onClearDocuments = { vm.deleteDocuments(null) },
                             onClearDeadlines = { vm.deleteDeadlines(null) },
+                            onClearCorrections = vm::clearLearnedCorrections,
                         )
                     } else {
                         when (targetTab) {

@@ -22,11 +22,18 @@ val releaseKeyPassword = releaseSigningValue("keyPassword", "CHECKFIRST_KEY_PASS
 val signingInputs = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
 val hasReleaseSigning = signingInputs.all { it != null }
 val isReleaseTaskRequested = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
-if (isReleaseTaskRequested && !hasReleaseSigning && signingInputs.any { it != null }) {
-    throw GradleException(
-        "Partial release signing config detected: provide all 4 properties " +
-            "(storeFile, storePassword, keyAlias, keyPassword) in mobile/keystore.properties or CHECKFIRST_* env vars."
-    )
+if (isReleaseTaskRequested && !hasReleaseSigning) {
+    if (signingInputs.any { it != null }) {
+        throw GradleException(
+            "Partial release signing config detected: provide all 4 properties " +
+                "(storeFile, storePassword, keyAlias, keyPassword) in mobile/keystore.properties or CHECKFIRST_* env vars."
+        )
+    } else if (!project.hasProperty("allowUnsignedRelease")) {
+        throw GradleException(
+            "Release build requires signing config (mobile/keystore.properties or CHECKFIRST_* env vars). " +
+                "Pass -PallowUnsignedRelease only if an unsigned release APK is intentionally desired."
+        )
+    }
 }
 
 android {

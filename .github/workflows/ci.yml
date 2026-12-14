@@ -47,4 +47,6 @@ jobs:
         run: |
           keytool -genkeypair -v -keystore /tmp/ci-release.jks -alias ci -keyalg RSA -keysize 2048 -validity 1 -storepass cipass123 -keypass cipass123 -dname "CN=CI,O=CheckFirst,C=IN"
           CHECKFIRST_STORE_FILE=/tmp/ci-release.jks CHECKFIRST_STORE_PASSWORD=cipass123 CHECKFIRST_KEY_ALIAS=ci CHECKFIRST_KEY_PASSWORD=cipass123 ./gradlew :app:assembleRelease --no-daemon
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n1)"
+          "${APKSIGNER}" verify app/build/outputs/apk/release/app-release.apk
           rm -f /tmp/ci-release.jks

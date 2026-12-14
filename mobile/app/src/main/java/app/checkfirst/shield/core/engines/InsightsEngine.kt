@@ -226,7 +226,13 @@ object InsightsEngine {
         val recentForDup = liveDocs.filter { it.rawText.length >= 16 }
             .sortedByDescending { it.createdAtUtc }
             .take(40)
-        val embedded = recentForDup.map { d -> d to NeuralHybridEngine.embedText("${d.title} ${d.rawText}") }
+        val embedded = recentForDup.map { d ->
+            val vec = d.embedding
+                ?.takeIf { it.size == NeuralHybridEngine.EMBEDDING_DIM }
+                ?.let { cached -> FloatArray(cached.size) { idx -> cached[idx].toFloat() } }
+                ?: NeuralHybridEngine.embedText("${d.title} ${d.rawText}")
+            d to vec
+        }
         val duplicateClusters = buildList {
             for (i in embedded.indices) {
                 for (j in i + 1 until embedded.size) {
