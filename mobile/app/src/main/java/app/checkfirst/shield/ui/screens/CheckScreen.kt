@@ -969,6 +969,16 @@ private fun ScanResultView(
                                     }
                                     Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = p.textMain)
                                     Text(f.detail, fontSize = 12.sp, color = p.textMuted)
+                                    f.excerpt?.takeIf { it.isNotBlank() }?.let { ex ->
+                                        Text(
+                                            "Matched cue: \"$ex\"",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = fg,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }

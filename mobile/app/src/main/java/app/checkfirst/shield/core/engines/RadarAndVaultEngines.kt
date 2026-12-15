@@ -533,6 +533,9 @@ object VaultSearchEngine {
             if (queryEmbedding != null && doc.embedding != null && doc.embedding.size == NeuralHybridEngine.EMBEDDING_DIM) {
                 val docVec = FloatArray(doc.embedding.size) { idx -> doc.embedding[idx].toFloat() }
                 val sim = NeuralHybridEngine.cosineSimilarity(queryEmbedding, docVec)
+                // Model-specific gate: Kotlin uses 128-d signed feature hashing (denser baseline
+                // overlap, so gate at 0.45f * 12.0), whereas web's `vaultSearchEngine.ts` uses
+                // 384-d MiniLM embeddings (gate > 0.24 * 22).
                 if (sim >= 0.45f) score += (sim * 12.0)
             }
             if (score > 0.0) scored.add(ScoredDocument(doc, score))

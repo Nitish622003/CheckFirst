@@ -139,6 +139,8 @@ export function searchVaultDocuments(
     let neuralBoost = 0;
     if (queryEmbedding && doc.embedding && doc.embedding.length === queryEmbedding.length) {
       semanticSim = cosineSimilarity(queryEmbedding, doc.embedding);
+      // Model-specific gate: web uses 384-d MiniLM embeddings (> 0.24 * 22), whereas
+      // Kotlin's `VaultSearchEngine` uses 128-d signed feature hashing (>= 0.45f * 12.0).
       if (semanticSim > 0.24) neuralBoost = semanticSim * 22;
     }
 

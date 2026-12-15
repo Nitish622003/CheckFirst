@@ -7,6 +7,7 @@ enum class DiagnosticCategory(val label: String) {
     OCR_DECODE_FAILED("OCR / decode skipped"),
     OCR_LOW_CONFIDENCE("Low OCR quality / retake advised"),
     BACKUP_FAILED("Backup error"),
+    SNAPSHOT_RECORD_SKIPPED("Snapshot record skipped"),
 }
 
 data class DiagnosticEvent(

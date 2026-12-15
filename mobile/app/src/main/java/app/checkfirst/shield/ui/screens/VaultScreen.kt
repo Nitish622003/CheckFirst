@@ -136,6 +136,8 @@ fun VaultScreen(
     onSweepAutoInbox: () -> Unit,
     onShareFile: (String, String, String) -> Unit,
     onClearHistory: () -> Unit,
+    onRecordSearchQuery: (String) -> Unit = {},
+    onClearRecentQueries: () -> Unit = {},
 ) {
     val p = LocalCheckFirstPalette.current
     val allDocs = ui.snapshot?.documents.orEmpty()
@@ -145,11 +147,14 @@ fun VaultScreen(
     }
 
     val searchResults = remember(allDocs, ui.vaultQuery, ui.vaultFilter, ui.vaultPinnedOnly) {
+        val qTrim = ui.vaultQuery.trim()
+        val qVec = if (qTrim.length >= 2) app.checkfirst.shield.core.engines.NeuralHybridEngine.embedText(qTrim) else null
         VaultSearchEngine.search(
             documents = allDocs,
             query = ui.vaultQuery,
             filterType = ui.vaultFilter,
             pinnedOnly = ui.vaultPinnedOnly,
+            queryEmbedding = qVec,
         )
     }
     val spendPulse = remember(allDocs, allDeadlines) {
@@ -182,7 +187,10 @@ fun VaultScreen(
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = p.textMuted) },
                     trailingIcon = {
                         if (ui.vaultQuery.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
+                            IconButton(onClick = {
+                                onRecordSearchQuery(ui.vaultQuery)
+                                onQueryChange("")
+                            }) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = p.textMuted)
                             }
                         }
@@ -207,6 +215,22 @@ fun VaultScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.CheckBox, contentDescription = "Select bundle", tint = if (selectMode) p.accentInk else p.textMain, modifier = Modifier.size(20.dp))
                     }
+                }
+            }
+        }
+
+        if (ui.vaultQuery.isBlank() && ui.vaultRecentQueries.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Recent:", fontSize = 11.sp, color = p.textMuted)
+                    ui.vaultRecentQueries.forEach { rq ->
+                        CfChip(label = rq, selected = false, onClick = { onQueryChange(rq) })
+                    }
+                    TextButton(onClick = onClearRecentQueries) { Text("Clear", fontSize = 11.sp) }
                 }
             }
         }
@@ -518,6 +542,7 @@ private fun DocumentDetailBottomSheet(
     var editing by remember { mutableStateOf(false) }
     var title by remember(doc.id) { mutableStateOf(doc.title) }
     var merchant by remember(doc.id) { mutableStateOf(doc.merchant.orEmpty()) }
+    var docType by remember(doc.id) { mutableStateOf(doc.docType) }
 
     SheetScaffold(
         onDismiss = onDismiss,
@@ -582,10 +607,29 @@ private fun DocumentDetailBottomSheet(
             } else {
                 CfTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
                 CfTextField(value = merchant, onValueChange = { merchant = it }, label = { Text("Merchant") }, modifier = Modifier.fillMaxWidth())
+                Text("Document Type", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DocType.entries.forEach { dt ->
+                        CfChip(label = dt.label, selected = docType == dt, onClick = { docType = dt })
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { editing = false }, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     Button(
-                        onClick = { onSave(doc.copy(title = title.trim().ifEmpty { doc.title }, merchant = merchant.trim().ifEmpty { null }, updatedAtUtc = Formatters.nowUtcIso())) },
+                        onClick = {
+                            onSave(
+                                doc.copy(
+                                    title = title.trim().ifEmpty { doc.title },
+                                    merchant = merchant.trim().ifEmpty { null },
+                                    docType = docType,
+                                    updatedAtUtc = Formatters.nowUtcIso(),
+                                ),
+                            )
+                            editing = false
+                        },
                         modifier = Modifier.weight(1f),
                     ) { Text("Save") }
                 }

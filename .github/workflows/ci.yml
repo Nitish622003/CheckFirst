@@ -49,4 +49,6 @@ jobs:
           CHECKFIRST_STORE_FILE=/tmp/ci-release.jks CHECKFIRST_STORE_PASSWORD=cipass123 CHECKFIRST_KEY_ALIAS=ci CHECKFIRST_KEY_PASSWORD=cipass123 ./gradlew :app:assembleRelease --no-daemon
           APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n1)"
           "${APKSIGNER}" verify app/build/outputs/apk/release/app-release.apk
+          grep -q "app.checkfirst.shield.native.RadarAppWidgetProvider" app/build/outputs/mapping/release/mapping.txt
+          grep -q "app.checkfirst.shield.native.RadarWidgetRefreshWorker" app/build/outputs/mapping/release/mapping.txt
           rm -f /tmp/ci-release.jks

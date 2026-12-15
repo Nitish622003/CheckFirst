@@ -21,6 +21,8 @@ import app.checkfirst.shield.core.domain.ThemeId
 import app.checkfirst.shield.core.domain.UserTrustLists
 import app.checkfirst.shield.core.engines.TrustRuleKind
 import app.checkfirst.shield.core.engines.UserTrustList
+import app.checkfirst.shield.core.utils.DiagnosticCategory
+import app.checkfirst.shield.core.utils.DiagnosticLog
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.native.NativeUrlFastGuard
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -155,7 +158,7 @@ data class BackupRestorePreview(
     val historyCount: Int,
     val trustRuleCount: Int,
     val hasPinInBackup: Boolean,
-    val rawSnapshotJson: String,
+    val skippedCount: Int = 0,
 )
 
 class CheckFirstRepository private constructor(private val appContext: Context) {
@@ -219,6 +222,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             }
         }
         NativeUrlFastGuard.syncTrustDomains(appContext, loaded.trustLists.allowlist, loaded.trustLists.blocklist)
+        pruneOrphanPreviewFiles(loaded.documents)
         _state.value = loaded
         return loaded
     }
@@ -227,17 +231,35 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
         mutex.withLock {
             val current = _state.value ?: loadOrInitLocked()
             val updated = transform(current)
-            saveSnapshotInternal(updated)
-            NativeUrlFastGuard.syncTrustDomains(appContext, updated.trustLists.allowlist, updated.trustLists.blocklist)
+            saveSnapshotInternal(updated, syncPrefs = (updated.preferences != current.preferences))
+            if (updated.trustLists != current.trustLists) {
+                NativeUrlFastGuard.syncTrustDomains(appContext, updated.trustLists.allowlist, updated.trustLists.blocklist)
+            }
             _state.value = updated
             updated
         }
     }
 
-    private fun saveSnapshotInternal(snap: VaultSnapshot) {
+    private fun saveSnapshotInternal(snap: VaultSnapshot, syncPrefs: Boolean = true) {
         val json = serializeSnapshotJson(snap)
         db.writeSnapshot(KeystoreEnvelope.seal(json))
-        syncNonSecretTransferPrefs(snap.preferences)
+        if (syncPrefs) syncNonSecretTransferPrefs(snap.preferences)
+    }
+
+    private fun pruneOrphanPreviewFiles(docs: List<DocumentRecord>) {
+        runCatching {
+            val dir = File(appContext.cacheDir, "previews")
+            if (!dir.isDirectory) return
+            val keepPaths = docs.asSequence()
+                .filter { it.deletedAtUtc == null }
+                .mapNotNull { it.previewPath }
+                .toHashSet()
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.absolutePath !in keepPaths) {
+                    runCatching { f.delete() }
+                }
+            }
+        }
     }
 
     /**
@@ -381,7 +403,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
     }
 
     fun exportSnapshotJson(selectedDocIds: Set<String>? = null): String {
-        val current = _state.value ?: buildSeedSnapshot()
+        val current = _state.value ?: throw VaultStorageException("Vault not loaded; refusing to export seed snapshot.")
         val filtered = if (selectedDocIds == null) current else current.copy(
             documents = current.documents.filter { it.id in selectedDocIds }
         )
@@ -389,7 +411,7 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
     }
 
     fun previewSnapshotJson(fileName: String, jsonRaw: String): BackupRestorePreview {
-        val parsed = parseSnapshotJson(jsonRaw)
+        val (parsed, skipped) = parseSnapshotJsonWithStats(jsonRaw)
         return BackupRestorePreview(
             fileName = fileName,
             documentCount = parsed.documents.count { it.deletedAtUtc == null },
@@ -397,13 +419,13 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             historyCount = parsed.checkHistory.count { it.deletedAtUtc == null },
             trustRuleCount = parsed.trustLists.allowlist.size + parsed.trustLists.blocklist.size,
             hasPinInBackup = !parsed.preferences.pinHash.isNullOrBlank(),
-            rawSnapshotJson = jsonRaw,
+            skippedCount = skipped,
         )
     }
 
     suspend fun restoreFromSnapshotJson(jsonRaw: String): VaultSnapshot {
         val parsed = parseSnapshotJson(jsonRaw)
-        return mutate { parsed }
+        return mutate { parsed }.also { pruneOrphanPreviewFiles(it.documents) }
     }
 
     private fun buildSeedSnapshot(): VaultSnapshot {
@@ -652,22 +674,29 @@ internal fun serializeSnapshotJson(snap: VaultSnapshot): String {
     return root.toString()
 }
 
-internal fun parseSnapshotJson(raw: String): VaultSnapshot {
-        val root = JSONObject(raw)
-        val docs = mutableListOf<DocumentRecord>()
-        val docsArr = root.optJSONArray("documents") ?: JSONArray()
-        for (i in 0 until docsArr.length()) {
+internal fun parseSnapshotJson(raw: String): VaultSnapshot = parseSnapshotJsonWithStats(raw).first
+
+internal fun parseSnapshotJsonWithStats(raw: String): Pair<VaultSnapshot, Int> {
+    val root = JSONObject(raw)
+    var skipped = 0
+    val docs = mutableListOf<DocumentRecord>()
+    val docsArr = root.optJSONArray("documents") ?: JSONArray()
+    for (i in 0 until docsArr.length()) {
+        runCatching {
             val o = docsArr.getJSONObject(i)
+            val id = o.optString("id").trim()
+            val title = o.optString("title").trim()
+            require(id.isNotEmpty() && title.isNotEmpty()) { "missing doc id/title" }
             val tagsArr = o.optJSONArray("tags") ?: JSONArray()
             val tags = List(tagsArr.length()) { idx -> tagsArr.optString(idx) }.filter { it.isNotEmpty() }
             docs.add(
                 DocumentRecord(
-                    id = o.getString("id"),
+                    id = id,
                     schemaVersion = o.optInt("schemaVersion", 2),
                     docType = DocType.fromWireId(o.optString("docType")),
-                    title = o.getString("title"),
+                    title = title,
                     merchant = o.optString("merchant").takeIf { it.isNotEmpty() },
-                    rawText = o.getString("rawText"),
+                    rawText = o.optString("rawText"),
                     pinned = o.optBoolean("pinned", false),
                     tags = tags,
                     mimeType = o.optString("mimeType").takeIf { it.isNotEmpty() },
@@ -687,19 +716,27 @@ internal fun parseSnapshotJson(raw: String): VaultSnapshot {
                     imagePreviewDataUrl = o.optString("imagePreviewDataUrl").takeIf { it.isNotEmpty() },
                 )
             )
+        }.onFailure {
+            skipped++
+            DiagnosticLog.record(DiagnosticCategory.SNAPSHOT_RECORD_SKIPPED, "doc_skipped")
         }
+    }
 
-        val deadlines = mutableListOf<DeadlineRecord>()
-        val dlArr = root.optJSONArray("deadlines") ?: JSONArray()
-        for (i in 0 until dlArr.length()) {
+    val deadlines = mutableListOf<DeadlineRecord>()
+    val dlArr = root.optJSONArray("deadlines") ?: JSONArray()
+    for (i in 0 until dlArr.length()) {
+        runCatching {
             val o = dlArr.getJSONObject(i)
+            val id = o.optString("id").trim()
+            val title = o.optString("title").trim()
+            require(id.isNotEmpty() && title.isNotEmpty()) { "missing deadline id/title" }
             deadlines.add(
                 DeadlineRecord(
-                    id = o.getString("id"),
+                    id = id,
                     schemaVersion = o.optInt("schemaVersion", 2),
                     documentId = o.optString("documentId").takeIf { it.isNotEmpty() },
                     deadlineType = DeadlineType.fromWireId(o.optString("deadlineType")),
-                    title = o.getString("title"),
+                    title = title,
                     merchant = o.optString("merchant").takeIf { it.isNotEmpty() },
                     amountMinor = if (!o.isNull("amountMinor")) o.optLong("amountMinor") else null,
                     currency = o.optString("currency", "INR"),
@@ -716,45 +753,57 @@ internal fun parseSnapshotJson(raw: String): VaultSnapshot {
                     },
                 )
             )
+        }.onFailure {
+            skipped++
+            DiagnosticLog.record(DiagnosticCategory.SNAPSHOT_RECORD_SKIPPED, "deadline_skipped")
         }
+    }
 
-        val history = mutableListOf<CheckHistoryRecord>()
-        val histArr = root.optJSONArray("checkHistory") ?: JSONArray()
-        for (i in 0 until histArr.length()) {
+    val history = mutableListOf<CheckHistoryRecord>()
+    val histArr = root.optJSONArray("checkHistory") ?: JSONArray()
+    for (i in 0 until histArr.length()) {
+        runCatching {
             val o = histArr.getJSONObject(i)
+            val id = o.optString("id").trim()
+            val headline = o.optString("headline").trim()
+            require(id.isNotEmpty() && headline.isNotEmpty()) { "missing history id/headline" }
             history.add(
                 CheckHistoryRecord(
-                    id = o.getString("id"),
+                    id = id,
                     kind = CheckKind.fromWireId(o.optString("kind")),
                     riskLevel = RiskLevel.fromWireId(o.optString("riskLevel")),
                     score = o.optInt("score", 0),
-                    headline = o.getString("headline"),
-                    summary = o.getString("summary"),
-                    snippet = o.getString("snippet"),
+                    headline = headline,
+                    summary = o.optString("summary"),
+                    snippet = o.optString("snippet"),
                     fullText = o.optString("fullText").takeIf { it.isNotEmpty() },
                     analyzedAtUtc = o.optString("analyzedAtUtc").ifEmpty { Formatters.nowUtcIso() },
                     deletedAtUtc = o.optString("deletedAtUtc").takeIf { it.isNotEmpty() },
                 )
             )
+        }.onFailure {
+            skipped++
+            DiagnosticLog.record(DiagnosticCategory.SNAPSHOT_RECORD_SKIPPED, "history_skipped")
         }
+    }
 
-        val prefObj = root.optJSONObject("preferences") ?: JSONObject()
-        val prefs = AppPreferences(
-            themeId = ThemeId.fromWireId(prefObj.optString("themeId", "theme")),
-            autoFileEnabled = prefObj.optBoolean("autoFileEnabled", true),
-            biometricEnabled = prefObj.optBoolean("biometricEnabled", true),
-            pinHash = prefObj.optString("pinHash").takeIf { it.isNotEmpty() },
-            onboardingDone = prefObj.optBoolean("onboardingDone", false),
-            largeTextEnabled = prefObj.optBoolean("largeTextEnabled", false),
-        )
+    val prefObj = root.optJSONObject("preferences") ?: JSONObject()
+    val prefs = AppPreferences(
+        themeId = ThemeId.fromWireId(prefObj.optString("themeId", "theme")),
+        autoFileEnabled = prefObj.optBoolean("autoFileEnabled", true),
+        biometricEnabled = prefObj.optBoolean("biometricEnabled", true),
+        pinHash = prefObj.optString("pinHash").takeIf { it.isNotEmpty() },
+        onboardingDone = prefObj.optBoolean("onboardingDone", false),
+        largeTextEnabled = prefObj.optBoolean("largeTextEnabled", false),
+    )
 
-        val trustObj = root.optJSONObject("trustLists") ?: JSONObject()
-        val allowArr = trustObj.optJSONArray("allowlist") ?: JSONArray()
-        val blockArr = trustObj.optJSONArray("blocklist") ?: JSONArray()
-        val trust = UserTrustLists(
-            allowlist = List(allowArr.length()) { idx -> allowArr.optString(idx) }.filter { it.isNotEmpty() },
-            blocklist = List(blockArr.length()) { idx -> blockArr.optString(idx) }.filter { it.isNotEmpty() },
-        )
+    val trustObj = root.optJSONObject("trustLists") ?: JSONObject()
+    val allowArr = trustObj.optJSONArray("allowlist") ?: JSONArray()
+    val blockArr = trustObj.optJSONArray("blocklist") ?: JSONArray()
+    val trust = UserTrustLists(
+        allowlist = List(allowArr.length()) { idx -> allowArr.optString(idx) }.filter { it.isNotEmpty() },
+        blocklist = List(blockArr.length()) { idx -> blockArr.optString(idx) }.filter { it.isNotEmpty() },
+    )
 
-    return VaultSnapshot(docs, deadlines, history, prefs, trust)
+    return VaultSnapshot(docs, deadlines, history, prefs, trust) to skipped
 }

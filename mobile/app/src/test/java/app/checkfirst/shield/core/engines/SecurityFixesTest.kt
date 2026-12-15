@@ -347,4 +347,19 @@ class SecurityFixesTest {
         assertEquals("125.05", Formatters.formatMinorInputString(12505L))
         assertEquals("-42.50", Formatters.formatMinorInputString(-4250L))
     }
+
+    @Test
+    fun backupRestorePreviewDoesNotHoldRawJsonAndTracksSkippedCount() {
+        val preview = app.checkfirst.shield.data.BackupRestorePreview(
+            fileName = "test.vaultbak",
+            documentCount = 3,
+            deadlineCount = 2,
+            historyCount = 4,
+            trustRuleCount = 1,
+            hasPinInBackup = false,
+            skippedCount = 1,
+        )
+        assertEquals(1, preview.skippedCount)
+        assertEquals(3, preview.documentCount)
+    }
 }

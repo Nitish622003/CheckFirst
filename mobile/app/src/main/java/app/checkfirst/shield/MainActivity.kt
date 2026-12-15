@@ -798,6 +798,8 @@ private fun CheckFirstRootScreen(
                                 onSweepAutoInbox = vm::sweepScreenshotsNow,
                                 onShareFile = vm::shareCacheFile,
                                 onClearHistory = { vm.clearCheckHistory(null) },
+                                onRecordSearchQuery = vm::recordVaultSearchQuery,
+                                onClearRecentQueries = vm::clearVaultRecentQueries,
                             )
                         }
                     }
@@ -859,6 +861,13 @@ private fun CheckFirstRootScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = p.textMuted,
                     )
+                    if (preview.skippedCount > 0) {
+                        Text(
+                            "${preview.skippedCount} malformed item(s) skipped during preview.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.warnFg,
+                        )
+                    }
                     if (preview.hasPinInBackup) {
                         Text(
                             "Includes an App PIN Lock from the backup.",

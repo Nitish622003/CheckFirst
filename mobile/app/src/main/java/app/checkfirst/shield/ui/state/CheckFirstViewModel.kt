@@ -100,6 +100,7 @@ data class CheckFirstUiState(
     val themePreviewId: ThemeId? = null,
     val pendingRestorePreview: BackupRestorePreview? = null,
     val pendingShortcutDocPicker: Boolean = false,
+    val vaultRecentQueries: List<String> = emptyList(),
 )
 
 class CheckFirstViewModel(application: Application) : AndroidViewModel(application) {
@@ -111,6 +112,8 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     private var pendingIncomingIntent: Intent? = null
     private var transientBackupPassphrase: CharArray = CharArray(0)
+    // P1.4: keep large decrypted restore JSON out of UiState / recompositions.
+    private var pendingRestorePayload: String? = null
 
     // Auto-relock (audit P1-1, web parity 60s grace): set when the app leaves
     // the foreground; a resume after the grace period re-locks if a PIN is set.
@@ -125,6 +128,18 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 RadarAppWidgetProvider.syncDynamicShortcuts(application)
                 RadarAppWidgetProvider.scheduleDailyRefresh(application)
+                val savedRecents = application
+                    .getSharedPreferences("checkfirst_ui_prefs", android.content.Context.MODE_PRIVATE)
+                    .getString("vault_recent_queries", null)
+                    ?.lineSequence()
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.take(5)
+                    ?.toList()
+                    .orEmpty()
+                if (savedRecents.isNotEmpty()) {
+                    _ui.update { it.copy(vaultRecentQueries = savedRecents) }
+                }
                 val snap = repo.loadOrInit()
                 val native = withContext(Dispatchers.IO) { MediaAndApkBridge.readShieldSnapshot(application) }
                 val locked = !snap.preferences.pinHash.isNullOrBlank()
@@ -203,12 +218,14 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         // Residual F4: relock must also evict the decrypted Vault from memory
         // (UiState + repository cache) and drop any biometric proof.
         BiometricUnlockKey.clearProof()
+        pendingRestorePayload = null
         repo.evictInMemorySnapshot()
         _ui.update {
             it.copy(
                 isLocked = true,
                 snapshot = null,
                 lockedPreferences = ui.snapshot?.preferences,
+                pendingRestorePreview = null,
             )
         }
     }
@@ -800,6 +817,27 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setVaultQuery(q: String) { _ui.update { it.copy(vaultQuery = q) } }
+
+    fun recordVaultSearchQuery(raw: String) {
+        val cleaned = raw.trim().take(48)
+        if (cleaned.length < 2) return
+        val updated = (listOf(cleaned) + _ui.value.vaultRecentQueries.filterNot { it.equals(cleaned, ignoreCase = true) }).take(5)
+        _ui.update { it.copy(vaultRecentQueries = updated) }
+        getApplication<Application>()
+            .getSharedPreferences("checkfirst_ui_prefs", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString("vault_recent_queries", updated.joinToString("\n"))
+            .apply()
+    }
+
+    fun clearVaultRecentQueries() {
+        _ui.update { it.copy(vaultRecentQueries = emptyList()) }
+        getApplication<Application>()
+            .getSharedPreferences("checkfirst_ui_prefs", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .remove("vault_recent_queries")
+            .apply()
+    }
     fun setVaultFilter(f: DocType?) { _ui.update { it.copy(vaultFilter = f, vaultPinnedOnly = false) } }
     fun toggleVaultPinnedOnly() { _ui.update { it.copy(vaultPinnedOnly = !it.vaultPinnedOnly) } }
 
@@ -1082,12 +1120,14 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     VaultBackupCrypto.decryptBackupJson(packageJson, passphrase)
                 }
                 val fileName = MediaAndApkBridge.resolveDisplayName(app, uri)
-                repo.previewSnapshotJson(fileName, plain)
-            }.onSuccess { preview ->
+                repo.previewSnapshotJson(fileName, plain) to plain
+            }.onSuccess { (preview, plain) ->
                 passphrase.fill('\u0000')
+                pendingRestorePayload = plain
                 _ui.update { it.copy(pendingRestorePreview = preview) }
             }.onFailure { err ->
                 passphrase.fill('\u0000')
+                pendingRestorePayload = null
                 DiagnosticLog.record(
                     DiagnosticCategory.BACKUP_FAILED,
                     "restore_failed",
@@ -1099,10 +1139,12 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     fun confirmPendingRestore() {
         val preview = _ui.value.pendingRestorePreview ?: return
+        val rawPayload = pendingRestorePayload ?: return
+        pendingRestorePayload = null
         _ui.update { it.copy(pendingRestorePreview = null) }
         viewModelScope.launch {
             runCatching {
-                repo.restoreFromSnapshotJson(preview.rawSnapshotJson)
+                repo.restoreFromSnapshotJson(rawPayload)
             }.onSuccess { snap ->
                 _ui.update { it.copy(snapshot = snap, storageError = null, isLocked = false) }
                 RadarAppWidgetProvider.requestRefresh(getApplication())
@@ -1115,6 +1157,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun dismissPendingRestore() {
+        pendingRestorePayload = null
         _ui.update { it.copy(pendingRestorePreview = null) }
     }
 
