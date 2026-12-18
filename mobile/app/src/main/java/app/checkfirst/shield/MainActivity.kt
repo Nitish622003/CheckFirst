@@ -722,6 +722,7 @@ private fun CheckFirstRootScreen(
                             onRestoreTrash = vm::restoreTrashedItems,
                             onPurgeTrash = vm::purgeTrash,
                             onSetPreferredCurrency = vm::setPreferredCurrency,
+                            onToggleAutoPurgeTrash30d = vm::setAutoPurgeTrash30d,
                         )
                     } else {
                         when (targetTab) {
@@ -825,6 +826,8 @@ private fun CheckFirstRootScreen(
                                 onDeletePreset = vm::deleteVaultPreset,
                                 initialOpenDocId = ui.pendingOpenVaultDocId,
                                 onConsumeOpenDocId = vm::consumePendingOpenVaultDocId,
+                                onShareClaimPdf = vm::shareClaimPdf,
+                                onShareAccountantZip = vm::shareAccountantZip,
                             )
                         }
                     }

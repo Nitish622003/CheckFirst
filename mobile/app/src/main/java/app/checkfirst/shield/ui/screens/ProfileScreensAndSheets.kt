@@ -269,6 +269,7 @@ fun ProfileSettingsScreen(
     onRestoreTrash: (List<String>, List<String>, List<String>) -> Unit = { _, _, _ -> },
     onPurgeTrash: (Set<String>?, Set<String>?, Set<String>?) -> Unit = { _, _, _ -> },
     onSetPreferredCurrency: (String) -> Unit = {},
+    onToggleAutoPurgeTrash30d: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -471,6 +472,25 @@ fun ProfileSettingsScreen(
                                 checked = native?.flagSecureEnabled ?: true,
                                 onCheckedChange = { onToggleFlag(NativeUrlFastGuard.KEY_FLAG_SECURE, it, if (it) "Screen Privacy Lock On" else "Screen Privacy Lock Off") },
                             )
+                            GroupDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Rounded.Restore,
+                                title = "Auto-purge Deleted Items (30d)",
+                                subtitle = "Off by default · permanently removes trash older than 30 days",
+                                checked = prefs?.autoPurgeTrash30d ?: false,
+                                onCheckedChange = onToggleAutoPurgeTrash30d,
+                            )
+                        }
+                    }
+                }
+                item {
+                    GroupedCard {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Privacy Nutrition Summary", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                            Text("• 0 bytes telemetry, crash analytics, or ad SDKs", style = MaterialTheme.typography.bodySmall, color = p.safeFg)
+                            Text("• Vault sealed locally with Android Keystore AES-256-GCM", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                            Text("• On-device ML Kit OCR, neural scoring, and DNS filtering", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                            Text("• Cloud backup disabled (only manual .vaultbak exports)", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
                         }
                     }
                 }
@@ -748,6 +768,33 @@ fun ProfileSettingsScreen(
                                     listOf("" to "Auto", "INR" to "INR", "USD" to "USD", "EUR" to "EUR", "GBP" to "GBP", "JPY" to "JPY").forEach { (code, label) ->
                                         val isSelected = (prefs?.preferredCurrency.orEmpty()) == code
                                         TextButton(onClick = { onSetPreferredCurrency(code) }) {
+                                            Text(
+                                                label,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) p.accent else p.textMuted,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            GroupDivider()
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val currentLocales = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales()
+                                val activeTag = if (currentLocales.isEmpty) "" else currentLocales.toLanguageTags()
+                                Text("App Language", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = p.textMain)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("" to "System", "en" to "English", "hi" to "हिन्दी", "es" to "Español").forEach { (tag, label) ->
+                                        val isSelected = if (tag.isEmpty()) activeTag.isEmpty() else activeTag.startsWith(tag)
+                                        TextButton(
+                                            onClick = {
+                                                val list = if (tag.isEmpty()) {
+                                                    androidx.core.os.LocaleListCompat.getEmptyLocaleList()
+                                                } else {
+                                                    androidx.core.os.LocaleListCompat.forLanguageTags(tag)
+                                                }
+                                                androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(list)
+                                            },
+                                        ) {
                                             Text(
                                                 label,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,

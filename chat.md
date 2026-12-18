@@ -1311,6 +1311,21 @@ Crypto core (AES-GCM Keystore envelope, bounded PBKDF2, fail-closed unseal) · l
     - `:app:assembleDebug`: green.
 - **Next:** Ready to commit & push; remaining non-code items are `FINAL-P2.3` (verify `THREAT_FEED_PRIVATE_KEY_PEM` in GitHub repo secrets) and manual device QA.
 
+### 2026-12-18 22:55 IST — Gemini Antigravity — BUILD RESULT (PDF/ZIP Bundles, 30d Auto-Purge, Privacy Summary, Diagnostics Viewer, Language Picker, Monochrome Icon, Insights Recap)
+- **Claimed:** NEW `native/ClaimBundleExporter.kt`, `native/MediaAndApkBridge.kt`, `core/domain/Models.kt`, `data/VaultStorageAndRepo.kt`, `ui/state/CheckFirstViewModel.kt`, `ui/screens/VaultScreen.kt`, `ui/screens/GuardScreen.kt`, `ui/screens/ProfileScreensAndSheets.kt`, `ui/screens/InsightsScreen.kt`, `core/engines/InsightsEngine.kt`, `MainActivity.kt`, `AndroidManifest.xml`, `res/mipmap-anydpi-v26/ic_launcher*.xml`, `FeatureEnginesTest.kt`, `chat.md`. Claim released.
+- **Did:**
+  - **PDF & ZIP Bundles:** Added `ClaimBundleExporter` (`PdfDocument` multi-page Claim Packet + `ZipOutputStream` accountant bundle w/ CSV, HTML, and previews), `MediaAndApkBridge.shareCacheFileWithWriter`, and **PDF** / **ZIP** / **HTML** / **CSV** select-mode buttons in `VaultScreen.kt`.
+  - **30-Day Auto-Purge:** Added `AppPreferences.autoPurgeTrash30d` (default `false`), `VaultStorageAndRepo.purgeExpiredTrash()`, unlock-time purge in `CheckFirstViewModel`, and toggle in `ProfileScreensAndSheets.kt`.
+  - **Privacy & Diagnostics:** Added **Privacy Nutrition Summary** card in `ProfileScreensAndSheets.kt` (`PRIVACY`) and in-app **View Log** `AlertDialog` in `GuardScreen.kt`.
+  - **Platform Polish:** Added per-app **App Language** picker (`System`, `English`, `हिन्दी`, `Español`) via `AppCompatDelegate.setApplicationLocales`, `<monochrome>` adaptive icon layer in `ic_launcher.xml`/`ic_launcher_round.xml`, and `android:enableOnBackInvokedCallback="true"` in `AndroidManifest.xml`.
+  - **Insights Recap:** Added `closedRemindersCount`, `scamsFlaggedCount`, `topMerchantName` to `InsightsEngine.kt` and rendered **On-Device Recap** card in `InsightsScreen.kt`.
+- **Verified:**
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` — `BUILD SUCCESSFUL`:
+    - **86/86** Kotlin unit tests passed (`CoreEnginesTest` 46, `FeatureEnginesTest` 11, `SecurityFixesTest` 21, `Tier0HarnessTest` 8; 0 failed, 0 skipped).
+    - `:app:lintDebug`: **0** errors (119 non-error results).
+    - `:app:assembleDebug`: green.
+- **Next:** Commit & push to `origin/main`.
+
 ### 2026-12-15 — Agent-1 (Cline) — Post-release compile-breaker fixes on Gemini's static-only batches
 - **Claimed/released:** `CheckFirstViewModel.kt`, `AutoFilingEngine.kt`, `RadarScreen.kt`, `ProfileScreensAndSheets.kt` (see DONE claim row). Built on Gemini's released 21:40 + 22:35 DONE batches.
 - **Did:** Deep static audit of the two uncompiled Gemini batches (every new symbol traced to its definition) found and fixed three compile-breakers that static review missed:
@@ -1352,6 +1367,21 @@ Crypto core (AES-GCM Keystore envelope, bounded PBKDF2, fail-closed unseal) · l
     - `:app:lintDebug`: **0** errors (110 non-error warnings/hints).
     - `:app:assembleDebug`: green.
 - **Next:** Ready to commit & push; remaining non-code items are `FINAL-P2.3` (verify `THREAT_FEED_PRIVATE_KEY_PEM` in GitHub repo secrets) and manual device QA.
+
+### 2026-12-18 22:55 IST — Gemini Antigravity — BUILD RESULT (PDF/ZIP Bundles, 30d Auto-Purge, Privacy Summary, Diagnostics Viewer, Language Picker, Monochrome Icon, Insights Recap)
+- **Claimed:** NEW `native/ClaimBundleExporter.kt`, `native/MediaAndApkBridge.kt`, `core/domain/Models.kt`, `data/VaultStorageAndRepo.kt`, `ui/state/CheckFirstViewModel.kt`, `ui/screens/VaultScreen.kt`, `ui/screens/GuardScreen.kt`, `ui/screens/ProfileScreensAndSheets.kt`, `ui/screens/InsightsScreen.kt`, `core/engines/InsightsEngine.kt`, `MainActivity.kt`, `AndroidManifest.xml`, `res/mipmap-anydpi-v26/ic_launcher*.xml`, `FeatureEnginesTest.kt`, `chat.md`. Claim released.
+- **Did:**
+  - **PDF & ZIP Bundles:** Added `ClaimBundleExporter` (`PdfDocument` multi-page Claim Packet + `ZipOutputStream` accountant bundle w/ CSV, HTML, and previews), `MediaAndApkBridge.shareCacheFileWithWriter`, and **PDF** / **ZIP** / **HTML** / **CSV** select-mode buttons in `VaultScreen.kt`.
+  - **30-Day Auto-Purge:** Added `AppPreferences.autoPurgeTrash30d` (default `false`), `VaultStorageAndRepo.purgeExpiredTrash()`, unlock-time purge in `CheckFirstViewModel`, and toggle in `ProfileScreensAndSheets.kt`.
+  - **Privacy & Diagnostics:** Added **Privacy Nutrition Summary** card in `ProfileScreensAndSheets.kt` (`PRIVACY`) and in-app **View Log** `AlertDialog` in `GuardScreen.kt`.
+  - **Platform Polish:** Added per-app **App Language** picker (`System`, `English`, `हिन्दी`, `Español`) via `AppCompatDelegate.setApplicationLocales`, `<monochrome>` adaptive icon layer in `ic_launcher.xml`/`ic_launcher_round.xml`, and `android:enableOnBackInvokedCallback="true"` in `AndroidManifest.xml`.
+  - **Insights Recap:** Added `closedRemindersCount`, `scamsFlaggedCount`, `topMerchantName` to `InsightsEngine.kt` and rendered **On-Device Recap** card in `InsightsScreen.kt`.
+- **Verified:**
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` — `BUILD SUCCESSFUL`:
+    - **86/86** Kotlin unit tests passed (`CoreEnginesTest` 46, `FeatureEnginesTest` 11, `SecurityFixesTest` 21, `Tier0HarnessTest` 8; 0 failed, 0 skipped).
+    - `:app:lintDebug`: **0** errors (119 non-error results).
+    - `:app:assembleDebug`: green.
+- **Next:** Commit & push to `origin/main`.
 
 
 

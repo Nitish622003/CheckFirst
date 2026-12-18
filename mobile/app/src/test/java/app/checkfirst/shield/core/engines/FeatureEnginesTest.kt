@@ -260,4 +260,47 @@ class FeatureEnginesTest {
         )
         assertTrue((hstBill.mathSummary?.taxMinor ?: 0L) == 65L)
     }
+
+    @Test
+    fun insightsRecapAndAutoPurgePreferenceRoundTrip() {
+        val now = Formatters.nowUtcIso()
+        val docs = listOf(
+            doc("d1", merchant = "Acme", amountMinor = 5_000L, currency = "USD", createdAtUtc = now),
+        )
+        val deadlines = listOf(
+            app.checkfirst.shield.core.domain.DeadlineRecord(
+                id = "dl1",
+                deadlineType = app.checkfirst.shield.core.domain.DeadlineType.TRIAL,
+                title = "Trial",
+                dueAtUtc = now,
+                status = app.checkfirst.shield.core.domain.DeadlineStatus.DONE,
+                createdAtUtc = now,
+                updatedAtUtc = now,
+            ),
+        )
+        val history = listOf(
+            app.checkfirst.shield.core.domain.CheckHistoryRecord(
+                id = "h1",
+                kind = app.checkfirst.shield.core.domain.CheckKind.SCAM,
+                riskLevel = app.checkfirst.shield.core.domain.RiskLevel.HIGH,
+                score = 90,
+                headline = "Phishing",
+                summary = "Phishing",
+                snippet = "Phishing",
+                analyzedAtUtc = now,
+            ),
+        )
+        val summary = InsightsEngine.compute(docs, deadlines, history, Formatters.parseUtcMillis(now)!!)
+        assertEquals(1, summary.closedRemindersCount)
+        assertEquals(1, summary.scamsFlaggedCount)
+        assertEquals("Acme", summary.topMerchantName)
+
+        val prefs = app.checkfirst.shield.core.domain.AppPreferences(
+            preferredCurrency = "EUR",
+            autoPurgeTrash30d = true,
+        )
+        assertEquals("EUR", prefs.preferredCurrency)
+        assertTrue(prefs.autoPurgeTrash30d)
+        assertFalse(app.checkfirst.shield.core.domain.AppPreferences().autoPurgeTrash30d)
+    }
 }

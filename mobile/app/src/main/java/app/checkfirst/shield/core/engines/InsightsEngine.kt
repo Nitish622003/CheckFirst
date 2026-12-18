@@ -6,6 +6,7 @@ import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.domain.DeadlineStatus
 import app.checkfirst.shield.core.domain.DocType
 import app.checkfirst.shield.core.domain.DocumentRecord
+import app.checkfirst.shield.core.domain.RiskLevel
 import app.checkfirst.shield.core.utils.Formatters
 import java.time.Instant
 import java.time.YearMonth
@@ -80,6 +81,9 @@ data class InsightsSummary(
     val duplicateClusters: List<DuplicateCluster> = emptyList(),
     val weeklyHealthSummary: String = "",
     val currencyTotals: List<CurrencyTotal> = emptyList(),
+    val closedRemindersCount: Int = 0,
+    val scamsFlaggedCount: Int = 0,
+    val topMerchantName: String? = null,
 )
 
 data class MerchantShare(
@@ -315,6 +319,10 @@ object InsightsEngine {
             append("${liveDocs.size} encrypted doc(s)")
         }
 
+        val closedRemindersCount = liveDeadlines.count { it.status == DeadlineStatus.DONE }
+        val scamsFlaggedCount = liveHistory.count { it.riskLevel != RiskLevel.LOW }
+        val topMerchantName = merchantShares.firstOrNull()?.merchant
+
         return InsightsSummary(
             primaryCurrency = primaryCurrency,
             monthlyTrend = monthlyTrend,
@@ -337,6 +345,9 @@ object InsightsEngine {
             duplicateClusters = duplicateClusters,
             weeklyHealthSummary = weeklyHealthSummary,
             currencyTotals = currencyTotals,
+            closedRemindersCount = closedRemindersCount,
+            scamsFlaggedCount = scamsFlaggedCount,
+            topMerchantName = topMerchantName,
         )
     }
 

@@ -241,6 +241,12 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         _ui.value.snapshot?.deadlines
             ?.filter { it.status == DeadlineStatus.ACTIVE && it.deletedAtUtc == null }
             ?.forEach { DeadlineNotifier.schedule(getApplication(), it) }
+        if (_ui.value.snapshot?.preferences?.autoPurgeTrash30d == true) {
+            viewModelScope.launch {
+                val purged = repo.purgeExpiredTrash()
+                _ui.update { it.copy(snapshot = purged) }
+            }
+        }
         drainNativeAutoCaptures()
         val deferred = pendingDeferredIntent
         pendingDeferredIntent = null
@@ -351,6 +357,17 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             val snap = repo.updatePreferences { it.copy(clipboardAutoCheckEnabled = enabled) }
             _ui.update { it.copy(snapshot = snap) }
             showMessage(if (enabled) "Clipboard check on Check-tab open enabled." else "Clipboard auto-check disabled.")
+        }
+    }
+
+    fun setAutoPurgeTrash30d(enabled: Boolean) {
+        viewModelScope.launch {
+            var snap = repo.updatePreferences { it.copy(autoPurgeTrash30d = enabled) }
+            if (enabled) {
+                snap = repo.purgeExpiredTrash()
+            }
+            _ui.update { it.copy(snapshot = snap) }
+            showMessage(if (enabled) "Auto-purge after 30 days enabled." else "Auto-purge disabled.")
         }
     }
 
@@ -1489,6 +1506,26 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     fun shareCacheFile(fileName: String, mimeType: String, content: String) {
         viewModelScope.launch {
             MediaAndApkBridge.shareCacheFile(getApplication(), fileName, mimeType, content)
+        }
+    }
+
+    fun shareClaimPdf(docs: List<DocumentRecord>, deadlines: List<DeadlineRecord>) {
+        viewModelScope.launch {
+            runCatching {
+                app.checkfirst.shield.native.ClaimBundleExporter.shareClaimPdf(getApplication(), docs, deadlines)
+            }.onFailure {
+                showMessage("Could not generate PDF claim packet.")
+            }
+        }
+    }
+
+    fun shareAccountantZip(docs: List<DocumentRecord>, deadlines: List<DeadlineRecord>) {
+        viewModelScope.launch {
+            runCatching {
+                app.checkfirst.shield.native.ClaimBundleExporter.shareAccountantZip(getApplication(), docs, deadlines)
+            }.onFailure {
+                showMessage("Could not generate accountant ZIP bundle.")
+            }
         }
     }
 

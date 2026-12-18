@@ -986,6 +986,17 @@ object MediaAndApkBridge {
     }
 
     suspend fun shareCacheFile(context: Context, fileName: String, mimeType: String, content: String) {
+        shareCacheFileWithWriter(context, fileName, mimeType) { file ->
+            file.writeText(content, Charsets.UTF_8)
+        }
+    }
+
+    suspend fun shareCacheFileWithWriter(
+        context: Context,
+        fileName: String,
+        mimeType: String,
+        writeFile: suspend (File) -> Unit,
+    ) {
         // Filename hygiene (audit P3-10): basename-only, no traversal/separators,
         // plus a stale-share sweep so exports don't linger in cache forever.
         val safeName = sanitizeShareFileName(fileName)
@@ -999,7 +1010,7 @@ object MediaAndApkBridge {
             }
             val file = File(cacheRoot, safeName)
             check(file.canonicalFile.parentFile == cacheRoot) { "Refusing unsafe share path." }
-            file.writeText(content, Charsets.UTF_8)
+            writeFile(file)
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }
         val intent = Intent(Intent.ACTION_SEND).apply {

@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.checkfirst.shield.core.domain.CheckKind
+import app.checkfirst.shield.core.domain.DeadlineRecord
 import app.checkfirst.shield.core.domain.DocType
 import app.checkfirst.shield.core.domain.DocumentRecord
 import app.checkfirst.shield.core.domain.SpendPulseSummary
@@ -153,6 +154,8 @@ fun VaultScreen(
     onDeletePreset: (String) -> Unit = {},
     initialOpenDocId: String? = null,
     onConsumeOpenDocId: () -> Unit = {},
+    onShareClaimPdf: (List<DocumentRecord>, List<DeadlineRecord>) -> Unit = { _, _ -> },
+    onShareAccountantZip: (List<DocumentRecord>, List<DeadlineRecord>) -> Unit = { _, _ -> },
 ) {
     val p = LocalCheckFirstPalette.current
     val allDocs = ui.snapshot?.documents.orEmpty()
@@ -400,9 +403,13 @@ fun VaultScreen(
                         selectedIds.filter { it in valid }.toSet()
                     }
                     AppCard(containerColor = p.accentSoft) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${activeSelectedIds.size} selected", fontWeight = FontWeight.Bold, color = p.accent)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 OutlinedButton(
                                     enabled = activeSelectedIds.isNotEmpty(),
                                     onClick = {
@@ -419,14 +426,34 @@ fun VaultScreen(
                                     enabled = activeSelectedIds.isNotEmpty(),
                                     onClick = {
                                         val chosen = allDocs.filter { it.id in activeSelectedIds }
-                                        val html = ActionDraftEngine.buildHtmlClaimPacket(chosen, allDeadlines.filter { it.documentId in activeSelectedIds && it.deletedAtUtc == null })
-                                        onShareFile("checkfirst_claim_packet.html", "text/html", html)
+                                        val linked = allDeadlines.filter { it.documentId in activeSelectedIds && it.deletedAtUtc == null }
+                                        onShareClaimPdf(chosen, linked)
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
                                 ) {
                                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Claim Packet", fontSize = 12.sp)
+                                    Text("PDF", fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    enabled = activeSelectedIds.isNotEmpty(),
+                                    onClick = {
+                                        val chosen = allDocs.filter { it.id in activeSelectedIds }
+                                        val linked = allDeadlines.filter { it.documentId in activeSelectedIds && it.deletedAtUtc == null }
+                                        onShareAccountantZip(chosen, linked)
+                                    },
+                                ) {
+                                    Text("ZIP", fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    enabled = activeSelectedIds.isNotEmpty(),
+                                    onClick = {
+                                        val chosen = allDocs.filter { it.id in activeSelectedIds }
+                                        val html = ActionDraftEngine.buildHtmlClaimPacket(chosen, allDeadlines.filter { it.documentId in activeSelectedIds && it.deletedAtUtc == null })
+                                        onShareFile("checkfirst_claim_packet.html", "text/html", html)
+                                    },
+                                ) {
+                                    Text("HTML", fontSize = 12.sp)
                                 }
                                 OutlinedButton(
                                     enabled = activeSelectedIds.isNotEmpty(),

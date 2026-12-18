@@ -466,7 +466,11 @@ fun GuardScreen(
                                     Text("$count", style = MaterialTheme.typography.labelMedium, color = p.warnFg)
                                 }
                             }
+                            var showDiagLogDialog by remember { mutableStateOf(false) }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { showDiagLogDialog = true }) {
+                                    Text("View Log", color = p.accent)
+                                }
                                 TextButton(
                                     onClick = {
                                         val events = app.checkfirst.shield.core.utils.DiagnosticLog.snapshot()
@@ -489,6 +493,34 @@ fun GuardScreen(
                                         diagClearedTick++
                                     },
                                 ) { Text("Clear diagnostics", color = p.textMuted) }
+                            }
+                            if (showDiagLogDialog) {
+                                val events = app.checkfirst.shield.core.utils.DiagnosticLog.snapshot()
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { showDiagLogDialog = false },
+                                    title = { Text("Diagnostics Log (${events.size})") },
+                                    text = {
+                                        Column(
+                                            modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (events.isEmpty()) {
+                                                Text("No diagnostic events recorded.", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                                            } else {
+                                                events.forEach { ev ->
+                                                    Text(
+                                                        "• ${ev.category.label}${if (ev.code.isNotBlank()) " (${ev.code})" else ""}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = p.textMain,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = { showDiagLogDialog = false }) { Text("Close") }
+                                    },
+                                )
                             }
                         }
                     }

@@ -165,6 +165,20 @@ private fun InsightsBody(
         }
     }
 
+    // 0b. On-Device Recap Card (Monthly / Lifetime offline summary)
+    AppCard(containerColor = p.subtle) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("On-Device Recap", style = MaterialTheme.typography.titleSmall, color = p.textMain)
+            val protectedStr = Formatters.formatMinorCurrency(summary.radarProtectedMinor, summary.primaryCurrency)
+            val topMerchant = summary.topMerchantName ?: "—"
+            Text(
+                "Protected return/warranty value: $protectedStr · Closed reminders: ${summary.closedRemindersCount} · Flagged checks: ${summary.scamsFlaggedCount} · Top merchant: $topMerchant",
+                style = MaterialTheme.typography.bodySmall,
+                color = p.textMuted,
+            )
+        }
+    }
+
     // 1. KPI Summary Strip
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), color = p.subtle) {

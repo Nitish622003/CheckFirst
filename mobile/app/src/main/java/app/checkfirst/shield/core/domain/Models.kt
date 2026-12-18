@@ -515,6 +515,7 @@ data class AppPreferences(
     val largeTextEnabled: Boolean = false,
     val clipboardAutoCheckEnabled: Boolean = false,
     val preferredCurrency: String = "",
+    val autoPurgeTrash30d: Boolean = false,
 )
 
 data class CountdownInfo(

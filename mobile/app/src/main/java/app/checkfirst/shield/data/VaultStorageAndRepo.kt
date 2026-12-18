@@ -404,6 +404,32 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
         return updated
     }
 
+    /** G2+: purge soft-deleted items older than [maxAgeDays] days (30-day opt-in retention). */
+    suspend fun purgeExpiredTrash(
+        maxAgeDays: Long = 30L,
+        nowMs: Long = System.currentTimeMillis(),
+    ): VaultSnapshot {
+        val cutoffMs = nowMs - maxAgeDays * 86_400_000L
+        fun isExpired(deletedAtUtc: String?): Boolean {
+            if (deletedAtUtc.isNullOrBlank()) return false
+            val ms = Formatters.parseUtcMillis(deletedAtUtc) ?: return false
+            return ms <= cutoffMs
+        }
+        val purgedPaths = mutableListOf<String>()
+        val updated = mutate { snap ->
+            val keptDocs = snap.documents.filterNot { d ->
+                val drop = isExpired(d.deletedAtUtc)
+                if (drop) d.previewPath?.let { purgedPaths.add(it) }
+                drop
+            }
+            val keptDeadlines = snap.deadlines.filterNot { isExpired(it.deletedAtUtc) }
+            val keptHistory = snap.checkHistory.filterNot { isExpired(it.deletedAtUtc) }
+            snap.copy(documents = keptDocs, deadlines = keptDeadlines, checkHistory = keptHistory)
+        }
+        purgedPaths.forEach { path -> runCatching { File(path).delete() } }
+        return updated
+    }
+
     suspend fun softDeleteDeadlines(ids: Set<String>? = null): Pair<List<String>, VaultSnapshot> {
         val now = Formatters.nowUtcIso()
         val deletedIds = mutableListOf<String>()
@@ -798,6 +824,7 @@ internal fun serializeSnapshotJson(snap: VaultSnapshot): String {
             put("largeTextEnabled", snap.preferences.largeTextEnabled)
             put("clipboardAutoCheckEnabled", snap.preferences.clipboardAutoCheckEnabled)
             if (snap.preferences.preferredCurrency.isNotBlank()) put("preferredCurrency", snap.preferences.preferredCurrency)
+            put("autoPurgeTrash30d", snap.preferences.autoPurgeTrash30d)
         })
         root.put("trustLists", JSONObject().apply {
             put("allowlist", JSONArray(snap.trustLists.allowlist))
@@ -929,6 +956,7 @@ internal fun parseSnapshotJsonWithStats(raw: String): Pair<VaultSnapshot, Int> {
         largeTextEnabled = prefObj.optBoolean("largeTextEnabled", false),
         clipboardAutoCheckEnabled = prefObj.optBoolean("clipboardAutoCheckEnabled", false),
         preferredCurrency = prefObj.optString("preferredCurrency", ""),
+        autoPurgeTrash30d = prefObj.optBoolean("autoPurgeTrash30d", false),
     )
 
     val trustObj = root.optJSONObject("trustLists") ?: JSONObject()
