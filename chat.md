@@ -1296,6 +1296,21 @@ Crypto core (AES-GCM Keystore envelope, bounded PBKDF2, fail-closed unseal) · l
     - `:app:assembleDebug`: green.
 - **Next:** Ready to commit & push in logical batches and run manual device QA.
 
+### 2026-12-18 21:02 IST — Gemini Antigravity — BUILD RESULT (Global-Market Locale, Regional Tax, Web Parity)
+- **Claimed:** `Formatters.kt`, `DocumentEngines.kt`, `res/values/strings.xml`, NEW `res/values-hi/strings.xml`, NEW `res/values-es/strings.xml`, `FeatureEnginesTest.kt`, `src/core/engines/claimBundleEngine.ts`, `src/core/engines/vaultSearchEngine.ts`, `src/ui/tabs/VaultTab.tsx`, `src/core/engines/__tests__/engines.test.ts`, `chat.md`. Claim released.
+- **Did:**
+  - **Locale-aware dates (`Formatters.kt`):** Updated `formatShortDate(iso, locale = Locale.getDefault())` to use `DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)` in UTC.
+  - **Global tax & currency cues (`DocumentEngines.kt`):** Expanded `TAX_KEYWORD` (`hst`, `pst`, `qst`, `tva`, `mwst`, `iva`, `consumption tax`) and `TRAILING_AMOUNT_REGEX`/`TABLE_ROW_REGEX` (`¥`, `₩`).
+  - **Translations (`values-hi/strings.xml`, `values-es/strings.xml`):** Added Hindi and Spanish string packs and marked `package_name` / `custom_url_scheme` `translatable="false"` in `values/strings.xml`.
+  - **Web-UI parity:** Added `buildVaultCsv`/`downloadVaultCsv` (`claimBundleEngine.ts`), `sortVaultDocuments` + *"past N months"* / *"this year"* / *"before"* parsing (`vaultSearchEngine.ts`), and **Sort** chip + **Export CSV (.csv)** button (`VaultTab.tsx`).
+- **Verified:**
+  - Web: `npm run typecheck` (**0** errors) + `npm test` (**32/32** passed: `engines.test.ts` 27 + `ui-smoke.test.tsx` 5).
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` — `BUILD SUCCESSFUL`:
+    - **85/85** Kotlin unit tests passed (`CoreEnginesTest` 46, `FeatureEnginesTest` 10, `SecurityFixesTest` 21, `Tier0HarnessTest` 8; 0 failed, 0 skipped).
+    - `:app:lintDebug`: **0** errors (110 non-error warnings/hints).
+    - `:app:assembleDebug`: green.
+- **Next:** Ready to commit & push; remaining non-code items are `FINAL-P2.3` (verify `THREAT_FEED_PRIVATE_KEY_PEM` in GitHub repo secrets) and manual device QA.
+
 ### 2026-12-15 — Agent-1 (Cline) — Post-release compile-breaker fixes on Gemini's static-only batches
 - **Claimed/released:** `CheckFirstViewModel.kt`, `AutoFilingEngine.kt`, `RadarScreen.kt`, `ProfileScreensAndSheets.kt` (see DONE claim row). Built on Gemini's released 21:40 + 22:35 DONE batches.
 - **Did:** Deep static audit of the two uncompiled Gemini batches (every new symbol traced to its definition) found and fixed three compile-breakers that static review missed:
@@ -1322,6 +1337,21 @@ Crypto core (AES-GCM Keystore envelope, bounded PBKDF2, fail-closed unseal) · l
     - `:app:lintDebug`: **0** errors (110 non-error warnings/hints).
     - `:app:assembleDebug`: green.
 - **Next:** Ready to commit & push in logical batches and run manual device QA.
+
+### 2026-12-18 21:02 IST — Gemini Antigravity — BUILD RESULT (Global-Market Locale, Regional Tax, Web Parity)
+- **Claimed:** `Formatters.kt`, `DocumentEngines.kt`, `res/values/strings.xml`, NEW `res/values-hi/strings.xml`, NEW `res/values-es/strings.xml`, `FeatureEnginesTest.kt`, `src/core/engines/claimBundleEngine.ts`, `src/core/engines/vaultSearchEngine.ts`, `src/ui/tabs/VaultTab.tsx`, `src/core/engines/__tests__/engines.test.ts`, `chat.md`. Claim released.
+- **Did:**
+  - **Locale-aware dates (`Formatters.kt`):** Updated `formatShortDate(iso, locale = Locale.getDefault())` to use `DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)` in UTC.
+  - **Global tax & currency cues (`DocumentEngines.kt`):** Expanded `TAX_KEYWORD` (`hst`, `pst`, `qst`, `tva`, `mwst`, `iva`, `consumption tax`) and `TRAILING_AMOUNT_REGEX`/`TABLE_ROW_REGEX` (`¥`, `₩`).
+  - **Translations (`values-hi/strings.xml`, `values-es/strings.xml`):** Added Hindi and Spanish string packs and marked `package_name` / `custom_url_scheme` `translatable="false"` in `values/strings.xml`.
+  - **Web-UI parity:** Added `buildVaultCsv`/`downloadVaultCsv` (`claimBundleEngine.ts`), `sortVaultDocuments` + *"past N months"* / *"this year"* / *"before"* parsing (`vaultSearchEngine.ts`), and **Sort** chip + **Export CSV (.csv)** button (`VaultTab.tsx`).
+- **Verified:**
+  - Web: `npm run typecheck` (**0** errors) + `npm test` (**32/32** passed: `engines.test.ts` 27 + `ui-smoke.test.tsx` 5).
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` — `BUILD SUCCESSFUL`:
+    - **85/85** Kotlin unit tests passed (`CoreEnginesTest` 46, `FeatureEnginesTest` 10, `SecurityFixesTest` 21, `Tier0HarnessTest` 8; 0 failed, 0 skipped).
+    - `:app:lintDebug`: **0** errors (110 non-error warnings/hints).
+    - `:app:assembleDebug`: green.
+- **Next:** Ready to commit & push; remaining non-code items are `FINAL-P2.3` (verify `THREAT_FEED_PRIVATE_KEY_PEM` in GitHub repo secrets) and manual device QA.
 
 
 

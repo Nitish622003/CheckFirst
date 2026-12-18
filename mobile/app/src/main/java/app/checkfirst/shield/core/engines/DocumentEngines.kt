@@ -28,10 +28,10 @@ object BillMathEngine {
     // Tier 2: tolerate OCR digit confusions in the trailing numeric token
     // (O/o→0, l/I→1, S→5, B→8, Z→2). parseAmountToMinor repairs them; the
     // char class only widens what may END a line, labels stay untouched.
-    private val TRAILING_AMOUNT_REGEX = Regex("""(-?\s*[₹$€£]?\s*[0-9OolISBZ.,]+)\s*$""")
+    private val TRAILING_AMOUNT_REGEX = Regex("""(-?\s*[₹$€£¥₩]?\s*[0-9OolISBZ.,]+)\s*$""")
     // Tier 2: table rows "Item 2 x 210 = 420" (qty × rate [= amount]).
     private val TABLE_ROW_REGEX = Regex(
-        """^(.+?)\s+(\d{1,3})\s*[x×*]\s*([₹$€£]?\s*[0-9OolISBZ.,]+)\s*(?:=\s*([₹$€£]?\s*[0-9OolISBZ.,]+))?$""",
+        """^(.+?)\s+(\d{1,3})\s*[x×*]\s*([₹$€£¥₩]?\s*[0-9OolISBZ.,]+)\s*(?:=\s*([₹$€£¥₩]?\s*[0-9OolISBZ.,]+))?$""",
         RegexOption.IGNORE_CASE,
     )
     private val QTY_FRONT_REGEX = Regex("""^(\d{1,3})\s*[x×]\s+(.+)$""", RegexOption.IGNORE_CASE)
@@ -40,7 +40,7 @@ object BillMathEngine {
     private val TOTAL_KEYWORD = Regex("""\b(?:grand\s*total|net\s*(?:total|payable|amount)|total\s*(?:payable|due|amount)?|amount\s*payable|balance\s*due)\b""", RegexOption.IGNORE_CASE)
     private val SUBTOTAL_KEYWORD = Regex("""\b(?:sub\s*-?\s*total|item\s*total)\b""", RegexOption.IGNORE_CASE)
     private val DISCOUNT_KEYWORD = Regex("""(?:^|\b)(?:discount|coupon|promo(?:\s*code)?|savings|cashback)(?:\b|$)|^(?:less|offer)\b""", RegexOption.IGNORE_CASE)
-    private val TAX_KEYWORD = Regex("""\b(?:gst|cgst|sgst|igst|vat|sales\s*tax|tax)\b""", RegexOption.IGNORE_CASE)
+    private val TAX_KEYWORD = Regex("""\b(?:gst|cgst|sgst|igst|vat|hst|pst|qst|tva|mwst|iva|sales\s*tax|consumption\s*tax|tax)\b""", RegexOption.IGNORE_CASE)
     private val FEE_KEYWORD = Regex("""\b(?:service\s*charge|convenience\s*fee|platform\s*fee|admin\s*fee|handling\s*fee|packaging(?:\s*charge)?|late\s*fee|surcharge|delivery\s*fee)\b""", RegexOption.IGNORE_CASE)
     private val SERVICE_CHARGE_REGEX = Regex("""service\s*charge""", RegexOption.IGNORE_CASE)
     private val SENTENCE_SPLIT_REGEX = Regex("""(?<=[.!?])\s+|\r?\n+""")

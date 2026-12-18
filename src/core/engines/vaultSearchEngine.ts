@@ -26,6 +26,35 @@ export interface ParsedVaultQuery {
   expandedTokens: string[];
   inferredType?: DocType;
   afterDateUtc?: string;
+  beforeDateUtc?: string;
+}
+
+export type VaultSortMode = 'newest' | 'oldest' | 'amount_desc' | 'merchant_asc';
+
+/** Sort Vault documents (Kotlin VaultSortEngine parity, including currency-grouped amount sort). */
+export function sortVaultDocuments<T extends DocumentRecord>(docs: T[], mode: VaultSortMode): T[] {
+  const copy = [...docs];
+  if (mode === 'oldest') {
+    return copy.sort((a, b) => (a.docDateUtc ?? a.createdAtUtc).localeCompare(b.docDateUtc ?? b.createdAtUtc) || a.id.localeCompare(b.id));
+  }
+  if (mode === 'amount_desc') {
+    return copy.sort((a, b) => {
+      const ca = (a.currency || 'INR').toUpperCase();
+      const cb = (b.currency || 'INR').toUpperCase();
+      if (ca !== cb) return ca.localeCompare(cb);
+      const aa = a.amountMinor ?? Number.NEGATIVE_INFINITY;
+      const ab = b.amountMinor ?? Number.NEGATIVE_INFINITY;
+      return ab - aa || a.id.localeCompare(b.id);
+    });
+  }
+  if (mode === 'merchant_asc') {
+    return copy.sort((a, b) => {
+      const ma = (a.merchant || a.title).toLowerCase();
+      const mb = (b.merchant || b.title).toLowerCase();
+      return ma.localeCompare(mb) || a.id.localeCompare(b.id);
+    });
+  }
+  return copy.sort((a, b) => (b.docDateUtc ?? b.createdAtUtc).localeCompare(a.docDateUtc ?? a.createdAtUtc) || a.id.localeCompare(b.id));
 }
 
 export function cosineSimilarity(a: number[], b: number[]): number {
@@ -46,6 +75,7 @@ export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedV
   let cleaned = rawQuery.trim();
   let inferredType: DocType | undefined;
   let afterDateUtc: string | undefined;
+  let beforeDateUtc: string | undefined;
 
   for (const hint of TYPE_HINTS) {
     if (hint.regex.test(cleaned)) {
@@ -54,16 +84,30 @@ export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedV
     }
   }
 
+  const pastMonthsMatch = cleaned.match(/\b(?:last|past)\s+(\d{1,2})\s+months?\b/i);
   if (/\blast\s+week\b/i.test(cleaned)) {
     afterDateUtc = new Date(refDate.getTime() - 7 * 86_400_000).toISOString();
     cleaned = cleaned.replace(/\blast\s+week\b/gi, '');
   } else if (/\blast\s+month\b/i.test(cleaned)) {
     afterDateUtc = new Date(refDate.getTime() - 31 * 86_400_000).toISOString();
     cleaned = cleaned.replace(/\blast\s+month\b/gi, '');
+  } else if (pastMonthsMatch) {
+    const n = Math.min(24, Math.max(1, Number(pastMonthsMatch[1])));
+    const d = new Date(refDate.getTime());
+    d.setUTCMonth(d.getUTCMonth() - n);
+    afterDateUtc = d.toISOString();
+    cleaned = cleaned.replace(pastMonthsMatch[0], '');
+  } else if (/\bthis\s+year\b/i.test(cleaned)) {
+    afterDateUtc = `${refDate.getUTCFullYear()}-01-01T00:00:00.000Z`;
+    cleaned = cleaned.replace(/\bthis\s+year\b/gi, '');
   } else {
     const parsedDates = chrono.parse(cleaned, refDate);
     if (parsedDates.length > 0) {
-      afterDateUtc = parsedDates[0].start.date().toISOString();
+      if (/\b(?:before|until)\b/i.test(cleaned)) {
+        beforeDateUtc = parsedDates[0].start.date().toISOString();
+      } else {
+        afterDateUtc = parsedDates[0].start.date().toISOString();
+      }
       cleaned = cleaned.replace(parsedDates[0].text, '');
     }
   }
@@ -84,6 +128,7 @@ export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedV
     expandedTokens: Array.from(expandedSet),
     inferredType,
     afterDateUtc,
+    beforeDateUtc,
   };
 }
 
@@ -113,6 +158,10 @@ export function searchVaultDocuments(
       const docTime = doc.docDateUtc ?? doc.createdAtUtc;
       if (docTime < parsed.afterDateUtc) continue;
     }
+    if (parsed.beforeDateUtc) {
+      const docTime = doc.docDateUtc ?? doc.createdAtUtc;
+      if (docTime > parsed.beforeDateUtc) continue;
+    }
 
     const titleLow = doc.title.toLowerCase();
     const merchantLow = (doc.merchant ?? '').toLowerCase();
@@ -133,7 +182,7 @@ export function searchVaultDocuments(
       if (titleLow.includes(syn)) lexicalScore += 4;
       if (textLow.includes(syn)) lexicalScore += 2;
     }
-    if (parsed.tokens.length === 0 && (parsed.inferredType || parsed.afterDateUtc)) lexicalScore += 1;
+    if (parsed.tokens.length === 0 && (parsed.inferredType || parsed.afterDateUtc || parsed.beforeDateUtc)) lexicalScore += 1;
 
     let semanticSim: number | undefined;
     let neuralBoost = 0;

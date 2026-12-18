@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CheckFirst</string>
+    <string name="title_activity_main">CheckFirst</string>
+    <string name="shortcut_qr_short">Escanear QR</string>
+    <string name="shortcut_qr_long">Escanear QR de pago o URL</string>
+    <string name="shortcut_paste_short">Revisar clip</string>
+    <string name="shortcut_paste_long">Inspeccionar texto copiado</string>
+    <string name="shortcut_radar_short">Radar</string>
+    <string name="shortcut_radar_long">Abrir Radar de vencimientos</string>
+    <string name="shortcut_scan_bill_short">Escanear recibo</string>
+    <string name="shortcut_scan_bill_long">Escanear recibo o factura PDF</string>
+    <string name="shortcut_check_link_short">Revisar enlace</string>
+    <string name="shortcut_check_link_long">Inspeccionar enlace o SMS copiado</string>
+    <string name="widget_radar_description">Muestra próximos vencimientos y estado de protección (solo totales con PIN).</string>
+    <string name="widget_radar_title">Radar de vencimientos</string>
+    <string name="widget_shield_ready">Escudo listo</string>
+    <string name="widget_tap_to_view">Toca para ver vencimientos</string>
+    <string name="clipboard_auto_check_title">Revisar portapapeles al abrir Check</string>
+    <string name="clipboard_auto_check_subtitle">Desactivado por defecto · solo lee al abrir la pestaña Check</string>
+    <string name="deleted_items_title">Elementos eliminados</string>
+    <string name="weekly_health_title">Salud semanal de la bóveda</string>
+</resources>

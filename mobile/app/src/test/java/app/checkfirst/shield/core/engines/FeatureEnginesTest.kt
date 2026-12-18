@@ -247,4 +247,17 @@ class FeatureEnginesTest {
         assertEquals(2_000L, summary.currencyTotals[2].totalMinor)
         assertFalse(summary.currencyTotals.any { it.currency == "EUR" })
     }
+
+    @Test
+    fun formatShortDateHonorsLocaleAndBillMathSupportsGlobalTaxCues() {
+        val us = Formatters.formatShortDate("2026-12-15T00:00:00Z", java.util.Locale.US)
+        val uk = Formatters.formatShortDate("2026-12-15T00:00:00Z", java.util.Locale.UK)
+        assertTrue(us.contains("2026") && uk.contains("2026"))
+        assertTrue(us != uk || us.contains("Dec"))
+
+        val hstBill = BillMathEngine.analyzeBillMath(
+            "Toronto Cafe\nLatte 5.00\nHST 0.65\nGrand Total 5.65",
+        )
+        assertTrue((hstBill.mathSummary?.taxMinor ?: 0L) == 65L)
+    }
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LocalVaultAdapter } from '../../../adapters/free/localVaultAdapter';
+import { buildVaultCsv } from '../claimBundleEngine';
+import { parseVaultQuery, sortVaultDocuments } from '../vaultSearchEngine';
 import { isSafeFeedUrl, readResponseTextBounded, syncLocalThreatFeed } from '../../../adapters/cloud/edgeThreatClient';
 import { FEED_MAX_AGE_MS, FEED_MAX_FUTURE_MS, feedRejectionReason } from '../bloomThreatEngine';
 import { GmailAutoSyncAdapter, decodeBase64UrlUtf8, parseGmailApiPayloadToText } from '../../../adapters/cloud/gmailAutoSyncAdapter';
@@ -920,5 +922,48 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     expect(detectCheckKind('Paid Rs 250 to tea stall via UPI')).toBe('scam');
     expect(detectCheckKind('IRCTC E-Ticket PNR 482-9104821 Coach C4 Seat 32 Departure 06:10 AM')).toBe('scam');
     expect(detectCheckKind('Dr. Sharma Rx Prescription\nTablet Paracetamol 650 mg twice daily for 5 days, refill in 5 days')).toBe('care');
+  });
+
+  it('exports RFC-4180 CSV, sorts currency-grouped amounts, and parses past-N-months / this-year queries', () => {
+    const docs: DocumentRecord[] = [
+      {
+        id: 'd1',
+        schemaVersion: 2,
+        docType: 'receipt',
+        title: 'Tokyo, Cafe',
+        merchant: 'Kissa',
+        rawText: 'Coffee',
+        amountMinor: 1500,
+        currency: 'JPY',
+        tags: ['food', 'tokyo'],
+        createdAtUtc: '2026-11-10T00:00:00Z',
+        updatedAtUtc: '2026-11-10T00:00:00Z',
+      },
+      {
+        id: 'd2',
+        schemaVersion: 2,
+        docType: 'bill',
+        title: 'US Cloud',
+        merchant: 'CloudCo',
+        rawText: 'Hosting',
+        amountMinor: 2500,
+        currency: 'USD',
+        createdAtUtc: '2026-12-01T00:00:00Z',
+        updatedAtUtc: '2026-12-01T00:00:00Z',
+      },
+    ];
+    const csv = buildVaultCsv(docs);
+    expect(csv).toContain('date,title,merchant,type,amount,currency,tags');
+    expect(csv).toContain('2026-11-10,"Tokyo, Cafe",Kissa,receipt,1500,JPY,food;tokyo');
+    expect(csv).toContain('2026-12-01,US Cloud,CloudCo,bill,25.00,USD,');
+
+    const sortedAmt = sortVaultDocuments(docs, 'amount_desc');
+    expect(sortedAmt.map((d) => d.currency)).toEqual(['JPY', 'USD']);
+
+    const ref = new Date('2026-12-15T00:00:00Z');
+    const qPast = parseVaultQuery('bills past 3 months', ref);
+    expect(qPast.afterDateUtc?.slice(0, 10)).toBe('2026-09-15');
+    const qYear = parseVaultQuery('receipts this year', ref);
+    expect(qYear.afterDateUtc).toBe('2026-01-01T00:00:00.000Z');
   });
 });

@@ -24,8 +24,10 @@ import type { CheckHistoryRecord, DeadlineRecord, DocType, DocumentRecord, Neura
 import {
   computeBundleSummary,
   downloadClaimPacketHtml,
+  downloadVaultCsv,
   exportSelectedVaultBak,
 } from '../../core/engines/claimBundleEngine';
+import { sortVaultDocuments, type VaultSortMode } from '../../core/engines/vaultSearchEngine';
 import { computeSpendPulse } from '../../core/engines/spendPulseEngine';
 import type { AppServices } from '../../core/ports/interfaces';
 import {
@@ -114,6 +116,19 @@ export function VaultTab({
   const [bundlePassphrase, setBundlePassphrase] = useState('');
   const [bundleBusy, setBundleBusy] = useState(false);
   const [pulseExpanded, setPulseExpanded] = useState(false);
+  const [sortMode, setSortMode] = useState<VaultSortMode>('newest');
+
+  const displayDocuments = query.trim() ? documents : sortVaultDocuments(documents, sortMode);
+  const sortLabels: Record<VaultSortMode, string> = {
+    newest: 'Newest',
+    oldest: 'Oldest',
+    amount_desc: 'Amount ↓',
+    merchant_asc: 'Merchant A–Z',
+  };
+  const nextSort = (): VaultSortMode => {
+    const order: VaultSortMode[] = ['newest', 'oldest', 'amount_desc', 'merchant_asc'];
+    return order[(order.indexOf(sortMode) + 1) % order.length];
+  };
 
   const spendPulse = computeSpendPulse(documents, deadlines);
   const selectedDocs = documents.filter((d) => selectedIds.has(d.id));
@@ -516,6 +531,21 @@ export function VaultTab({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setSortMode(nextSort());
+              }}
+              className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold text-center truncate shrink-0"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                color: 'var(--text-main)',
+                border: 'var(--border-w) solid var(--border-line)',
+              }}
+            >
+              Sort: {sortLabels[sortMode]}
+            </button>
           </div>
 
           {documents.length > 0 && (
@@ -594,7 +624,7 @@ export function VaultTab({
 
               {selectMode && (
                 <div className="space-y-2 pt-1 border-t" style={{ borderColor: 'var(--border-line)' }}>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <button
                       type="button"
                       disabled={selectedDocs.length === 0}
@@ -603,7 +633,20 @@ export function VaultTab({
                       style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
                     >
                       <Download className="w-3.5 h-3.5" />
-                      Export Claim / Tax Packet (.html)
+                      Claim Packet (.html)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedDocs.length === 0}
+                      onClick={() => {
+                        const file = downloadVaultCsv(selectedDocs);
+                        onToast(`Exported ${selectedDocs.length} item(s) to ${file}`);
+                      }}
+                      className="tactile py-2 px-3 control-atelier text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-45"
+                      style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Export CSV (.csv)
                     </button>
                     <button
                       type="button"
@@ -644,7 +687,7 @@ export function VaultTab({
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {documents.map((doc) => {
+            {displayDocuments.map((doc) => {
               const expanded = !selectMode && selectedDocId === doc.id;
               const isChecked = selectedIds.has(doc.id);
               const handleToggleRow = () => {

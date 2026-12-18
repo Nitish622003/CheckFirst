@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">CheckFirst</string>
     <string name="title_activity_main">CheckFirst</string>
-    <string name="package_name">app.checkfirst.shield</string>
-    <string name="custom_url_scheme">app.checkfirst.shield</string>
+    <string name="package_name" translatable="false">app.checkfirst.shield</string>
+    <string name="custom_url_scheme" translatable="false">app.checkfirst.shield</string>
     <string name="shortcut_qr_short">Scan QR</string>
     <string name="shortcut_qr_long">Scan UPI or URL QR</string>
     <string name="shortcut_paste_short">Check Clip</string>

@@ -193,3 +193,59 @@ export async function exportSelectedVaultBak(
   const filename = `checkfirst-bundle-${docs.length}docs-${new Date().toISOString().slice(0, 10)}.vaultbak`;
   return { pkg, filename };
 }
+
+const ZERO_EXP_CURRENCIES = new Set(['JPY', 'KRW', 'VND', 'CLP', 'ISK', 'UGX', 'XAF', 'XOF', 'XPF']);
+const THREE_EXP_CURRENCIES = new Set(['KWD', 'BHD', 'IQD', 'JOD', 'LYD', 'OMR', 'TND']);
+
+function formatMinorDecimalForCsv(minor: number, currency: string): string {
+  const code = currency.toUpperCase();
+  const exp = ZERO_EXP_CURRENCIES.has(code) ? 0 : THREE_EXP_CURRENCIES.has(code) ? 3 : 2;
+  const neg = minor < 0 ? '-' : '';
+  const abs = Math.abs(Math.trunc(minor));
+  if (exp === 0) return `${neg}${abs}`;
+  const scale = 10 ** exp;
+  const major = Math.floor(abs / scale);
+  const frac = String(abs % scale).padStart(exp, '0');
+  return `${neg}${major}.${frac}`;
+}
+
+function csvCell(raw: string): string {
+  if (!/[",\r\n]/.test(raw)) return raw;
+  return `"${raw.replace(/"/g, '""')}"`;
+}
+
+/** Build an RFC-4180 CSV export of non-deleted Vault documents (Kotlin CsvExportEngine parity). */
+export function buildVaultCsv(docs: DocumentRecord[]): string {
+  const rows = ['date,title,merchant,type,amount,currency,tags'];
+  for (const d of docs) {
+    if (d.deletedAtUtc) continue;
+    const date = (d.docDateUtc ?? d.createdAtUtc ?? '').slice(0, 10);
+    const cur = (d.currency || 'INR').toUpperCase();
+    const amt = typeof d.amountMinor === 'number' ? formatMinorDecimalForCsv(d.amountMinor, cur) : '';
+    const tags = (d.tags ?? []).join(';');
+    rows.push(
+      [
+        csvCell(date),
+        csvCell(d.title),
+        csvCell(d.merchant ?? ''),
+        csvCell(d.docType),
+        csvCell(amt),
+        csvCell(cur),
+        csvCell(tags),
+      ].join(',')
+    );
+  }
+  return rows.join('\r\n');
+}
+
+export function downloadVaultCsv(docs: DocumentRecord[]): string {
+  const csv = buildVaultCsv(docs);
+  const filename = `checkfirst-vault-${new Date().toISOString().slice(0, 10)}.csv`;
+  void exportOrShareTextFile({
+    filename,
+    content: csv,
+    mimeType: 'text/csv',
+    shareTitle: 'Export Vault CSV',
+  });
+  return filename;
+}

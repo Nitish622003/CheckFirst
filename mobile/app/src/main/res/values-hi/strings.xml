@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CheckFirst</string>
+    <string name="title_activity_main">CheckFirst</string>
+    <string name="shortcut_qr_short">QR स्कैन</string>
+    <string name="shortcut_qr_long">UPI या URL QR स्कैन करें</string>
+    <string name="shortcut_paste_short">क्लिप जांचें</string>
+    <string name="shortcut_paste_long">कॉपी किया गया टेक्स्ट जांचें</string>
+    <string name="shortcut_radar_short">एक्सपायरी रडार</string>
+    <string name="shortcut_radar_long">एक्सपायरी रडार खोलें</string>
+    <string name="shortcut_scan_bill_short">बिल स्कैन</string>
+    <string name="shortcut_scan_bill_long">रसीद या PDF बिल स्कैन करें</string>
+    <string name="shortcut_check_link_short">लिंक जांचें</string>
+    <string name="shortcut_check_link_long">कॉपी किया लिंक या SMS जांचें</string>
+    <string name="widget_radar_description">आगामी एक्सपायरी रडार रिमाइंडर और शील्ड स्थिति दिखाता है (PIN लॉक पर केवल संख्या)।</string>
+    <string name="widget_radar_title">एक्सपायरी रडार</string>
+    <string name="widget_shield_ready">शील्ड तैयार</string>
+    <string name="widget_tap_to_view">रिमाइंडर देखने के लिए टैप करें</string>
+    <string name="clipboard_auto_check_title">Check खोलने पर क्लिपबोर्ड जांचें</string>
+    <string name="clipboard_auto_check_subtitle">डिफ़ॉल्ट रूप से बंद · केवल Check टैब खोलने पर पढ़ता है</string>
+    <string name="deleted_items_title">हटाए गए आइटम</string>
+    <string name="weekly_health_title">साप्ताहिक वॉल्ट स्वास्थ्य</string>
+</resources>

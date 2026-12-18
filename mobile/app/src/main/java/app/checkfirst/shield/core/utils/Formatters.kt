@@ -10,15 +10,13 @@ import java.time.LocalDate
 import java.time.MonthDay
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.UUID
 
 object Formatters {
-    private val SHORT_DATE_FMT: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(ZoneOffset.UTC)
-
     // Hoisted pattern vals (was Regex(...) compiled per call).
     private val NON_NUMERIC_STRIP_REGEX = Regex("""[^\d.,-]""")
     private val INR_CURRENCY_REGEX = Regex("""[₹]|\bINR\b|\bRs\.?(?=\s*\d|\b)""", RegexOption.IGNORE_CASE)
@@ -76,9 +74,12 @@ object Formatters {
         return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
     }
 
-    fun formatShortDate(iso: String?): String {
+    fun formatShortDate(iso: String?, locale: Locale = Locale.getDefault()): String {
         val ms = parseUtcMillis(iso) ?: return "Unknown date"
-        return SHORT_DATE_FMT.format(Instant.ofEpochMilli(ms))
+        return DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+            .withLocale(locale)
+            .withZone(ZoneOffset.UTC)
+            .format(Instant.ofEpochMilli(ms))
     }
 
     fun formatCountdownLabel(dueAtUtc: String, nowMs: Long = System.currentTimeMillis()): CountdownInfo {
