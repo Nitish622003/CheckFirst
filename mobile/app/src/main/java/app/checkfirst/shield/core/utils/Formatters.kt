@@ -1,5 +1,6 @@
 package app.checkfirst.shield.core.utils
 
+import app.checkfirst.shield.core.domain.BillingCycle
 import app.checkfirst.shield.core.domain.CountdownInfo
 import app.checkfirst.shield.core.domain.DocType
 import java.text.NumberFormat
@@ -24,6 +25,8 @@ object Formatters {
     private val EUR_CURRENCY_REGEX = Regex("""[€]|\bEUR\b""", RegexOption.IGNORE_CASE)
     private val GBP_CURRENCY_REGEX = Regex("""[£]|\bGBP\b""", RegexOption.IGNORE_CASE)
     private val USD_CURRENCY_REGEX = Regex("""[$]|\bUSD\b""", RegexOption.IGNORE_CASE)
+    private val JPY_CURRENCY_REGEX = Regex("""[¥]|JPY""", RegexOption.IGNORE_CASE)
+    private val KRW_CURRENCY_REGEX = Regex("""[₩]|\bKRW\b""", RegexOption.IGNORE_CASE)
     private val MERCHANT_PREFIX_REGEX = Regex("""^(?:from|sender|subject|merchant)\s*:\s*""", RegexOption.IGNORE_CASE)
     private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
     private val GSTIN_REGEX = Regex("""\bGSTIN[:\s]*\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b""", RegexOption.IGNORE_CASE)
@@ -98,8 +101,33 @@ object Formatters {
             EUR_CURRENCY_REGEX.containsMatchIn(text) -> "EUR"
             GBP_CURRENCY_REGEX.containsMatchIn(text) -> "GBP"
             USD_CURRENCY_REGEX.containsMatchIn(text) -> "USD"
+            JPY_CURRENCY_REGEX.containsMatchIn(text) -> "JPY"
+            KRW_CURRENCY_REGEX.containsMatchIn(text) -> "KRW"
             else -> "INR"
         }
+    }
+
+    /**
+     * ISO 4217 minor-unit exponent (# of fractional digits per major unit).
+     * Most currencies use 2; a well-known set uses 0 (JPY, KRW, VND, CLP,
+     * ISK, UGX...) and a Gulf-state set uses 3 (KWD, BHD, IQD, JOD, LYD,
+     * OMR, TND). Unknown codes default to 2 — the historical app behavior.
+     * Amounts are stored as integer minor units, so the exponent only
+     * changes parse/format scaling, never storage.
+     */
+    fun currencyMinorExponent(currency: String?): Int =
+        when (currency?.uppercase(Locale.ENGLISH)) {
+            "JPY", "KRW", "VND", "CLP", "ISK", "UGX", "XAF", "XOF", "XPF",
+            "BIF", "DJF", "GNF", "KMF", "MGA", "PYG", "RWF", "VUV" -> 0
+            "KWD", "BHD", "IQD", "JOD", "LYD", "OMR", "TND" -> 3
+            else -> 2
+        }
+
+    /** 10^exponent scaling factor for [currency] (1, 100, or 1000). */
+    fun currencyMinorScale(currency: String?): Long {
+        var scale = 1L
+        repeat(currencyMinorExponent(currency)) { scale *= 10L }
+        return scale
     }
 
     /**
@@ -122,9 +150,10 @@ object Formatters {
         }.joinToString("")
     }
 
-    fun parseAmountToMinor(raw: String): Long? {
+    fun parseAmountToMinor(raw: String, currency: String? = null): Long? {
         val stripped = repairOcrNumericToken(raw).replace(NON_NUMERIC_STRIP_REGEX, "").trim()
         if (stripped.isEmpty() || stripped == "-") return null
+        val exponent = currencyMinorExponent(currency)
         val cleaned = when {
             stripped.contains(',') && stripped.contains('.') -> {
                 if (stripped.lastIndexOf(',') > stripped.lastIndexOf('.')) {
@@ -135,7 +164,9 @@ object Formatters {
             }
             stripped.contains(',') -> {
                 val afterComma = stripped.substringAfterLast(',')
-                if (afterComma.length in 1..2 && stripped.count { it == ',' } == 1) {
+                // A single comma is a decimal separator only when its tail fits
+                // the currency exponent (1..exp digits); otherwise it groups.
+                if (afterComma.length in 1..exponent.coerceAtLeast(1) && stripped.count { it == ',' } == 1) {
                     stripped.replace(',', '.')
                 } else {
                     stripped.replace(",", "")
@@ -143,17 +174,18 @@ object Formatters {
             }
             else -> stripped
         }
-        return decimalStringToMinor(cleaned)
+        return decimalStringToMinor(cleaned, exponent)
     }
 
     /**
      * Exact integer-string decimal → minor conversion (was `(d * 100.0).roundToLong()`):
      * splits on the single remaining `.`, pads/truncates the fraction to exactly
-     * 2 digits (truncation matches the old rounding behavior for ≤2-digit inputs
+     * [exponent] digits (truncation matches the old rounding behavior at 2 digits
      * and is deterministic for longer OCR noise), and rejects anything that is
      * not digits with an optional leading `-`. No floating point anywhere.
+     * Exponent 0 currencies reject any fraction (a "." tail is grouping noise).
      */
-    private fun decimalStringToMinor(cleaned: String): Long? {
+    private fun decimalStringToMinor(cleaned: String, exponent: Int = 2): Long? {
         if (cleaned.isEmpty() || cleaned == "-") return null
         val negative = cleaned.startsWith('-')
         val unsigned = if (negative) cleaned.substring(1) else cleaned
@@ -163,10 +195,22 @@ object Formatters {
         if (intPart.isEmpty() && fracPart.isEmpty()) return null
         if (intPart.isNotEmpty() && !intPart.all { it.isDigit() }) return null
         if (!fracPart.all { it.isDigit() }) return null
+        if (exponent == 0) {
+            if (fracPart.isNotEmpty()) return null
+            val whole = intPart.toLongOrNull() ?: return null
+            return if (negative) -whole else whole
+        }
+        val scale = currencyMinorScaleForExponent(exponent)
         val major = intPart.toLongOrNull() ?: 0L
-        val minorPart = fracPart.padEnd(2, '0').take(2).toLongOrNull() ?: 0L
-        val total = major * 100L + minorPart
+        val minorPart = fracPart.padEnd(exponent, '0').take(exponent).toLongOrNull() ?: 0L
+        val total = major * scale + minorPart
         return if (negative) -total else total
+    }
+
+    private fun currencyMinorScaleForExponent(exponent: Int): Long {
+        var scale = 1L
+        repeat(exponent.coerceIn(0, 3)) { scale *= 10L }
+        return scale
     }
 
     /** Integer per-person split rounded to nearest minor unit (no Double). */
@@ -181,22 +225,36 @@ object Formatters {
         return if (amountMinor >= 0L) (amountMinor + 6L) / 12L else -((-amountMinor + 6L) / 12L)
     }
 
-    /** Exact minor -> plain decimal input string (e.g. 1250 -> "12.50", 1200 -> "12"). */
-    fun formatMinorInputString(amountMinor: Long): String {
+    /**
+     * Exact minor -> plain decimal input string, exponent-aware
+     * (1250 INR -> "12.50"; 1250 JPY -> "1250"; 1250 KWD -> "1.250").
+     * Omits the fraction when the minor part is zero (2-digit currencies).
+     */
+    fun formatMinorInputString(amountMinor: Long, currency: String? = null): String {
+        val exponent = currencyMinorExponent(currency)
         val neg = amountMinor < 0L
         val abs = kotlin.math.abs(amountMinor)
-        val whole = abs / 100L
-        val cents = abs % 100L
         val prefix = if (neg) "-" else ""
-        return if (cents == 0L) "$prefix$whole" else "$prefix$whole.${cents.toString().padStart(2, '0')}"
+        if (exponent == 0) return "$prefix$abs"
+        val scale = currencyMinorScaleForExponent(exponent)
+        val whole = abs / scale
+        val frac = abs % scale
+        return if (frac == 0L) {
+            "$prefix$whole"
+        } else {
+            "$prefix$whole.${frac.toString().padStart(exponent, '0')}"
+        }
     }
 
     fun formatMinorCurrency(minor: Long, currency: String = "INR"): String {
         val sym = when (currency.uppercase(Locale.ENGLISH)) {
-            "USD" -> "$"
+            "USD", "CAD", "AUD", "NZD", "SGD", "HKD" -> "$"
             "EUR" -> "€"
             "GBP" -> "£"
-            else -> "₹"
+            "JPY" -> "¥"
+            "KRW" -> "₩"
+            "INR" -> "₹"
+            else -> "${currency.uppercase(Locale.ENGLISH)} "
         }
         val locale = if (currency.equals("INR", ignoreCase = true)) {
             Locale.Builder().setLanguage("en").setRegion("IN").build()
@@ -205,17 +263,78 @@ object Formatters {
         }
         // Integer-only formatting: group the major part with a locale
         // NumberFormat over the Long major value (no Double division), and
-        // append the exact two-digit minor part only when nonzero.
+        // append the exact exponent-digit minor part only when nonzero.
+        val exponent = currencyMinorExponent(currency)
+        val scale = currencyMinorScaleForExponent(exponent)
         val negative = minor < 0L
         val absMinor = if (negative) -minor else minor
-        val major = absMinor / 100L
-        val cents = (absMinor % 100L).toInt()
+        val major = absMinor / scale
+        val frac = (absMinor % scale).toInt()
         val nf = NumberFormat.getNumberInstance(locale)
         nf.minimumFractionDigits = 0
         nf.maximumFractionDigits = 0
         val groupedMajor = nf.format(major)
-        val centsText = if (cents == 0) "" else ".%02d".format(Locale.US, cents)
-        return "${if (negative) "-" else ""}$sym$groupedMajor$centsText"
+        val fracText = if (exponent == 0 || frac == 0) "" else ".${frac.toString().padStart(exponent, '0')}"
+        return "${if (negative) "-" else ""}$sym$groupedMajor$fracText"
+    }
+
+    /**
+     * Integer-minor -> plain decimal string for spreadsheets ("1234.50").
+     * Integer-only arithmetic (major/minor split); exactly [currency]'s
+     * exponent fraction digits (2 by default) so spreadsheet parsers never
+     * see thousands separators or symbols.
+     */
+    fun formatMinorDecimal(minor: Long, currency: String? = null): String {
+        val exponent = currencyMinorExponent(currency)
+        val negative = minor < 0L
+        val absMinor = if (negative) -minor else minor
+        val prefix = if (negative) "-" else ""
+        if (exponent == 0) return "$prefix$absMinor"
+        val scale = currencyMinorScaleForExponent(exponent)
+        val major = absMinor / scale
+        val frac = absMinor % scale
+        return "$prefix$major.${frac.toString().padStart(exponent, '0')}"
+    }
+
+    /**
+     * Next due instant for a recurring deadline (Stage 2A-G1 core).
+     * Advances from the ORIGINAL due date by whole cycles (never from "now",
+     * so the day-of-month anchor is preserved), skipping every cycle that is
+     * already past. Month-end clamps via LocalDate.plusMonths semantics
+     * (Jan 31 -> Feb 28 -> Mar 28... note the anchor drifts after a clamp;
+     * acceptable for reminder purposes). Returns null for ONCE, blank, or
+     * unparseable input. The same UTC time-of-day as [dueAtUtc] is preserved.
+     */
+    fun nextBillingDue(dueAtUtc: String?, cycle: BillingCycle, nowMs: Long = System.currentTimeMillis()): String? {
+        if (cycle == BillingCycle.ONCE) return null
+        val dueMs = parseUtcMillis(dueAtUtc) ?: return null
+        val due = Instant.ofEpochMilli(dueMs).atZone(ZoneOffset.UTC)
+        var next = due
+        var guard = 0
+        while (next.toInstant().toEpochMilli() <= nowMs && guard < 240) {
+            next = if (cycle == BillingCycle.MONTHLY) next.plusMonths(1) else next.plusYears(1)
+            guard++
+        }
+        return next.toInstant().toString()
+    }
+
+    /**
+     * Human relative age for a past timestamp (Stage 2A-G3 core):
+     * null/blank -> "Never"; same-day/future -> "Today";
+     * 1d "Yesterday"; <30d "Nd ago"; else "Nmo ago" (30d months).
+     */
+    fun relativeAgeLabel(iso: String?, nowMs: Long = System.currentTimeMillis()): String {
+        val ms = parseUtcMillis(iso) ?: return "Never"
+        val days = ChronoUnit.DAYS.between(
+            Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate(),
+            Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).toLocalDate(),
+        )
+        return when {
+            days <= 0L -> "Today"
+            days == 1L -> "Yesterday"
+            days < 30L -> "$days days ago"
+            else -> "${days / 30L}mo ago"
+        }
     }
 
     fun formatCleanMerchant(raw: String?): String {
@@ -378,4 +497,11 @@ object Formatters {
         )
         return pairs.firstOrNull { it.first == key }?.second
     }
+
+    /** Device-locale ISO-4217 currency code fallback (Global-market default). */
+    fun defaultCurrencyForLocale(locale: Locale = Locale.getDefault()): String =
+        runCatching { java.util.Currency.getInstance(locale)?.currencyCode }
+            .getOrNull()
+            ?.takeIf { it.length == 3 }
+            ?: "USD"
 }

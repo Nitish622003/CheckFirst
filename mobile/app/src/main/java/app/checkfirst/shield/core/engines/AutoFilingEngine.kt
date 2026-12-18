@@ -171,6 +171,7 @@ object AutoFilingEngine {
         decision: AutoFileDecision,
         sourceTag: String? = null,
         previewPath: String? = null,
+        fallbackCurrency: String? = null,
     ): DocumentRecord {
         val ts = Formatters.nowUtcIso()
         val tags = mutableListOf("auto-filed", decision.docType.wireId)
@@ -184,11 +185,14 @@ object AutoFilingEngine {
             tags = tags,
             mimeType = null,
             amountMinor = report.mathSummary?.printedTotalMinor ?: report.mathSummary?.expectedTotalMinor,
-            currency = report.mathSummary?.currency ?: Formatters.detectCurrencySymbol(text),
+            currency = report.mathSummary?.currency
+                ?: fallbackCurrency?.takeIf { it.isNotBlank() }
+                ?: Formatters.detectCurrencySymbol(text),
             docDateUtc = ts,
             createdAtUtc = ts,
             updatedAtUtc = ts,
             previewPath = previewPath,
+            fileHash = DocumentFingerprintEngine.fingerprintText(text),
         )
     }
 

@@ -770,4 +770,118 @@ class CoreEnginesTest {
         assertFalse(extOk.zipBombFlag)
         assertTrue(extOk.permissionsFound.contains("android.permission.READ_SMS"))
     }
+
+    // ---- Stage 2 feature cores (Agent-1/Cline, 2026-12-15) ----
+
+    @Test
+    fun csvExportQuotesFieldsSkipsDeletedAndFormatsMinorDecimal() {
+        assertEquals("1234.50", Formatters.formatMinorDecimal(123450L))
+        assertEquals("0.05", Formatters.formatMinorDecimal(5L))
+        assertEquals("0.00", Formatters.formatMinorDecimal(0L))
+        assertEquals("-2.50", Formatters.formatMinorDecimal(-250L))
+
+        val now = Formatters.nowUtcIso()
+        val docs = listOf(
+            DocumentRecord(
+                "c1", DocType.BILL, "Dinner, \"Special\"", "Spice Garden", "x",
+                amountMinor = 96600L, currency = "INR", tags = listOf("food", "team"),
+                docDateUtc = "2026-12-01T10:00:00Z", createdAtUtc = now, updatedAtUtc = now,
+            ),
+            DocumentRecord(
+                "c2", DocType.RECEIPT, "No Amount Doc", null, "x",
+                createdAtUtc = "2026-12-02T00:00:00Z", updatedAtUtc = now,
+            ),
+            DocumentRecord(
+                "c3", DocType.BILL, "Trashed", null, "x",
+                createdAtUtc = now, updatedAtUtc = now, deletedAtUtc = now,
+            ),
+        )
+        val csv = CsvExportEngine.buildCsv(docs)
+        val lines = csv.trimEnd('\r', '\n').split("\r\n")
+        assertEquals(3, lines.size) // header + 2 live rows; trashed doc excluded
+        assertEquals("date,title,merchant,type,amount,currency,tags", lines[0])
+        assertEquals("2026-12-01,\"Dinner, \"\"Special\"\"\",Spice Garden,bill,966.00,INR,food;team", lines[1])
+        assertEquals("2026-12-02,No Amount Doc,,receipt,,INR,", lines[2])
+        assertEquals("plain", CsvExportEngine.escape("plain"))
+        assertEquals("\"a\"\"b\"", CsvExportEngine.escape("a\"b"))
+    }
+
+    @Test
+    fun nextBillingDueRollsMonthlyYearlyAndSkipsMissedCycles() {
+        fun ms(iso: String) = Formatters.parseUtcMillis(iso)!!
+        // Jan 31 monthly -> clamps to Feb 28 (2026 not a leap year).
+        assertEquals(
+            "2026-02-28T09:00:00Z",
+            Formatters.nextBillingDue("2026-01-31T09:00:00Z", BillingCycle.MONTHLY, ms("2026-02-01T00:00:00Z")),
+        )
+        // Feb 29 yearly -> Feb 28 next year.
+        assertEquals(
+            "2025-02-28T09:00:00Z",
+            Formatters.nextBillingDue("2024-02-29T09:00:00Z", BillingCycle.YEARLY, ms("2024-06-01T00:00:00Z")),
+        )
+        // Missed cycles are skipped: due Mar, now Jun -> Jul (first future).
+        assertEquals(
+            "2026-07-15T09:00:00Z",
+            Formatters.nextBillingDue("2026-03-15T09:00:00Z", BillingCycle.MONTHLY, ms("2026-06-20T00:00:00Z")),
+        )
+        // Future due stays put; ONCE/blank/garbage -> null.
+        assertEquals(
+            "2026-12-25T09:00:00Z",
+            Formatters.nextBillingDue("2026-12-25T09:00:00Z", BillingCycle.MONTHLY, ms("2026-12-01T00:00:00Z")),
+        )
+        assertEquals(null, Formatters.nextBillingDue("2026-12-25T09:00:00Z", BillingCycle.ONCE, ms("2026-12-01T00:00:00Z")))
+        assertEquals(null, Formatters.nextBillingDue("", BillingCycle.MONTHLY, ms("2026-12-01T00:00:00Z")))
+        assertEquals(null, Formatters.nextBillingDue("garbage", BillingCycle.YEARLY, ms("2026-12-01T00:00:00Z")))
+    }
+
+    @Test
+    fun relativeAgeLabelCoversNeverTodayAndMonths() {
+        val nowMs = Formatters.parseUtcMillis("2026-12-15T12:00:00Z")!!
+        assertEquals("Never", Formatters.relativeAgeLabel(null, nowMs))
+        assertEquals("Never", Formatters.relativeAgeLabel("", nowMs))
+        assertEquals("Today", Formatters.relativeAgeLabel("2026-12-15T01:00:00Z", nowMs))
+        assertEquals("Yesterday", Formatters.relativeAgeLabel("2026-12-14T23:00:00Z", nowMs))
+        assertEquals("12 days ago", Formatters.relativeAgeLabel(Formatters.daysAgoIso(12, nowMs), nowMs))
+        assertEquals("3mo ago", Formatters.relativeAgeLabel(Formatters.daysAgoIso(90, nowMs), nowMs))
+    }
+
+    @Test
+    fun vaultSortOrdersDatesAmountsAndMerchantsWithSafeFallbacks() {
+        val docs = listOf(
+            DocumentRecord(
+                "s3", DocType.BILL, "Zebra Purchase", null, "z",
+                amountMinor = null, createdAtUtc = "2026-12-03T00:00:00Z", updatedAtUtc = "2026-12-03T00:00:00Z",
+            ),
+            DocumentRecord(
+                "s2", DocType.RECEIPT, "Coffee", "Cafe", "c",
+                amountMinor = 25_000L, docDateUtc = "2026-12-02T00:00:00Z",
+                createdAtUtc = "2026-12-10T00:00:00Z", updatedAtUtc = "2026-12-10T00:00:00Z",
+            ),
+            DocumentRecord(
+                "s1", DocType.BILL, "Electricity", "Tata Power", "e",
+                amountMinor = 125_000L, docDateUtc = "2026-12-01T00:00:00Z",
+                createdAtUtc = "2026-12-01T00:00:00Z", updatedAtUtc = "2026-12-01T00:00:00Z",
+            ),
+        )
+
+        assertEquals(
+            listOf("s3", "s2", "s1"),
+            VaultSortEngine.sort(docs, VaultSortMode.NEWEST).map { it.id },
+        )
+        assertEquals(
+            listOf("s1", "s2", "s3"),
+            VaultSortEngine.sort(docs, VaultSortMode.OLDEST).map { it.id },
+        )
+        assertEquals(
+            listOf("s1", "s2", "s3"),
+            VaultSortEngine.sort(docs, VaultSortMode.AMOUNT_DESC).map { it.id },
+        )
+        assertEquals(
+            listOf("s2", "s1", "s3"),
+            VaultSortEngine.sort(docs, VaultSortMode.MERCHANT_ASC).map { it.id },
+        )
+        assertEquals(VaultSortMode.NEWEST, VaultSortMode.fromWireId("invalid"))
+        assertEquals(VaultSortMode.OLDEST, VaultSortMode.NEWEST.next())
+        assertEquals(VaultSortMode.NEWEST, VaultSortMode.MERCHANT_ASC.next())
+    }
 }

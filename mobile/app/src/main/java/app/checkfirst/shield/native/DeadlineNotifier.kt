@@ -29,6 +29,8 @@ object DeadlineNotifier {
 
     const val CHANNEL_ID = "checkfirst_radar_alerts"
     const val ACTION_FIRE = "app.checkfirst.shield.DEADLINE_FIRE"
+    const val ACTION_SNOOZE_1D = "app.checkfirst.shield.DEADLINE_SNOOZE_1D"
+    const val ACTION_MARK_DONE = "app.checkfirst.shield.DEADLINE_MARK_DONE"
     const val EXTRA_DEADLINE_ID = "deadline_id"
     const val EXTRA_TITLE = "deadline_title"
     const val EXTRA_BODY = "deadline_body"
@@ -109,7 +111,7 @@ object DeadlineNotifier {
         return "${deadline.deadlineType.label} · $whenLabel$amt"
     }
 
-    fun buildNotification(context: Context, title: String, body: String): Notification {
+    fun buildNotification(context: Context, title: String, body: String, deadlineId: String? = null): Notification {
         ensureChannel(context)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -118,7 +120,7 @@ object DeadlineNotifier {
             context, 77001, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             // Lockscreen privacy (audit P2-7): hide body on the lockscreen.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -128,23 +130,78 @@ object DeadlineNotifier {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(contentPi)
-            .build()
+        if (!deadlineId.isNullOrBlank()) {
+            val snoozeIntent = Intent(context, DeadlineAlarmReceiver::class.java).apply {
+                action = ACTION_SNOOZE_1D
+                putExtra(EXTRA_DEADLINE_ID, deadlineId)
+            }
+            val snoozePi = PendingIntent.getBroadcast(
+                context,
+                requestCode(deadlineId, 9001L),
+                snoozeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val doneIntent = Intent(context, DeadlineAlarmReceiver::class.java).apply {
+                action = ACTION_MARK_DONE
+                putExtra(EXTRA_DEADLINE_ID, deadlineId)
+            }
+            val donePi = PendingIntent.getBroadcast(
+                context,
+                requestCode(deadlineId, 9002L),
+                doneIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Snooze +1d", snoozePi)
+            builder.addAction(0, "Done", donePi)
+        }
+        return builder.build()
     }
 }
 
 class DeadlineAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != DeadlineNotifier.ACTION_FIRE) return
-        val title = intent.getStringExtra(DeadlineNotifier.EXTRA_TITLE) ?: "Deadline reminder"
-        val body = intent.getStringExtra(DeadlineNotifier.EXTRA_BODY) ?: "Check your Radar deadlines."
-        val id = intent.getStringExtra(DeadlineNotifier.EXTRA_DEADLINE_ID)
-        if (!DeadlineNotifier.canPostNotifications(context)) return
-        val notifId = (id?.hashCode() ?: title.hashCode()) and 0x7fffffff
-        try {
-            NotificationManagerCompat.from(context)
-                .notify(notifId, DeadlineNotifier.buildNotification(context, title, body))
-        } catch (_: SecurityException) {
-            // Permission revoked concurrently.
+        when (intent.action) {
+            DeadlineNotifier.ACTION_FIRE -> {
+                val title = intent.getStringExtra(DeadlineNotifier.EXTRA_TITLE) ?: "Deadline reminder"
+                val body = intent.getStringExtra(DeadlineNotifier.EXTRA_BODY) ?: "Check your Radar deadlines."
+                val id = intent.getStringExtra(DeadlineNotifier.EXTRA_DEADLINE_ID)
+                if (!DeadlineNotifier.canPostNotifications(context)) return
+                val notifId = (id?.hashCode() ?: title.hashCode()) and 0x7fffffff
+                try {
+                    NotificationManagerCompat.from(context)
+                        .notify(notifId, DeadlineNotifier.buildNotification(context, title, body, id))
+                } catch (_: SecurityException) {
+                    // Permission revoked concurrently.
+                }
+            }
+            DeadlineNotifier.ACTION_SNOOZE_1D, DeadlineNotifier.ACTION_MARK_DONE -> {
+                val id = intent.getStringExtra(DeadlineNotifier.EXTRA_DEADLINE_ID) ?: return
+                val notifId = id.hashCode() and 0x7fffffff
+                NotificationManagerCompat.from(context).cancel(notifId)
+                val pending = goAsync()
+                val isDone = intent.action == DeadlineNotifier.ACTION_MARK_DONE
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val repo = app.checkfirst.shield.data.CheckFirstRepository.getInstance(context)
+                        val snap0 = repo.loadOrInit()
+                        val dl = snap0.deadlines.firstOrNull { it.id == id && it.deletedAtUtc == null }
+                        if (dl != null) {
+                            if (isDone) {
+                                repo.updateDeadlineStatus(id, DeadlineStatus.DONE)
+                                DeadlineNotifier.cancel(context, id)
+                            } else {
+                                val baseMs = Formatters.parseUtcMillis(dl.dueAtUtc) ?: System.currentTimeMillis()
+                                val nextDue = java.time.Instant.ofEpochMilli(maxOf(baseMs, System.currentTimeMillis()) + 86_400_000L).toString()
+                                repo.snoozeDeadline(id, nextDue)
+                                DeadlineNotifier.schedule(context, dl.copy(dueAtUtc = nextDue, status = DeadlineStatus.ACTIVE))
+                            }
+                            RadarAppWidgetProvider.requestRefresh(context)
+                        }
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
         }
     }
 }

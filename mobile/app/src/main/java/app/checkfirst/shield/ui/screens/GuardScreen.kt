@@ -114,6 +114,7 @@ fun GuardScreen(
     onSaveFeedUrl: (String) -> Unit,
     onClearCorruptQueue: () -> Unit = {},
     onExportDiagnostics: (String) -> Unit = {},
+    onToggleClipboardAutoCheck: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -377,6 +378,14 @@ fun GuardScreen(
                         subtitle = "Hides CheckFirst screen preview in Android recents",
                         checked = native?.flagSecureEnabled ?: true,
                         onCheckedChange = { onToggleFlag(NativeUrlFastGuard.KEY_FLAG_SECURE, it, if (it) "Screen Privacy Lock On" else "Screen Privacy Lock Off") },
+                    )
+                    GroupDivider()
+                    GuardToggleRow(
+                        icon = Icons.Rounded.Bolt,
+                        title = "Check clipboard when I open Check",
+                        subtitle = "Off by default · reads clipboard only on Check tab open",
+                        checked = ui.snapshot?.preferences?.clipboardAutoCheckEnabled ?: false,
+                        onCheckedChange = onToggleClipboardAutoCheck,
                     )
                 }
             }

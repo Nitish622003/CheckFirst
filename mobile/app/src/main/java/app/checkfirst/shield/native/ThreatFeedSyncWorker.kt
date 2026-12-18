@@ -61,7 +61,10 @@ class ThreatFeedSyncWorker(
             if (!uri.scheme.equals("https", ignoreCase = true)) return false
             if (!uri.userInfo.isNullOrEmpty()) return false
             val host = uri.host ?: return false
-            if (host.isEmpty() || '_' in host) return false
+            val hostLow = host.lowercase(Locale.US)
+            if (hostLow.isEmpty() || '_' in hostLow || hostLow.endsWith('.')) return false
+            if (hostLow == "localhost" || hostLow.endsWith(".localhost")) return false
+            if (hostLow.startsWith("[") || hostLow.all { it.isDigit() || it == '.' }) return false
             val port = uri.port
             if (port != -1 && port != 443) return false
             return true

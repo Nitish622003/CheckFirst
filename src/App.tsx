@@ -1096,7 +1096,7 @@ export function App() {
                   Browser Encryption Unavailable — Session-Only Vault Mode
                 </div>
                 <p className="opacity-90">
-                  Plaintext writes to IndexedDB are blocked for safety. Your Vault stays in memory for this tab only — export an encrypted .vaultbak in Profile to keep a copy.
+                  Plaintext writes to IndexedDB are blocked for safety — changes will be lost on reload. Export an encrypted .vaultbak in Profile to keep a copy.
                 </p>
               </div>
             </div>

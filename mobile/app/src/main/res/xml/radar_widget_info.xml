@@ -3,6 +3,8 @@
     android:description="@string/widget_radar_description"
     android:initialLayout="@layout/widget_radar"
     android:minHeight="110dp"
+    android:minResizeHeight="56dp"
+    android:minResizeWidth="110dp"
     android:minWidth="180dp"
     android:resizeMode="horizontal|vertical"
     android:targetCellHeight="2"

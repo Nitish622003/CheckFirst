@@ -331,4 +331,26 @@ class Tier0HarnessTest {
         val summary = InsightsEngine.compute(emptyList(), emptyList(), emptyList(), nowMs)
         assertTrue(summary.weeklyHealthSummary.startsWith("Weekly Vault Health:"))
     }
+
+    @Test
+    fun benchmarkSerializeAndSealFiveHundredDocsUnderBudget() {
+        val emb = NeuralHybridEngine.embedText("Sample grocery invoice with tax").map { it.toDouble() }
+        val now = "2026-12-01T00:00:00Z"
+        val bigJson = buildString(128_000) {
+            append("""{"schemaVersion":2,"documents":[""")
+            for (i in 0 until 500) {
+                if (i > 0) append(',')
+                append("""{"id":"bench-$i","docType":"receipt","title":"Receipt $i","rawText":"Item A 100\nGrand Total 100","createdAtUtc":"$now","updatedAtUtc":"$now","embedding":""")
+                append(emb.joinToString(",", "[", "]"))
+                append('}')
+            }
+            append("]}")
+        }
+        val t0 = System.nanoTime()
+        val sealed = VaultBackupCrypto.encryptBackupJson(bigJson, "bench-pass-2026".toCharArray())
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+        println("P2.5 Benchmark 500-doc seal (${bigJson.length} chars): ${elapsedMs}ms")
+        assertTrue(sealed.isNotEmpty())
+        assertTrue("Expected 500-doc seal < 3000ms on JVM, took ${elapsedMs}ms", elapsedMs < 3_000L)
+    }
 }

@@ -27,10 +27,12 @@ import app.checkfirst.shield.core.engines.AnomalyEngine
 import app.checkfirst.shield.core.engines.AutoFilingEngine
 import app.checkfirst.shield.core.engines.DetectedContentKind
 import app.checkfirst.shield.core.engines.DocumentClassifier
+import app.checkfirst.shield.core.engines.DocumentFingerprintEngine
 import app.checkfirst.shield.core.engines.QrGuard
 import app.checkfirst.shield.core.engines.TrustRuleKind
 import app.checkfirst.shield.core.engines.UnifiedAnalyzer
 import app.checkfirst.shield.core.engines.VaultAnomalyAlert
+import app.checkfirst.shield.core.engines.VaultSortMode
 import app.checkfirst.shield.core.utils.AuthRateLimiter
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.data.BackupRestorePreview
@@ -67,6 +69,14 @@ data class SnackbarRequest(
     val onUndo: (() -> Unit)? = null,
 )
 
+data class SavedVaultPreset(
+    val name: String,
+    val query: String = "",
+    val filter: DocType? = null,
+    val pinnedOnly: Boolean = false,
+    val sortMode: VaultSortMode = VaultSortMode.NEWEST,
+)
+
 data class CheckFirstUiState(
     val ready: Boolean = false,
     val storageError: String? = null,
@@ -101,6 +111,11 @@ data class CheckFirstUiState(
     val pendingRestorePreview: BackupRestorePreview? = null,
     val pendingShortcutDocPicker: Boolean = false,
     val vaultRecentQueries: List<String> = emptyList(),
+    val vaultSortMode: VaultSortMode = VaultSortMode.NEWEST,
+    val lastBackupAtIso: String? = null,
+    val dismissedDuplicateKeys: Set<String> = emptySet(),
+    val savedVaultPresets: List<SavedVaultPreset> = emptyList(),
+    val pendingOpenVaultDocId: String? = null,
 )
 
 class CheckFirstViewModel(application: Application) : AndroidViewModel(application) {
@@ -110,10 +125,21 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     private val _snackbarEvents = MutableSharedFlow<SnackbarRequest>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<SnackbarRequest> = _snackbarEvents.asSharedFlow()
 
-    private var pendingIncomingIntent: Intent? = null
+    private var pendingDeferredIntent: DeferredIntentPayload? = null
     private var transientBackupPassphrase: CharArray = CharArray(0)
     // P1.4: keep large decrypted restore JSON out of UiState / recompositions.
     private var pendingRestorePayload: String? = null
+    private var lastAutoCheckedClipHash: String? = null
+    private val correctionLock = Any()
+    private val correctionPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("checkfirst_corrections", android.content.Context.MODE_PRIVATE)
+    }
+    private val uiTransferPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("checkfirst_ui_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    private val recentsPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("checkfirst_vault_recents", android.content.Context.MODE_PRIVATE)
+    }
 
     // Auto-relock (audit P1-1, web parity 60s grace): set when the app leaves
     // the foreground; a resume after the grace period re-locks if a PIN is set.
@@ -128,8 +154,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 RadarAppWidgetProvider.syncDynamicShortcuts(application)
                 RadarAppWidgetProvider.scheduleDailyRefresh(application)
-                val savedRecents = application
-                    .getSharedPreferences("checkfirst_ui_prefs", android.content.Context.MODE_PRIVATE)
+                val savedRecents = recentsPrefs
                     .getString("vault_recent_queries", null)
                     ?.lineSequence()
                     ?.map { it.trim() }
@@ -139,6 +164,30 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     .orEmpty()
                 if (savedRecents.isNotEmpty()) {
                     _ui.update { it.copy(vaultRecentQueries = savedRecents) }
+                }
+                val savedVaultSort = VaultSortMode.fromWireId(
+                    recentsPrefs.getString("vault_sort_mode", null),
+                )
+                if (savedVaultSort != VaultSortMode.NEWEST) {
+                    _ui.update { it.copy(vaultSortMode = savedVaultSort) }
+                }
+                val lastBackupMs = recentsPrefs.getLong("last_backup_at_ms", 0L)
+                if (lastBackupMs > 0L) {
+                    _ui.update { it.copy(lastBackupAtIso = java.time.Instant.ofEpochMilli(lastBackupMs).toString()) }
+                }
+                val dismissedDups = recentsPrefs.getStringSet("dismissed_dup_keys", null).orEmpty()
+                if (dismissedDups.isNotEmpty()) {
+                    _ui.update { it.copy(dismissedDuplicateKeys = dismissedDups) }
+                }
+                val loadedPresets = parseSavedVaultPresets(recentsPrefs.getString("saved_vault_presets", null))
+                if (loadedPresets.isNotEmpty()) {
+                    _ui.update { it.copy(savedVaultPresets = loadedPresets) }
+                }
+                // FINAL-P2.1: restore_interrupted lives in excluded recentsPrefs (never device-transferred).
+                uiTransferPrefs.edit().remove("restore_interrupted").apply()
+                if (recentsPrefs.getBoolean("restore_interrupted", false)) {
+                    recentsPrefs.edit().remove("restore_interrupted").apply()
+                    showMessage("Previous restore was interrupted — please re-pick the backup file.")
                 }
                 val snap = repo.loadOrInit()
                 val native = withContext(Dispatchers.IO) { MediaAndApkBridge.readShieldSnapshot(application) }
@@ -193,9 +242,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             ?.filter { it.status == DeadlineStatus.ACTIVE && it.deletedAtUtc == null }
             ?.forEach { DeadlineNotifier.schedule(getApplication(), it) }
         drainNativeAutoCaptures()
-        val deferred = pendingIncomingIntent
-        pendingIncomingIntent = null
-        if (deferred != null) handleIncomingIntent(deferred)
+        val deferred = pendingDeferredIntent
+        pendingDeferredIntent = null
+        if (deferred != null && isDeferredIntentValid(deferred, System.currentTimeMillis())) {
+            processDeferredIntent(deferred)
+        }
     }
 
     /** Called from `MainActivity.onStop` — starts the auto-relock grace clock. */
@@ -219,6 +270,8 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         // (UiState + repository cache) and drop any biometric proof.
         BiometricUnlockKey.clearProof()
         pendingRestorePayload = null
+        pendingDeferredIntent = null
+        recentsPrefs.edit().remove("restore_interrupted").apply()
         repo.evictInMemorySnapshot()
         _ui.update {
             it.copy(
@@ -258,6 +311,123 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     fun selectTab(tab: MainTab) {
         _ui.update { it.copy(activeTab = tab, profileSubView = ProfileSubView.NONE) }
         if (tab == MainTab.GUARD) refreshNativeShield()
+        if (tab == MainTab.CHECK) maybeAutoCheckClipboardOnTabOpen()
+    }
+
+    /** F-f: jump from Radar deadline to its source Vault document. */
+    fun openVaultDocument(docId: String) {
+        _ui.update {
+            it.copy(
+                activeTab = MainTab.VAULT,
+                profileSubView = ProfileSubView.NONE,
+                pendingOpenVaultDocId = docId,
+            )
+        }
+    }
+
+    fun consumePendingOpenVaultDocId() {
+        _ui.update { it.copy(pendingOpenVaultDocId = null) }
+    }
+
+    /** F-d: read clipboard ONLY on explicit Check-tab open when user enabled the toggle. */
+    private fun maybeAutoCheckClipboardOnTabOpen() {
+        val state = _ui.value
+        if (state.isLocked || state.snapshot?.preferences?.clipboardAutoCheckEnabled != true) return
+        val app = getApplication<Application>()
+        val cm = app.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+        val clipText = runCatching {
+            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString()?.trim()
+        }.getOrNull().orEmpty()
+        if (clipText.length < 6) return
+        val hash = DocumentFingerprintEngine.fingerprintText(clipText)
+        if (hash == lastAutoCheckedClipHash) return
+        lastAutoCheckedClipHash = hash
+        _ui.update { it.copy(checkInputText = clipText) }
+        runAnalysis(clipText, null, allowAutoFile = false)
+    }
+
+    fun setClipboardAutoCheckEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val snap = repo.updatePreferences { it.copy(clipboardAutoCheckEnabled = enabled) }
+            _ui.update { it.copy(snapshot = snap) }
+            showMessage(if (enabled) "Clipboard check on Check-tab open enabled." else "Clipboard auto-check disabled.")
+        }
+    }
+
+    fun setPreferredCurrency(code: String) {
+        val clean = code.trim().uppercase().take(3)
+        viewModelScope.launch {
+            val snap = repo.updatePreferences { it.copy(preferredCurrency = clean) }
+            _ui.update { it.copy(snapshot = snap) }
+            showMessage(if (clean.isBlank()) "Currency set to device default." else "Default currency set to $clean.")
+        }
+    }
+
+    fun saveVaultPreset(name: String) {
+        val clean = name.trim().take(32)
+        if (clean.isEmpty()) return
+        val cur = _ui.value
+        val preset = SavedVaultPreset(
+            name = clean,
+            query = cur.vaultQuery,
+            filter = cur.vaultFilter,
+            pinnedOnly = cur.vaultPinnedOnly,
+            sortMode = cur.vaultSortMode,
+        )
+        val next = (cur.savedVaultPresets.filterNot { it.name.equals(clean, ignoreCase = true) } + preset).take(8)
+        _ui.update { it.copy(savedVaultPresets = next) }
+        persistSavedVaultPresets(next)
+        showMessage("Saved filter \"$clean\".")
+    }
+
+    fun applyVaultPreset(preset: SavedVaultPreset) {
+        _ui.update {
+            it.copy(
+                vaultQuery = preset.query,
+                vaultFilter = preset.filter,
+                vaultPinnedOnly = preset.pinnedOnly,
+                vaultSortMode = preset.sortMode,
+            )
+        }
+        recentsPrefs.edit().putString("vault_sort_mode", preset.sortMode.wireId).apply()
+    }
+
+    fun deleteVaultPreset(name: String) {
+        val next = _ui.value.savedVaultPresets.filterNot { it.name == name }
+        _ui.update { it.copy(savedVaultPresets = next) }
+        persistSavedVaultPresets(next)
+    }
+
+    private fun persistSavedVaultPresets(presets: List<SavedVaultPreset>) {
+        val arr = org.json.JSONArray()
+        presets.forEach { p ->
+            arr.put(org.json.JSONObject().apply {
+                put("name", p.name)
+                put("query", p.query)
+                if (p.filter != null) put("filter", p.filter.wireId)
+                put("pinnedOnly", p.pinnedOnly)
+                put("sortMode", p.sortMode.wireId)
+            })
+        }
+        recentsPrefs.edit().putString("saved_vault_presets", arr.toString()).apply()
+    }
+
+    private fun parseSavedVaultPresets(raw: String?): List<SavedVaultPreset> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            List(arr.length()) { idx ->
+                val o = arr.getJSONObject(idx)
+                val name = o.optString("name").trim()
+                if (name.isEmpty()) null else SavedVaultPreset(
+                    name = name,
+                    query = o.optString("query"),
+                    filter = o.optString("filter").takeIf { it.isNotBlank() }?.let { DocType.fromWireId(it) },
+                    pinnedOnly = o.optBoolean("pinnedOnly", false),
+                    sortMode = VaultSortMode.fromWireId(o.optString("sortMode")),
+                )
+            }.filterNotNull()
+        }.getOrDefault(emptyList())
     }
 
     fun refreshNativeShield() {
@@ -547,13 +717,13 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun saveActiveReportToVault() {
+    fun saveActiveReportToVault(docTypeOverride: DocType? = null) {
         val rep = _ui.value.activeReport ?: return
         val raw = _ui.value.checkInputText.ifBlank { rep.summary }
         // Classifier-first typing (fixes poster -> bill): only confident bills
         // with real items become receipts/bills; everything else stays OTHER/MESSAGE.
         val classification = DocumentClassifier.classify(raw)
-        val docType = when {
+        val classifiedType = when {
             classification.kind == DetectedContentKind.BILL_OR_RECEIPT && classification.isConfident ->
                 if ((rep.mathSummary?.items?.size ?: 0) > 0) DocType.RECEIPT else AutoFilingEngine.inferDocTypeFromText(raw, rep.kind)
             classification.kind == DetectedContentKind.TICKET -> DocType.TICKET
@@ -565,9 +735,17 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             rep.kind == CheckKind.CARE -> DocType.OTHER
             else -> DocType.MESSAGE
         }
+        val docType = docTypeOverride ?: classifiedType
         val title = rep.mathSummary?.items?.firstOrNull()?.label ?: rep.headline
+        if (docTypeOverride != null && docTypeOverride != classifiedType) {
+            updateCorrectionMemory { it.recordCorrection(title, docTypeOverride) }
+        }
         val amount = rep.mathSummary?.expectedTotalMinor
         val now = Formatters.nowUtcIso()
+        val textHash = DocumentFingerprintEngine.fingerprintText(raw)
+        val exactDuplicate = DocumentFingerprintEngine.findExactDuplicates(
+            _ui.value.snapshot?.documents.orEmpty(), fileHash = null, textHash = textHash,
+        ).firstOrNull()
         viewModelScope.launch {
             val snap = repo.saveDocument(
                 DocumentRecord(
@@ -576,13 +754,20 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     title = title.take(70),
                     rawText = raw,
                     amountMinor = amount,
-                    currency = rep.mathSummary?.currency ?: "INR",
+                    currency = rep.mathSummary?.currency ?: (_ui.value.snapshot?.preferences?.preferredCurrency?.takeIf { it.isNotBlank() } ?: Formatters.defaultCurrencyForLocale()),
                     createdAtUtc = now,
                     updatedAtUtc = now,
+                    fileHash = textHash,
                 )
             )
             _ui.update { it.copy(snapshot = snap) }
-            showMessage("Saved cleanly into encrypted Vault.")
+            showMessage(
+                if (exactDuplicate != null) {
+                    "Saved — exact copy of “${exactDuplicate.title}” (${Formatters.formatShortDate(exactDuplicate.createdAtUtc)})."
+                } else {
+                    "Saved cleanly into encrypted Vault."
+                }
+            )
         }
     }
 
@@ -614,16 +799,22 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             else -> DocType.OTHER
         }
         val now = Formatters.nowUtcIso()
+        val textHash = DocumentFingerprintEngine.fingerprintText(text)
+        val existingDocs = _ui.value.snapshot?.documents.orEmpty()
+        val exactDuplicate = DocumentFingerprintEngine.findExactDuplicates(
+            existingDocs, fileHash = null, textHash = textHash,
+        ).firstOrNull()
         val doc = DocumentRecord(
             id = Formatters.newId(),
             docType = docType,
             title = titleHint.ifBlank { rep.headline }.take(70),
             rawText = text,
             amountMinor = rep.mathSummary?.expectedTotalMinor,
-            currency = rep.mathSummary?.currency ?: "INR",
+            currency = rep.mathSummary?.currency ?: (_ui.value.snapshot?.preferences?.preferredCurrency?.takeIf { it.isNotBlank() } ?: Formatters.defaultCurrencyForLocale()),
             createdAtUtc = now,
             updatedAtUtc = now,
             previewPath = previewPath,
+            fileHash = textHash,
         )
         val deadlines = AutoFilingEngine.buildAutoDeadlines(rep, doc.id, _ui.value.snapshot?.deadlines.orEmpty(), text)
         val snap = repo.saveDocumentAndDeadlines(doc, deadlines)
@@ -634,7 +825,9 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         showMessage(
             "Saved to Vault as $kindLabel ($confLabel)" +
                 if (deadlines.isNotEmpty()) " (+${deadlines.size} Radar reminder)" else "" +
-                if (classification.needsReview) " — please review the extracted text." else "."
+                if (classification.needsReview) " — please review the extracted text."
+                else if (exactDuplicate != null) " — looks like an exact copy of “${exactDuplicate.title}” (${Formatters.formatShortDate(exactDuplicate.createdAtUtc)})."
+                else "."
         )
     }
 
@@ -662,7 +855,8 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun maybeAutoFile(text: String, report: AnalysisReport) {
         val snap = _ui.value.snapshot ?: return
         if (AutoFilingEngine.hasMatchingDocument(snap.documents, text)) return
-        val decision = AutoFilingEngine.shouldAutoFileAnalysis(text, report, loadCorrectionMemory())
+        val mem = synchronized(correctionLock) { loadCorrectionMemoryLocked() }
+        val decision = AutoFilingEngine.shouldAutoFileAnalysis(text, report, mem)
         if (!decision.shouldSaveDocument && !decision.shouldTrackDeadlines) {
             // Honest feedback instead of silent/random behaviour: tell the user
             // WHY nothing was filed (poster / unknown / no bill lines).
@@ -672,7 +866,11 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         var docId: String? = null
         var doc: DocumentRecord? = null
         if (decision.shouldSaveDocument) {
-            doc = AutoFilingEngine.buildAutoVaultDocument(text, report, decision)
+            doc = AutoFilingEngine.buildAutoVaultDocument(
+                text, report, decision,
+                fallbackCurrency = snap.preferences.preferredCurrency.takeIf { it.isNotBlank() }
+                    ?: Formatters.defaultCurrencyForLocale(),
+            )
             docId = doc.id
         }
         val newDeadlines = if (decision.shouldTrackDeadlines) {
@@ -722,6 +920,101 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /** G1: mark recurring deadline DONE and schedule its next cycle in one mutate. */
+    fun rolloverDeadline(dl: DeadlineRecord, nextDueAtUtc: String) {
+        val now = Formatters.nowUtcIso()
+        val nextRecord = dl.copy(
+            id = Formatters.newId(),
+            dueAtUtc = nextDueAtUtc,
+            status = DeadlineStatus.ACTIVE,
+            createdAtUtc = now,
+            updatedAtUtc = now,
+            deletedAtUtc = null,
+        )
+        viewModelScope.launch {
+            val snap = repo.rolloverDeadline(dl.id, nextRecord)
+            DeadlineNotifier.cancel(getApplication(), dl.id)
+            DeadlineNotifier.schedule(getApplication(), nextRecord)
+            _ui.update { it.copy(snapshot = snap) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
+            showMessage("Completed & scheduled next: ${Formatters.formatShortDate(nextDueAtUtc)}.")
+        }
+    }
+
+    /** G1: snooze an active deadline by [addDays] days and re-arm its alarm. */
+    fun snoozeDeadline(dl: DeadlineRecord, addDays: Long) {
+        val baseMs = Formatters.parseUtcMillis(dl.dueAtUtc) ?: System.currentTimeMillis()
+        val nextDueIso = java.time.Instant.ofEpochMilli(maxOf(baseMs, System.currentTimeMillis()) + addDays * 86_400_000L).toString()
+        viewModelScope.launch {
+            val snap = repo.snoozeDeadline(dl.id, nextDueIso)
+            DeadlineNotifier.schedule(getApplication(), dl.copy(dueAtUtc = nextDueIso, status = DeadlineStatus.ACTIVE))
+            _ui.update { it.copy(snapshot = snap) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
+            showMessage("Snoozed +${addDays}d to ${Formatters.formatShortDate(nextDueIso)}.")
+        }
+    }
+
+    /** G4: batch-mark selected Radar deadlines DONE. */
+    fun markDeadlinesDone(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val snap = repo.markDeadlinesDone(ids)
+            ids.forEach { DeadlineNotifier.cancel(getApplication(), it) }
+            _ui.update { it.copy(snapshot = snap) }
+            RadarAppWidgetProvider.requestRefresh(getApplication())
+            showMessage("Marked ${ids.size} reminder${if (ids.size == 1) "" else "s"} done.")
+        }
+    }
+
+    /** G2: restore individual soft-deleted items from Trash. */
+    fun restoreTrashedItems(docIds: List<String> = emptyList(), deadlineIds: List<String> = emptyList(), historyIds: List<String> = emptyList()) {
+        viewModelScope.launch {
+            var snap = _ui.value.snapshot
+            if (docIds.isNotEmpty()) snap = repo.restoreDocuments(docIds)
+            if (deadlineIds.isNotEmpty()) {
+                snap = repo.restoreDeadlines(deadlineIds)
+                snap.deadlines.filter { it.id in deadlineIds && it.status == DeadlineStatus.ACTIVE }
+                    .forEach { DeadlineNotifier.schedule(getApplication(), it) }
+            }
+            if (historyIds.isNotEmpty()) snap = repo.restoreCheckHistory(historyIds)
+            _ui.update { it.copy(snapshot = snap) }
+            if (deadlineIds.isNotEmpty()) RadarAppWidgetProvider.requestRefresh(getApplication())
+            showMessage("Restored from Deleted Items.")
+        }
+    }
+
+    /** G2: permanently purge soft-deleted items + preview JPEGs. */
+    fun purgeTrash(docIds: Set<String>? = null, deadlineIds: Set<String>? = null, historyIds: Set<String>? = null) {
+        viewModelScope.launch {
+            val snap = repo.purgeDeleted(docIds, deadlineIds, historyIds)
+            _ui.update { it.copy(snapshot = snap) }
+            showMessage("Deleted permanently.")
+        }
+    }
+
+    /** F-b: dismiss a near-duplicate cluster ("Keep both") so it doesn't re-alert. */
+    fun dismissDuplicateCluster(firstDocId: String, secondDocId: String) {
+        val key = listOf(firstDocId, secondDocId).sorted().joinToString("|")
+        val next = _ui.value.dismissedDuplicateKeys + key
+        _ui.update { it.copy(dismissedDuplicateKeys = next) }
+        recentsPrefs.edit().putStringSet("dismissed_dup_keys", next).apply()
+        showMessage("Kept both items.")
+    }
+
+    /** F-b: soft-delete the older document in a near-duplicate cluster. */
+    fun removeOlderDuplicate(firstDocId: String, secondDocId: String) {
+        val docs = _ui.value.snapshot?.documents.orEmpty()
+        val d1 = docs.firstOrNull { it.id == firstDocId }
+        val d2 = docs.firstOrNull { it.id == secondDocId }
+        val olderId = when {
+            d1 == null -> secondDocId
+            d2 == null -> firstDocId
+            d1.createdAtUtc <= d2.createdAtUtc -> d1.id
+            else -> d2.id
+        }
+        deleteDocuments(setOf(olderId))
+    }
+
     fun deleteDeadlines(ids: Set<String>? = null) {
         viewModelScope.launch {
             val (deletedIds, snap) = repo.softDeleteDeadlines(ids)
@@ -742,23 +1035,22 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun loadCorrectionMemory(): app.checkfirst.shield.core.engines.CorrectionMemory {
-        val prefs = getApplication<Application>().getSharedPreferences("checkfirst_corrections", android.content.Context.MODE_PRIVATE)
-        return app.checkfirst.shield.core.engines.CorrectionMemory.fromJson(prefs.getString("counts_json", null))
+    private fun loadCorrectionMemoryLocked(): app.checkfirst.shield.core.engines.CorrectionMemory {
+        return app.checkfirst.shield.core.engines.CorrectionMemory.fromJson(correctionPrefs.getString("counts_json", null))
     }
 
-    private fun saveCorrectionMemory(mem: app.checkfirst.shield.core.engines.CorrectionMemory) {
-        getApplication<Application>().getSharedPreferences("checkfirst_corrections", android.content.Context.MODE_PRIVATE)
-            .edit()
-            .putString("counts_json", mem.toJson())
-            .apply()
+    private fun updateCorrectionMemory(block: (app.checkfirst.shield.core.engines.CorrectionMemory) -> Unit) {
+        synchronized(correctionLock) {
+            val mem = loadCorrectionMemoryLocked()
+            block(mem)
+            correctionPrefs.edit().putString("counts_json", mem.toJson()).apply()
+        }
     }
 
     fun clearLearnedCorrections() {
-        getApplication<Application>().getSharedPreferences("checkfirst_corrections", android.content.Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .apply()
+        synchronized(correctionLock) {
+            correctionPrefs.edit().clear().apply()
+        }
         showMessage("Learned merchant corrections cleared.")
     }
 
@@ -766,9 +1058,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         val previous = _ui.value.snapshot?.documents?.firstOrNull { it.id == doc.id }
         viewModelScope.launch {
             if (previous != null && previous.docType != doc.docType) {
-                val mem = loadCorrectionMemory()
-                mem.recordCorrection(doc.merchant ?: doc.title, doc.docType)
-                saveCorrectionMemory(mem)
+                updateCorrectionMemory { it.recordCorrection(doc.merchant ?: doc.title, doc.docType) }
             }
             val snap = repo.saveDocument(doc)
             _ui.update { it.copy(snapshot = snap) }
@@ -781,13 +1071,12 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val (deletedIds, snap) = repo.softDeleteDocuments(ids)
             if (deletedIds.isNotEmpty()) {
-                val mem = loadCorrectionMemory()
-                var changed = false
-                existing.filter { it.id in deletedIds && "auto-filed" in it.tags }.forEach { doc ->
-                    mem.recordRejection(doc.merchant ?: doc.title, doc.docType)
-                    changed = true
+                val autoFiledDeleted = existing.filter { it.id in deletedIds && "auto-filed" in it.tags }
+                if (autoFiledDeleted.isNotEmpty()) {
+                    updateCorrectionMemory { mem ->
+                        autoFiledDeleted.forEach { doc -> mem.recordRejection(doc.merchant ?: doc.title, doc.docType) }
+                    }
                 }
-                if (changed) saveCorrectionMemory(mem)
             }
             _ui.update { it.copy(snapshot = snap) }
             if (deletedIds.isNotEmpty()) {
@@ -823,8 +1112,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         if (cleaned.length < 2) return
         val updated = (listOf(cleaned) + _ui.value.vaultRecentQueries.filterNot { it.equals(cleaned, ignoreCase = true) }).take(5)
         _ui.update { it.copy(vaultRecentQueries = updated) }
-        getApplication<Application>()
-            .getSharedPreferences("checkfirst_ui_prefs", android.content.Context.MODE_PRIVATE)
+        recentsPrefs
             .edit()
             .putString("vault_recent_queries", updated.joinToString("\n"))
             .apply()
@@ -832,14 +1120,21 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearVaultRecentQueries() {
         _ui.update { it.copy(vaultRecentQueries = emptyList()) }
-        getApplication<Application>()
-            .getSharedPreferences("checkfirst_ui_prefs", android.content.Context.MODE_PRIVATE)
+        recentsPrefs
             .edit()
             .remove("vault_recent_queries")
             .apply()
     }
     fun setVaultFilter(f: DocType?) { _ui.update { it.copy(vaultFilter = f, vaultPinnedOnly = false) } }
     fun toggleVaultPinnedOnly() { _ui.update { it.copy(vaultPinnedOnly = !it.vaultPinnedOnly) } }
+    fun cycleVaultSortMode() {
+        val next = _ui.value.vaultSortMode.next()
+        _ui.update { it.copy(vaultSortMode = next) }
+        recentsPrefs
+            .edit()
+            .putString("vault_sort_mode", next.wireId)
+            .apply()
+    }
 
     fun addTrustRule(rawKey: String, kind: TrustRuleKind, onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch {
@@ -898,8 +1193,8 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setCustomFeedUrl(rawUrl: String) {
         val cleaned = rawUrl.trim()
-        if (cleaned.isNotEmpty() && !cleaned.lowercase().startsWith("https://")) {
-            showMessage("Threat feed URL must start with https://")
+        if (cleaned.isNotEmpty() && !ThreatFeedSyncWorker.isSafeFeedUrl(cleaned)) {
+            showMessage("Threat feed URL must be a valid https:// URL without credentials or custom ports.")
             return
         }
         val app = getApplication<Application>()
@@ -918,11 +1213,17 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         val workId = ScreenshotWatcherWorker.sweepNow(app)
         showMessage("Scanning recent screenshots offline...")
         viewModelScope.launch {
-            withTimeoutOrNull(25_000L) {
+            val finished = withTimeoutOrNull(25_000L) {
                 WorkManager.getInstance(app).getWorkInfoByIdFlow(workId)
                     .firstOrNull { it != null && it.state.isFinished }
             }
-            drainNativeAutoCaptures()
+            if (finished != null) {
+                drainNativeAutoCaptures()
+            } else {
+                showMessage("Screenshot scan is still finishing in the background.")
+                kotlinx.coroutines.delay(15_000L)
+                drainNativeAutoCaptures()
+            }
         }
     }
 
@@ -957,10 +1258,10 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
             } else {
-                // Non-destructive peek + pop only the handled first item so remaining captures aren't lost.
+                // Non-destructive peek + atomic match-pop so concurrent appends can't shift/drop the wrong item.
                 val first = withContext(Dispatchers.IO) {
-                    NativeUrlFastGuard.peekAutoCaptureItems(app).firstOrNull()?.also {
-                        NativeUrlFastGuard.popFirstAutoCaptureItem(app)
+                    NativeUrlFastGuard.peekAutoCaptureItems(app).firstOrNull()?.takeIf {
+                        NativeUrlFastGuard.popFirstIfMatches(app, it)
                     }
                 } ?: return@launch
                 runAnalysis(first.text, CheckKind.SCAM)
@@ -1075,6 +1376,9 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     } ?: error("Could not open destination file for writing.")
                 }
             }.onSuccess {
+                val nowMs = System.currentTimeMillis()
+                recentsPrefs.edit().putLong("last_backup_at_ms", nowMs).apply()
+                _ui.update { it.copy(lastBackupAtIso = java.time.Instant.ofEpochMilli(nowMs).toString()) }
                 showMessage("Encrypted .vaultbak exported cleanly.")
             }.onFailure { err ->
                 passphrase.fill('\u0000')
@@ -1087,7 +1391,12 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             runCatching { repo.resetVaultStorage() }
                 .onSuccess { snap ->
-                    _ui.update { it.copy(snapshot = snap, storageError = null, isLocked = false) }
+                    pendingRestorePayload = null
+                    pendingDeferredIntent = null
+                    recentsPrefs.edit().remove("restore_interrupted").apply()
+                    clearVaultRecentQueries()
+                    _ui.update { it.copy(snapshot = snap, storageError = null, isLocked = false, pendingRestorePreview = null) }
+                    RadarAppWidgetProvider.requestRefresh(getApplication())
                     showMessage("Vault reset to a clean encrypted state.")
                 }
                 .onFailure { err ->
@@ -1124,10 +1433,12 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
             }.onSuccess { (preview, plain) ->
                 passphrase.fill('\u0000')
                 pendingRestorePayload = plain
+                recentsPrefs.edit().putBoolean("restore_interrupted", true).apply()
                 _ui.update { it.copy(pendingRestorePreview = preview) }
             }.onFailure { err ->
                 passphrase.fill('\u0000')
                 pendingRestorePayload = null
+                recentsPrefs.edit().remove("restore_interrupted").apply()
                 DiagnosticLog.record(
                     DiagnosticCategory.BACKUP_FAILED,
                     "restore_failed",
@@ -1137,18 +1448,31 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun confirmPendingRestore() {
+    fun confirmPendingRestore(mergeWithExisting: Boolean = false) {
         val preview = _ui.value.pendingRestorePreview ?: return
         val rawPayload = pendingRestorePayload ?: return
         pendingRestorePayload = null
+        recentsPrefs.edit().remove("restore_interrupted").apply()
         _ui.update { it.copy(pendingRestorePreview = null) }
         viewModelScope.launch {
             runCatching {
-                repo.restoreFromSnapshotJson(rawPayload)
+                if (mergeWithExisting) {
+                    repo.mergeFromSnapshotJson(rawPayload)
+                } else {
+                    repo.restoreFromSnapshotJson(rawPayload)
+                }
             }.onSuccess { snap ->
+                snap.deadlines.filter { it.status == DeadlineStatus.ACTIVE && it.deletedAtUtc == null }
+                    .forEach { DeadlineNotifier.schedule(getApplication(), it) }
                 _ui.update { it.copy(snapshot = snap, storageError = null, isLocked = false) }
                 RadarAppWidgetProvider.requestRefresh(getApplication())
-                showMessage("Encrypted Vault restored (${preview.documentCount} docs, ${preview.deadlineCount} deadlines).")
+                showMessage(
+                    if (mergeWithExisting) {
+                        "Backup merged into Vault (${snap.documents.count { it.deletedAtUtc == null }} docs)."
+                    } else {
+                        "Encrypted Vault restored (${preview.documentCount} docs, ${preview.deadlineCount} deadlines)."
+                    },
+                )
             }.onFailure { err ->
                 DiagnosticLog.record(DiagnosticCategory.BACKUP_FAILED, "restore_commit_failed")
                 showMessage(err.message ?: "Could not apply restored backup.")
@@ -1158,6 +1482,7 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     fun dismissPendingRestore() {
         pendingRestorePayload = null
+        recentsPrefs.edit().remove("restore_interrupted").apply()
         _ui.update { it.copy(pendingRestorePreview = null) }
     }
 
@@ -1169,15 +1494,37 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
 
     fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        val streamUri = if (intent.action == Intent.ACTION_SEND) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+        } else null
+        val payload = extractDeferredIntentPayload(
+            action = intent.action,
+            dataUriString = intent.data?.toString(),
+            mimeType = intent.type,
+            extraText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                ?: intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString(),
+            streamUriString = streamUri?.toString(),
+            gatekeeperToken = intent.getStringExtra(NativeUrlFastGuard.EXTRA_FROM_GATEKEEPER),
+            nowMs = System.currentTimeMillis(),
+        )
         if (!_ui.value.ready || _ui.value.isLocked) {
-            pendingIncomingIntent = Intent(intent)
+            pendingDeferredIntent = payload
             return
         }
-        val gatekeeperToken = intent.getStringExtra(NativeUrlFastGuard.EXTRA_FROM_GATEKEEPER)
-        val fromGatekeeper = NativeUrlFastGuard.consumeGatekeeperNonce(gatekeeperToken)
-        when (intent.action) {
+        processDeferredIntent(payload)
+    }
+
+    private fun processDeferredIntent(payload: DeferredIntentPayload) {
+        val fromGatekeeper = NativeUrlFastGuard.consumeGatekeeperNonce(payload.gatekeeperToken)
+        when (payload.action) {
             Intent.ACTION_VIEW -> {
-                val data = intent.data ?: return
+                val dataStr = payload.dataUriString ?: return
+                val data = Uri.parse(dataStr)
                 if (data.scheme == "checkfirst" && data.host == "action") {
                     // External deep links are navigation hints only (audit P3-12):
                     // never route into Vault, and never while locked (deferred above).
@@ -1193,36 +1540,62 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     return
                 }
-                val mime = intent.type.orEmpty()
-                if (mime == "application/vnd.android.package-archive") {
+                if (payload.mimeType == "application/vnd.android.package-archive") {
                     inspectPickedApkUri(data)
                 } else {
-                    runAnalysis(data.toString(), CheckKind.SCAM, fromGatekeeper = fromGatekeeper, allowAutoFile = false)
+                    runAnalysis(dataStr, CheckKind.SCAM, fromGatekeeper = fromGatekeeper, allowAutoFile = false)
                 }
             }
             Intent.ACTION_SEND -> {
-                val mime = intent.type.orEmpty()
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                val text = payload.text
                 if (!text.isNullOrBlank()) {
                     runAnalysis(text, null, allowAutoFile = false)
                     return
                 }
-                val streamUri = if (Build.VERSION.SDK_INT >= 33) {
-                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                } ?: return
-                if (mime == "application/vnd.android.package-archive") inspectPickedApkUri(streamUri)
+                val streamUri = payload.streamUriString?.let { Uri.parse(it) } ?: return
+                if (payload.mimeType == "application/vnd.android.package-archive") inspectPickedApkUri(streamUri)
                 else inspectPickedFileUri(streamUri, saveIntoVault = false, allowAutoFile = false)
             }
             Intent.ACTION_PROCESS_TEXT -> {
-                val sel = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+                val sel = payload.text
                 if (!sel.isNullOrBlank()) runAnalysis(sel, null, allowAutoFile = false)
             }
         }
     }
 }
+
+internal const val DEFERRED_INTENT_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+
+internal data class DeferredIntentPayload(
+    val action: String?,
+    val dataUriString: String?,
+    val mimeType: String?,
+    val text: String?,
+    val streamUriString: String?,
+    val gatekeeperToken: String?,
+    val capturedAtMs: Long,
+)
+
+internal fun extractDeferredIntentPayload(
+    action: String?,
+    dataUriString: String?,
+    mimeType: String?,
+    extraText: String?,
+    streamUriString: String?,
+    gatekeeperToken: String?,
+    nowMs: Long,
+): DeferredIntentPayload = DeferredIntentPayload(
+    action = action,
+    dataUriString = dataUriString,
+    mimeType = mimeType.orEmpty(),
+    text = extraText?.take(4_000),
+    streamUriString = streamUriString,
+    gatekeeperToken = gatekeeperToken,
+    capturedAtMs = nowMs,
+)
+
+internal fun isDeferredIntentValid(payload: DeferredIntentPayload, nowMs: Long): Boolean =
+    (nowMs - payload.capturedAtMs) in 0L..DEFERRED_INTENT_TTL_MS
 
 /** Pure auto-relock policy (residual F4, unit-tested): relock only when a PIN
  *  exists, the app is currently unlocked, and the backgrounded grace expired. */

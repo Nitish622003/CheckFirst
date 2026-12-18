@@ -189,9 +189,9 @@ object BillMathEngine {
         }
 
         if (effectiveSubtotal > 0L && taxMinor > 0L) {
-            val taxPct = (taxMinor.toDouble() / effectiveSubtotal.toDouble()) * 100.0
-            if (taxPct > 28.0) {
-                findings.add(FindingItem("HIGH TAX %", "rule", RiskLevel.WARN, "Tax rate looks high (${taxPct.roundToInt()}%)", "Verify GST/VAT slab applied."))
+            if (taxMinor * 1000L > 280L * effectiveSubtotal) {
+                val taxPctRounded = ((taxMinor * 100L + effectiveSubtotal / 2L) / effectiveSubtotal).toInt()
+                findings.add(FindingItem("HIGH TAX %", "rule", RiskLevel.WARN, "Tax rate looks high ($taxPctRounded%)", "Verify GST/VAT slab applied."))
             }
         }
 

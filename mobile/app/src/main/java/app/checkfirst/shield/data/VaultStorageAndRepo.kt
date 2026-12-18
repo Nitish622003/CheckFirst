@@ -195,7 +195,12 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
     /** Explicit user-confirmed recovery reset when stored vault is corrupt/undecryptable. */
     suspend fun resetVaultStorage(): VaultSnapshot = withContext(Dispatchers.IO) {
         mutex.withLock {
-            buildSeedSnapshot().also { saveSnapshotInternal(it) }
+            val seed = buildSeedSnapshot()
+            saveSnapshotInternal(seed)
+            pruneOrphanPreviewFiles(seed.documents)
+            NativeUrlFastGuard.syncTrustDomains(appContext, seed.trustLists.allowlist, seed.trustLists.blocklist)
+            _state.value = seed
+            seed
         }
     }
 
@@ -207,19 +212,26 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
             // One-time legacy plaintext migration (residual F6): parse the old
             // snapshot, then IMMEDIATELY re-seal it — plaintext never survives
             // this load, and unparseable legacy data fails closed (no reseed).
-            val migrated = try {
-                parseSnapshotJson(raw)
+            val (migrated, skipped) = try {
+                parseSnapshotJsonWithStats(raw)
             } catch (err: Exception) {
                 throw VaultStorageException("Legacy plaintext Vault snapshot could not be parsed; refusing to reseed.", err)
+            }
+            if (skipped > 0) {
+                DiagnosticLog.record(DiagnosticCategory.SNAPSHOT_RECORD_SKIPPED, "load_skipped_${skipped.coerceAtMost(99)}")
             }
             migrated.also { saveSnapshotInternal(it) }
         } else {
             val plain = KeystoreEnvelope.unseal(raw)
-            try {
-                parseSnapshotJson(plain)
+            val (parsed, skipped) = try {
+                parseSnapshotJsonWithStats(plain)
             } catch (err: Exception) {
                 throw VaultStorageException("Vault snapshot data could not be parsed cleanly.", err)
             }
+            if (skipped > 0) {
+                DiagnosticLog.record(DiagnosticCategory.SNAPSHOT_RECORD_SKIPPED, "load_skipped_${skipped.coerceAtMost(99)}")
+            }
+            parsed
         }
         NativeUrlFastGuard.syncTrustDomains(appContext, loaded.trustLists.allowlist, loaded.trustLists.blocklist)
         pruneOrphanPreviewFiles(loaded.documents)
@@ -250,8 +262,8 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
         runCatching {
             val dir = File(appContext.cacheDir, "previews")
             if (!dir.isDirectory) return
+            // G2: keep previews for trashed docs until permanently purged.
             val keepPaths = docs.asSequence()
-                .filter { it.deletedAtUtc == null }
                 .mapNotNull { it.previewPath }
                 .toHashSet()
             dir.listFiles()?.forEach { f ->
@@ -334,6 +346,62 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
                 if (d.id == id) d.copy(status = status, updatedAtUtc = Formatters.nowUtcIso()) else d
             }
         )
+    }
+
+    /** G1: atomically mark recurring deadline DONE and schedule its next cycle. */
+    suspend fun rolloverDeadline(oldId: String, nextDeadline: DeadlineRecord): VaultSnapshot = mutate { snap ->
+        val now = Formatters.nowUtcIso()
+        val updated = snap.deadlines.map { d ->
+            if (d.id == oldId) d.copy(status = DeadlineStatus.DONE, updatedAtUtc = now) else d
+        }
+        snap.copy(deadlines = listOf(nextDeadline) + updated.filterNot { it.id == nextDeadline.id })
+    }
+
+    /** G1: snooze a deadline to [newDueAtUtc]. */
+    suspend fun snoozeDeadline(id: String, newDueAtUtc: String): VaultSnapshot = mutate { snap ->
+        val now = Formatters.nowUtcIso()
+        snap.copy(
+            deadlines = snap.deadlines.map { d ->
+                if (d.id == id) d.copy(dueAtUtc = newDueAtUtc, updatedAtUtc = now) else d
+            }
+        )
+    }
+
+    /** G4: batch-mark multiple deadlines DONE in a single mutate. */
+    suspend fun markDeadlinesDone(ids: Set<String>): VaultSnapshot = mutate { snap ->
+        if (ids.isEmpty()) return@mutate snap
+        val now = Formatters.nowUtcIso()
+        snap.copy(
+            deadlines = snap.deadlines.map { d ->
+                if (d.id in ids && d.deletedAtUtc == null) d.copy(status = DeadlineStatus.DONE, updatedAtUtc = now) else d
+            }
+        )
+    }
+
+    /** G2: permanently purge soft-deleted items (and delete purged doc preview JPEGs). */
+    suspend fun purgeDeleted(
+        docIds: Set<String>? = null,
+        deadlineIds: Set<String>? = null,
+        historyIds: Set<String>? = null,
+    ): VaultSnapshot {
+        val purgedPaths = mutableListOf<String>()
+        val updated = mutate { snap ->
+            val removeAll = docIds == null && deadlineIds == null && historyIds == null
+            val keptDocs = snap.documents.filterNot { d ->
+                val drop = d.deletedAtUtc != null && (removeAll || (docIds != null && d.id in docIds))
+                if (drop) d.previewPath?.let { purgedPaths.add(it) }
+                drop
+            }
+            val keptDeadlines = snap.deadlines.filterNot { dl ->
+                dl.deletedAtUtc != null && (removeAll || (deadlineIds != null && dl.id in deadlineIds))
+            }
+            val keptHistory = snap.checkHistory.filterNot { h ->
+                h.deletedAtUtc != null && (removeAll || (historyIds != null && h.id in historyIds))
+            }
+            snap.copy(documents = keptDocs, deadlines = keptDeadlines, checkHistory = keptHistory)
+        }
+        purgedPaths.forEach { path -> runCatching { File(path).delete() } }
+        return updated
     }
 
     suspend fun softDeleteDeadlines(ids: Set<String>? = null): Pair<List<String>, VaultSnapshot> {
@@ -426,6 +494,68 @@ class CheckFirstRepository private constructor(private val appContext: Context) 
     suspend fun restoreFromSnapshotJson(jsonRaw: String): VaultSnapshot {
         val parsed = parseSnapshotJson(jsonRaw)
         return mutate { parsed }.also { pruneOrphanPreviewFiles(it.documents) }
+    }
+
+    /** H6: union-by-id restore merge (newest updatedAtUtc wins; preserves tombstones). */
+    suspend fun mergeFromSnapshotJson(jsonRaw: String): VaultSnapshot {
+        val incoming = parseSnapshotJson(jsonRaw)
+        fun isNewer(candidateIso: String?, existingIso: String?): Boolean {
+            val cMs = Formatters.parseUtcMillis(candidateIso) ?: Long.MIN_VALUE
+            val eMs = Formatters.parseUtcMillis(existingIso) ?: Long.MIN_VALUE
+            return cMs > eMs
+        }
+        val merged = mutate { current ->
+            val docMap = linkedMapOf<String, DocumentRecord>()
+            current.documents.forEach { docMap[it.id] = it }
+            incoming.documents.forEach { inc ->
+                val cur = docMap[inc.id]
+                if (cur == null || isNewer(inc.updatedAtUtc, cur.updatedAtUtc)) {
+                    docMap[inc.id] = inc
+                }
+            }
+
+            val dlMap = linkedMapOf<String, DeadlineRecord>()
+            current.deadlines.forEach { dlMap[it.id] = it }
+            incoming.deadlines.forEach { inc ->
+                val cur = dlMap[inc.id]
+                if (cur == null || isNewer(inc.updatedAtUtc, cur.updatedAtUtc)) {
+                    dlMap[inc.id] = inc
+                }
+            }
+
+            val histMap = linkedMapOf<String, CheckHistoryRecord>()
+            current.checkHistory.forEach { histMap[it.id] = it }
+            incoming.checkHistory.forEach { inc ->
+                val cur = histMap[inc.id]
+                val incTs = inc.deletedAtUtc ?: inc.analyzedAtUtc
+                val curTs = cur?.deletedAtUtc ?: cur?.analyzedAtUtc
+                if (cur == null || isNewer(incTs, curTs)) {
+                    histMap[inc.id] = inc
+                }
+            }
+
+            val mergedTrust = UserTrustLists(
+                allowlist = (current.trustLists.allowlist + incoming.trustLists.allowlist)
+                    .map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct().sorted(),
+                blocklist = (current.trustLists.blocklist + incoming.trustLists.blocklist)
+                    .map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct().sorted(),
+            )
+            val mergedPrefs = if (current.preferences.preferredCurrency.isBlank() && incoming.preferences.preferredCurrency.isNotBlank()) {
+                current.preferences.copy(preferredCurrency = incoming.preferences.preferredCurrency)
+            } else {
+                current.preferences
+            }
+
+            VaultSnapshot(
+                documents = docMap.values.toList(),
+                deadlines = dlMap.values.toList(),
+                checkHistory = histMap.values.toList(),
+                preferences = mergedPrefs,
+                trustLists = mergedTrust,
+            )
+        }
+        pruneOrphanPreviewFiles(merged.documents)
+        return merged
     }
 
     private fun buildSeedSnapshot(): VaultSnapshot {
@@ -666,6 +796,8 @@ internal fun serializeSnapshotJson(snap: VaultSnapshot): String {
             if (snap.preferences.pinHash != null) put("pinHash", snap.preferences.pinHash)
             put("onboardingDone", snap.preferences.onboardingDone)
             put("largeTextEnabled", snap.preferences.largeTextEnabled)
+            put("clipboardAutoCheckEnabled", snap.preferences.clipboardAutoCheckEnabled)
+            if (snap.preferences.preferredCurrency.isNotBlank()) put("preferredCurrency", snap.preferences.preferredCurrency)
         })
         root.put("trustLists", JSONObject().apply {
             put("allowlist", JSONArray(snap.trustLists.allowlist))
@@ -795,6 +927,8 @@ internal fun parseSnapshotJsonWithStats(raw: String): Pair<VaultSnapshot, Int> {
         pinHash = prefObj.optString("pinHash").takeIf { it.isNotEmpty() },
         onboardingDone = prefObj.optBoolean("onboardingDone", false),
         largeTextEnabled = prefObj.optBoolean("largeTextEnabled", false),
+        clipboardAutoCheckEnabled = prefObj.optBoolean("clipboardAutoCheckEnabled", false),
+        preferredCurrency = prefObj.optString("preferredCurrency", ""),
     )
 
     val trustObj = root.optJSONObject("trustLists") ?: JSONObject()

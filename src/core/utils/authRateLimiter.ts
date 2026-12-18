@@ -46,6 +46,7 @@ function readRecord(scope: string): StoredRateLimit {
 
 function writeRecord(scope: string, rec: StoredRateLimit): void {
   const key = `${STORAGE_PREFIX}${scope}`;
+  // Bounded by system-constant auth scopes (e.g. 'signin', 'reset'); never user-keyed.
   memoryFallback.set(key, rec);
   try {
     if (typeof localStorage !== 'undefined') {

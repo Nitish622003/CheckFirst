@@ -362,4 +362,32 @@ class SecurityFixesTest {
         assertEquals(1, preview.skippedCount)
         assertEquals(3, preview.documentCount)
     }
+
+    @Test
+    fun deferredIntentCapsTextAtFourThousandCharsAndExpiresAfterSevenDays() {
+        val nowMs = 1_700_000_000_000L
+        val hugeText = "A".repeat(6_000)
+        val payload = app.checkfirst.shield.ui.state.extractDeferredIntentPayload(
+            action = "android.intent.action.SEND",
+            dataUriString = null,
+            mimeType = "text/plain",
+            extraText = hugeText,
+            streamUriString = null,
+            gatekeeperToken = "tok-1",
+            nowMs = nowMs,
+        )
+        assertEquals(4_000, payload.text?.length)
+        assertTrue(app.checkfirst.shield.ui.state.isDeferredIntentValid(payload, nowMs + 6L * 86_400_000L))
+        assertFalse(app.checkfirst.shield.ui.state.isDeferredIntentValid(payload, nowMs + 8L * 86_400_000L))
+    }
+
+    @Test
+    fun threatFeedUrlValidatorRejectsCredentialsPortsAndNonHttps() {
+        assertTrue(app.checkfirst.shield.native.ThreatFeedSyncWorker.isSafeFeedUrl("https://cdn.example.com/threat-feed.json"))
+        assertTrue(app.checkfirst.shield.native.ThreatFeedSyncWorker.isSafeFeedUrl("https://cdn.example.com:443/threat-feed.json"))
+        assertFalse(app.checkfirst.shield.native.ThreatFeedSyncWorker.isSafeFeedUrl("http://cdn.example.com/feed.json"))
+        assertFalse(app.checkfirst.shield.native.ThreatFeedSyncWorker.isSafeFeedUrl("https://user:pass@cdn.example.com/feed.json"))
+        assertFalse(app.checkfirst.shield.native.ThreatFeedSyncWorker.isSafeFeedUrl("https://cdn.example.com:8443/feed.json"))
+        assertFalse(app.checkfirst.shield.native.ThreatFeedSyncWorker.isSafeFeedUrl("https://localhost/feed.json"))
+    }
 }

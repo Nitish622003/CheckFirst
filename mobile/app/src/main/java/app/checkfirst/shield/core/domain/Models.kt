@@ -513,6 +513,8 @@ data class AppPreferences(
     val pinHash: String? = null,
     val onboardingDone: Boolean = false,
     val largeTextEnabled: Boolean = false,
+    val clipboardAutoCheckEnabled: Boolean = false,
+    val preferredCurrency: String = "",
 )
 
 data class CountdownInfo(

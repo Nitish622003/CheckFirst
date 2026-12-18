@@ -36,8 +36,10 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -117,6 +119,10 @@ fun RadarScreen(
     onDeleteDeadlines: (Set<String>?) -> Unit,
     onShareFile: (String, String, String) -> Unit,
     onToast: (String) -> Unit,
+    onRolloverDeadline: (DeadlineRecord, String) -> Unit = { _, _ -> },
+    onSnoozeDeadline: (DeadlineRecord, Long) -> Unit = { _, _ -> },
+    onMarkDeadlinesDone: (Set<String>) -> Unit = {},
+    onOpenDocument: (String) -> Unit = {},
 ) {
     val p = LocalCheckFirstPalette.current
     val deadlines = remember(ui.snapshot?.deadlines) {
@@ -143,6 +149,19 @@ fun RadarScreen(
 
     var filter by remember { mutableStateOf(RadarFilter.ALL) }
     var selectedItem by remember { mutableStateOf<DeadlineRecord?>(null) }
+    var selectMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var rolloverCandidate by remember { mutableStateOf<DeadlineRecord?>(null) }
+
+    fun handleToggleDone(dl: DeadlineRecord) {
+        if (dl.status != DeadlineStatus.DONE && dl.billingCycle != BillingCycle.ONCE &&
+            Formatters.nextBillingDue(dl.dueAtUtc, dl.billingCycle) != null
+        ) {
+            rolloverCandidate = dl
+        } else {
+            onToggleDone(dl)
+        }
+    }
 
     val filtered = remember(deadlines, filter) {
         deadlines
@@ -214,13 +233,39 @@ fun RadarScreen(
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("${filtered.size} reminders", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
-                if (deadlines.isNotEmpty()) {
-                    ConfirmClearAction(
-                        label = "Clear All",
-                        dialogTitle = "Clear All Reminders?",
-                        dialogMessage = "This removes all active and completed Radar deadlines.",
-                        onConfirm = { onDeleteDeadlines(null) },
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (selectMode && selectedIds.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                onMarkDeadlinesDone(selectedIds)
+                                selectedIds = emptySet()
+                                selectMode = false
+                            },
+                        ) { Text("Done (${selectedIds.size})") }
+                        TextButton(
+                            onClick = {
+                                onDeleteDeadlines(selectedIds)
+                                selectedIds = emptySet()
+                                selectMode = false
+                            },
+                        ) { Text("Delete (${selectedIds.size})", color = p.dangerFg) }
+                    }
+                    if (filtered.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                selectMode = !selectMode
+                                if (!selectMode) selectedIds = emptySet()
+                            },
+                        ) { Text(if (selectMode) "Cancel" else "Select") }
+                    }
+                    if (!selectMode && deadlines.isNotEmpty()) {
+                        ConfirmClearAction(
+                            label = "Clear All",
+                            dialogTitle = "Clear All Reminders?",
+                            dialogMessage = "This removes all active and completed Radar deadlines.",
+                            onConfirm = { onDeleteDeadlines(null) },
+                        )
+                    }
                 }
             }
         }
@@ -270,6 +315,7 @@ fun RadarScreen(
                             }
                             val countdownText = if (done) "Done" else cd.label
                             val subtitleText = "${item.merchant ?: item.deadlineType.label} · ${Formatters.formatShortDate(item.dueAtUtc)}"
+                            val isSelected = item.id in selectedIds
                             ListRow(
                                 icon = typeIcon,
                                 iconContainerColor = if (done) p.subtle else pillBg,
@@ -278,38 +324,53 @@ fun RadarScreen(
                                 subtitle = subtitleText,
                                 titleColor = if (done) p.textMuted else p.textMain,
                                 titleTextDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
-                                onClick = { selectedItem = item },
+                                onClick = {
+                                    if (selectMode) {
+                                        selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                    } else {
+                                        selectedItem = item
+                                    }
+                                },
                                 trailing = {
-                                    Column(
-                                        horizontalAlignment = Alignment.End,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Surface(shape = RoundedCornerShape(999.dp), color = pillBg) {
-                                            Text(
-                                                countdownText,
-                                                color = pillFg,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            )
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            item.amountMinor?.let { amt ->
-                                                MoneyText(
-                                                    text = Formatters.formatMinorCurrency(amt, item.currency),
-                                                    fontSize = 13,
+                                    if (selectMode) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = { checked ->
+                                                selectedIds = if (checked) selectedIds + item.id else selectedIds - item.id
+                                            },
+                                        )
+                                    } else {
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Surface(shape = RoundedCornerShape(999.dp), color = pillBg) {
+                                                Text(
+                                                    countdownText,
+                                                    color = pillFg,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                 )
                                             }
-                                            IconButton(
-                                                onClick = { onToggleDone(item) },
-                                                modifier = Modifier.size(36.dp),
-                                            ) {
-                                                Icon(
-                                                    if (done) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline,
-                                                    contentDescription = if (done) "Reopen ${item.title}" else "Mark ${item.title} done",
-                                                    tint = if (done) p.safeFg else p.accent,
-                                                    modifier = Modifier.size(22.dp),
-                                                )
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                item.amountMinor?.let { amt ->
+                                                    MoneyText(
+                                                        text = Formatters.formatMinorCurrency(amt, item.currency),
+                                                        fontSize = 13,
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { handleToggleDone(item) },
+                                                    modifier = Modifier.size(36.dp),
+                                                ) {
+                                                    Icon(
+                                                        if (done) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline,
+                                                        contentDescription = if (done) "Reopen ${item.title}" else "Mark ${item.title} done",
+                                                        tint = if (done) p.safeFg else p.accent,
+                                                        modifier = Modifier.size(22.dp),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -340,7 +401,11 @@ fun RadarScreen(
             deadline = current,
             onDismiss = { selectedItem = null },
             onToggleDone = {
-                onToggleDone(current)
+                selectedItem = null
+                handleToggleDone(current)
+            },
+            onSnooze = { days ->
+                onSnoozeDeadline(current, days)
                 selectedItem = null
             },
             onSaveUpdated = { updated ->
@@ -353,6 +418,38 @@ fun RadarScreen(
             },
             onShareIcs = { name, mime, content -> onShareFile(name, mime, content) },
             onToast = onToast,
+            onOpenDocument = { docId ->
+                selectedItem = null
+                onOpenDocument(docId)
+            },
+        )
+    }
+
+    rolloverCandidate?.let { dl ->
+        val nextDue = Formatters.nextBillingDue(dl.dueAtUtc, dl.billingCycle)
+        AlertDialog(
+            onDismissRequest = { rolloverCandidate = null },
+            title = { Text("Schedule next cycle?") },
+            text = {
+                val nextText = nextDue?.let { Formatters.formatShortDate(it) } ?: "next cycle"
+                Text("\"${dl.title}\" repeats ${dl.billingCycle.name.lowercase()}. Schedule the next reminder for $nextText, or mark it done without repeating?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (nextDue != null) onRolloverDeadline(dl, nextDue) else onToggleDone(dl)
+                        rolloverCandidate = null
+                    },
+                ) { Text("Done — schedule next") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onToggleDone(dl)
+                        rolloverCandidate = null
+                    },
+                ) { Text("Mark done (stop)") }
+            },
         )
     }
 }
@@ -439,10 +536,12 @@ private fun DeadlineDetailBottomSheet(
     deadline: DeadlineRecord,
     onDismiss: () -> Unit,
     onToggleDone: () -> Unit,
+    onSnooze: (Long) -> Unit = {},
     onSaveUpdated: (DeadlineRecord) -> Unit,
     onDelete: () -> Unit,
     onShareIcs: (String, String, String) -> Unit,
     onToast: (String) -> Unit,
+    onOpenDocument: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -496,6 +595,31 @@ private fun DeadlineDetailBottomSheet(
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Send", fontSize = 12.sp)
+                    }
+                }
+                if (deadline.status == DeadlineStatus.ACTIVE) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Snooze:", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                        listOf(1L to "+1d", 3L to "+3d", 7L to "+7d").forEach { (days, label) ->
+                            OutlinedButton(
+                                onClick = { onSnooze(days) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(label, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                if (!deadline.documentId.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = { onOpenDocument(deadline.documentId) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Open Source Document in Vault", fontSize = 12.sp)
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -42,6 +42,14 @@ data class DuplicateCluster(
     val amountMinor: Long?,
 )
 
+/** Per-currency lifetime total for one currency present in the Vault. */
+data class CurrencyTotal(
+    val currency: String,
+    val totalMinor: Long,
+    val docCount: Int,
+    val isPrimary: Boolean = false,
+)
+
 /** One insight with its evidence, so numbers are never unexplained. */
 data class InsightItem(
     val title: String,
@@ -71,6 +79,7 @@ data class InsightsSummary(
     val scamExposurePct: Int = 0,
     val duplicateClusters: List<DuplicateCluster> = emptyList(),
     val weeklyHealthSummary: String = "",
+    val currencyTotals: List<CurrencyTotal> = emptyList(),
 )
 
 data class MerchantShare(
@@ -117,6 +126,26 @@ object InsightsEngine {
         val primaryCurrency = currencyCounts.maxByOrNull { it.value }?.key ?: "INR"
 
         val paidDocs = liveDocs.filter { it.currency == primaryCurrency && (it.amountMinor ?: 0L) > 0L }
+
+        // Global-market money correctness: lifetime totals stay grouped by
+        // currency (never summed across currencies); primary first, then
+        // largest total, then code — deterministic for snapshot tests/UI.
+        val currencyTotals = liveDocs
+            .filter { (it.amountMinor ?: 0L) > 0L }
+            .groupBy { it.currency.uppercase(Locale.ENGLISH) }
+            .map { (code, docs) ->
+                CurrencyTotal(
+                    currency = code,
+                    totalMinor = docs.sumOf { it.amountMinor ?: 0L },
+                    docCount = docs.size,
+                    isPrimary = code == primaryCurrency.uppercase(Locale.ENGLISH),
+                )
+            }
+            .sortedWith(
+                compareByDescending<CurrencyTotal> { it.isPrimary }
+                    .thenByDescending { it.totalMinor }
+                    .thenBy { it.currency },
+            )
         val nowYm = YearMonth.from(Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC))
         val months = (5 downTo 0).map { nowYm.minusMonths(it.toLong()) }
 
@@ -307,6 +336,7 @@ object InsightsEngine {
             scamExposurePct = scamExposurePct,
             duplicateClusters = duplicateClusters,
             weeklyHealthSummary = weeklyHealthSummary,
+            currencyTotals = currencyTotals,
         )
     }
 

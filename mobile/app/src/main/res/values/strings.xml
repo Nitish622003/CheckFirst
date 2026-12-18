@@ -15,4 +15,11 @@
     <string name="shortcut_check_link_short">Check Link</string>
     <string name="shortcut_check_link_long">Inspect copied link or SMS</string>
     <string name="widget_radar_description">Shows upcoming Expiry Radar deadlines and Shield status (counts-only when PIN locked).</string>
+    <string name="widget_radar_title">Expiry Radar</string>
+    <string name="widget_shield_ready">Shield Ready</string>
+    <string name="widget_tap_to_view">Tap to view deadlines</string>
+    <string name="clipboard_auto_check_title">Check clipboard when I open Check</string>
+    <string name="clipboard_auto_check_subtitle">Off by default · reads clipboard only on Check tab open</string>
+    <string name="deleted_items_title">Deleted Items</string>
+    <string name="weekly_health_title">Weekly Vault Health</string>
 </resources>

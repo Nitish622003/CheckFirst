@@ -266,9 +266,12 @@ private fun CheckFirstRootScreen(
             vm.showMessage("DNS Shield Active")
         }
     }
+    var pendingExportDocIds by remember { mutableStateOf<Set<String>?>(null) }
     val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val selectedIds = pendingExportDocIds
+        pendingExportDocIds = null
         if (uri != null) {
-            vm.exportBackupToUri(uri)
+            vm.exportBackupToUri(uri, selectedIds)
         } else {
             vm.setTransientBackupPassphrase("")
         }
@@ -688,6 +691,7 @@ private fun CheckFirstRootScreen(
                             onSetPin = vm::setAppPin,
                             onToggleBiometric = vm::setBiometricEnabled,
                             onExportBackup = { pass ->
+                                pendingExportDocIds = null
                                 vm.setTransientBackupPassphrase(pass)
                                 exportBackupLauncher.launch("checkfirst_vault.vaultbak")
                             },
@@ -715,6 +719,9 @@ private fun CheckFirstRootScreen(
                             onClearDocuments = { vm.deleteDocuments(null) },
                             onClearDeadlines = { vm.deleteDeadlines(null) },
                             onClearCorrections = vm::clearLearnedCorrections,
+                            onRestoreTrash = vm::restoreTrashedItems,
+                            onPurgeTrash = vm::purgeTrash,
+                            onSetPreferredCurrency = vm::setPreferredCurrency,
                         )
                     } else {
                         when (targetTab) {
@@ -760,6 +767,10 @@ private fun CheckFirstRootScreen(
                                 onDeleteDeadlines = vm::deleteDeadlines,
                                 onShareFile = vm::shareCacheFile,
                                 onToast = vm::showMessage,
+                                onRolloverDeadline = vm::rolloverDeadline,
+                                onSnoozeDeadline = vm::snoozeDeadline,
+                                onMarkDeadlinesDone = vm::markDeadlinesDone,
+                                onOpenDocument = vm::openVaultDocument,
                             )
 
                             MainTab.GUARD -> GuardScreen(
@@ -785,6 +796,7 @@ private fun CheckFirstRootScreen(
                                 onExportDiagnostics = { text ->
                                     vm.shareCacheFile("checkfirst_diagnostics.txt", "text/plain", text)
                                 },
+                                onToggleClipboardAutoCheck = vm::setClipboardAutoCheckEnabled,
                             )
 
                             MainTab.VAULT -> VaultScreen(
@@ -800,6 +812,19 @@ private fun CheckFirstRootScreen(
                                 onClearHistory = { vm.clearCheckHistory(null) },
                                 onRecordSearchQuery = vm::recordVaultSearchQuery,
                                 onClearRecentQueries = vm::clearVaultRecentQueries,
+                                onCycleSortMode = vm::cycleVaultSortMode,
+                                onRemoveOlderDuplicate = vm::removeOlderDuplicate,
+                                onDismissDuplicate = vm::dismissDuplicateCluster,
+                                onExportBackupIds = { pass, ids ->
+                                    pendingExportDocIds = ids
+                                    vm.setTransientBackupPassphrase(pass)
+                                    exportBackupLauncher.launch("checkfirst_filtered.vaultbak")
+                                },
+                                onSavePreset = vm::saveVaultPreset,
+                                onApplyPreset = vm::applyVaultPreset,
+                                onDeletePreset = vm::deleteVaultPreset,
+                                initialOpenDocId = ui.pendingOpenVaultDocId,
+                                onConsumeOpenDocId = vm::consumePendingOpenVaultDocId,
                             )
                         }
                     }
@@ -876,15 +901,22 @@ private fun CheckFirstRootScreen(
                         )
                     }
                     Text(
-                        "Restoring will replace your current local Vault.",
+                        "Merge combines by newest timestamp; Replace overwrites your current local Vault.",
                         style = MaterialTheme.typography.bodySmall,
                         color = p.textMuted,
                     )
                 }
             },
             confirmButton = {
-                androidx.compose.material3.Button(onClick = vm::confirmPendingRestore) {
-                    Text("Restore Now")
+                androidx.compose.foundation.layout.Row(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                ) {
+                    androidx.compose.material3.OutlinedButton(onClick = { vm.confirmPendingRestore(mergeWithExisting = true) }) {
+                        Text("Merge")
+                    }
+                    androidx.compose.material3.Button(onClick = { vm.confirmPendingRestore(mergeWithExisting = false) }) {
+                        Text("Replace All")
+                    }
                 }
             },
             dismissButton = {

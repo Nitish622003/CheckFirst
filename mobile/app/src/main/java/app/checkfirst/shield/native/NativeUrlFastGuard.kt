@@ -638,6 +638,37 @@ object NativeUrlFastGuard {
         }
     }
 
+    /**
+     * Atomic match-and-pop (Audit #5 B3): pops index 0 ONLY if its identity matches
+     * [expected], preventing a concurrent append from shifting/losing the wrong item.
+     */
+    fun popFirstIfMatches(context: Context, expected: AutoCapturedItem): Boolean {
+        synchronized(QUEUE_LOCK) {
+            val p = prefs(context)
+            val decode = decodeAutoQueue(context, p, p.getString(KEY_AUTO_QUEUE, null))
+            if (decode.corrupt) return false
+            val arr = pruneStaleQueue(
+                runCatching { JSONArray(decode.json) }.getOrNull() ?: return false,
+                System.currentTimeMillis(),
+            )
+            if (arr.length() == 0) return false
+            val head = arr.optJSONObject(0) ?: return false
+            val matches = head.optLong("createdAtMs", -1L) == expected.createdAtMs &&
+                head.optString("kind") == expected.kind &&
+                head.optString("title") == expected.title
+            if (!matches) return false
+            val rest = JSONArray()
+            for (i in 1 until arr.length()) rest.put(arr.get(i))
+            if (rest.length() == 0) {
+                p.edit().putString(KEY_AUTO_QUEUE, "[]").apply()
+            } else {
+                val sealed = runCatching { KeystoreEnvelope.seal(rest.toString()) }.getOrNull() ?: return false
+                p.edit().putString(KEY_AUTO_QUEUE, sealed).apply()
+            }
+            return true
+        }
+    }
+
     fun drainAutoCaptureItems(context: Context): List<AutoCapturedItem> {
         val decode = synchronized(QUEUE_LOCK) {
             val p = prefs(context)

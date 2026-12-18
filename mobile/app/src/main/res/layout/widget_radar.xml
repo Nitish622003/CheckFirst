@@ -20,7 +20,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Expiry Radar"
+            android:text="@string/widget_radar_title"
             android:textColor="#FFF1F5F9"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -32,7 +32,7 @@
             android:background="#2238BDF8"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
-            android:text="Shield Ready"
+            android:text="@string/widget_shield_ready"
             android:textColor="#FF7DD3FC"
             android:textSize="10sp"
             android:textStyle="bold" />
@@ -45,7 +45,7 @@
         android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="Tap to view deadlines"
+        android:text="@string/widget_tap_to_view"
         android:textColor="#FF94A3B8"
         android:textSize="11sp" />
 

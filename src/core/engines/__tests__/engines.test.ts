@@ -889,4 +889,36 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     expect(cosineSimilarity([2, 0, 0], [5, 0, 0])).toBeCloseTo(1, 5);
     expect(cosineSimilarity([1, 0], [0, 1])).toBeCloseTo(0, 5);
   });
+
+  it('fails closed in memory without plaintext IDB writes when deviceKey is null, and keeps detectCheckKind parity with Kotlin', async () => {
+    // P2.8: LocalVaultAdapter without deviceKey blocks plaintext IDB writes and flags unencryptedStorageFallback
+    const adapter = new LocalVaultAdapter();
+    let wroteToIdb = false;
+    (adapter as unknown as { db: unknown }).db = {
+      transaction: () => {
+        wroteToIdb = true;
+        throw new Error('Must not open IDB transaction when deviceKey is null');
+      },
+    };
+    await adapter.saveCheckHistory({
+      id: 'chk-mem-1',
+      kind: 'scam',
+      riskLevel: 'high',
+      score: 85,
+      headline: 'Test',
+      summary: 'Test',
+      snippet: 'Test',
+      analyzedAtUtc: '2026-12-01T00:00:00Z',
+    });
+    expect(wroteToIdb).toBe(false);
+    expect(adapter.isUnencryptedStorageFallback()).toBe(true);
+
+    // C4: 6-prompt Kotlin/TS detectCheckKind cross-parity
+    expect(detectCheckKind('URGENT: Your HDFC account is blocked! Verify KYC at http://hdfc-kyc.xyz')).toBe('scam');
+    expect(detectCheckKind('Metro Mart Tax Invoice #4412\nMilk 60.00\nBread 40.00\nGrand Total Rs 100.00')).toBe('bill_math');
+    expect(detectCheckKind('Residential Lease Agreement\nBy signing this agreement you agree to auto-renew unless cancelled with 30 days written notice. Arbitration clause governs disputes.')).toBe('fine_print');
+    expect(detectCheckKind('Paid Rs 250 to tea stall via UPI')).toBe('scam');
+    expect(detectCheckKind('IRCTC E-Ticket PNR 482-9104821 Coach C4 Seat 32 Departure 06:10 AM')).toBe('scam');
+    expect(detectCheckKind('Dr. Sharma Rx Prescription\nTablet Paracetamol 650 mg twice daily for 5 days, refill in 5 days')).toBe('care');
+  });
 });

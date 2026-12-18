@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +88,8 @@ private data class DonutSlice(
 fun InsightsScreen(
     ui: CheckFirstUiState,
     onDismiss: () -> Unit,
+    onRemoveOlderDuplicate: (String, String) -> Unit = { _, _ -> },
+    onDismissDuplicate: (String, String) -> Unit = { _, _ -> },
 ) {
     val p = LocalCheckFirstPalette.current
     val snap = ui.snapshot
@@ -110,7 +113,12 @@ fun InsightsScreen(
                 subtitle = "Scan a bill, ticket or message, then return here. Insights are computed locally from your encrypted Vault — nothing leaves the device.",
             )
         } else {
-            InsightsBody(summary = summary)
+            InsightsBody(
+                summary = summary,
+                dismissedDuplicateKeys = ui.dismissedDuplicateKeys,
+                onRemoveOlderDuplicate = onRemoveOlderDuplicate,
+                onDismissDuplicate = onDismissDuplicate,
+            )
             Text(
                 "How to read this: charts use documents in ${summary.primaryCurrency}. Forecast blends current-month burn rate (55%) with your 3-month rolling baseline (45%). Outliers flag bills ≥ 1.6σ above your mean.",
                 style = MaterialTheme.typography.bodySmall,
@@ -121,7 +129,12 @@ fun InsightsScreen(
 }
 
 @Composable
-private fun InsightsBody(summary: InsightsSummary) {
+private fun InsightsBody(
+    summary: InsightsSummary,
+    dismissedDuplicateKeys: Set<String> = emptySet(),
+    onRemoveOlderDuplicate: (String, String) -> Unit = { _, _ -> },
+    onDismissDuplicate: (String, String) -> Unit = { _, _ -> },
+) {
     val p = LocalCheckFirstPalette.current
     val sixMonthTotal = summary.monthlyTrend.sumOf { it.totalMinor }
     val chartColors = remember(p) {
@@ -220,6 +233,63 @@ private fun InsightsBody(summary: InsightsSummary) {
                     color = p.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    // 1b. Global vaults: lifetime totals grouped by currency (never mixed).
+    // Shown only when the Vault actually spans multiple currencies.
+    if (summary.currencyTotals.size > 1) {
+        SectionLabel("Lifetime totals by currency")
+        AppCard {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                summary.currencyTotals.forEachIndexed { idx, total ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(chartColors[idx % chartColors.size]),
+                            )
+                            Column {
+                                Text(
+                                    text = total.currency + if (total.isPrimary) " · primary" else "",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = p.textMain,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = "${total.docCount} paid doc(s)",
+                                    fontSize = 11.sp,
+                                    color = p.textMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        MoneyText(
+                            text = Formatters.formatMinorCurrency(total.totalMinor, total.currency),
+                            fontSize = 14,
+                        )
+                    }
+                    if (idx < summary.currencyTotals.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(p.subtle),
+                        )
+                    }
+                }
+                Text(
+                    text = "Evidence: live Vault documents grouped by currency; amounts are never summed across currencies.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.textMuted,
                 )
             }
         }
@@ -392,10 +462,15 @@ private fun InsightsBody(summary: InsightsSummary) {
     }
 
     // 6b. Neural Near-Duplicate Receipt/Bill Clusters
-    if (summary.duplicateClusters.isNotEmpty()) {
+    val visibleDuplicates = remember(summary.duplicateClusters, dismissedDuplicateKeys) {
+        summary.duplicateClusters.filterNot { dup ->
+            listOf(dup.firstDocId, dup.secondDocId).sorted().joinToString("|") in dismissedDuplicateKeys
+        }
+    }
+    if (visibleDuplicates.isNotEmpty()) {
         SectionLabel("Possible duplicate scans (Neural)")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            summary.duplicateClusters.forEach { dup ->
+            visibleDuplicates.forEach { dup ->
                 AppCard(containerColor = p.subtle) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -420,6 +495,17 @@ private fun InsightsBody(summary: InsightsSummary) {
                             style = MaterialTheme.typography.bodySmall,
                             color = p.textMuted,
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        ) {
+                            TextButton(onClick = { onDismissDuplicate(dup.firstDocId, dup.secondDocId) }) {
+                                Text("Keep both")
+                            }
+                            TextButton(onClick = { onRemoveOlderDuplicate(dup.firstDocId, dup.secondDocId) }) {
+                                Text("Remove older", color = p.dangerFg)
+                            }
+                        }
                     }
                 }
             }

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,8 +89,10 @@ import app.checkfirst.shield.core.domain.DocType
 import app.checkfirst.shield.core.domain.DocumentRecord
 import app.checkfirst.shield.core.domain.SpendPulseSummary
 import app.checkfirst.shield.core.engines.ActionDraftEngine
+import app.checkfirst.shield.core.engines.CsvExportEngine
 import app.checkfirst.shield.core.engines.SpendPulseEngine
 import app.checkfirst.shield.core.engines.VaultSearchEngine
+import app.checkfirst.shield.core.engines.VaultSortEngine
 import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.ui.components.AppCard
@@ -109,6 +112,9 @@ import app.checkfirst.shield.ui.components.cfButton
 import app.checkfirst.shield.ui.components.pressScale
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import app.checkfirst.shield.ui.state.CheckFirstUiState
+import app.checkfirst.shield.ui.state.SavedVaultPreset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.checkfirst.shield.ui.theme.CheckFirstMonoFont
 import app.checkfirst.shield.ui.theme.LocalCheckFirstPalette
 import coil3.compose.AsyncImage
@@ -138,6 +144,15 @@ fun VaultScreen(
     onClearHistory: () -> Unit,
     onRecordSearchQuery: (String) -> Unit = {},
     onClearRecentQueries: () -> Unit = {},
+    onCycleSortMode: () -> Unit = {},
+    onRemoveOlderDuplicate: (String, String) -> Unit = { _, _ -> },
+    onDismissDuplicate: (String, String) -> Unit = { _, _ -> },
+    onExportBackupIds: (String, Set<String>) -> Unit = { _, _ -> },
+    onSavePreset: (String) -> Unit = {},
+    onApplyPreset: (SavedVaultPreset) -> Unit = {},
+    onDeletePreset: (String) -> Unit = {},
+    initialOpenDocId: String? = null,
+    onConsumeOpenDocId: () -> Unit = {},
 ) {
     val p = LocalCheckFirstPalette.current
     val allDocs = ui.snapshot?.documents.orEmpty()
@@ -146,16 +161,23 @@ fun VaultScreen(
         ui.snapshot?.checkHistory?.filter { it.deletedAtUtc == null }.orEmpty()
     }
 
-    val searchResults = remember(allDocs, ui.vaultQuery, ui.vaultFilter, ui.vaultPinnedOnly) {
+    val searchResults = remember(allDocs, ui.vaultQuery, ui.vaultFilter, ui.vaultPinnedOnly, ui.vaultSortMode) {
         val qTrim = ui.vaultQuery.trim()
         val qVec = if (qTrim.length >= 2) app.checkfirst.shield.core.engines.NeuralHybridEngine.embedText(qTrim) else null
-        VaultSearchEngine.search(
+        val ranked = VaultSearchEngine.search(
             documents = allDocs,
             query = ui.vaultQuery,
             filterType = ui.vaultFilter,
             pinnedOnly = ui.vaultPinnedOnly,
             queryEmbedding = qVec,
         )
+        if (qTrim.isBlank()) {
+            val sortedDocs = VaultSortEngine.sort(ranked.map { it.document }, ui.vaultSortMode)
+            val scoreById = ranked.associate { it.document.id to it.score }
+            sortedDocs.map { doc -> app.checkfirst.shield.core.domain.ScoredDocument(doc, scoreById[doc.id] ?: 0.0) }
+        } else {
+            ranked
+        }
     }
     val spendPulse = remember(allDocs, allDeadlines) {
         SpendPulseEngine.compute(allDocs, allDeadlines)
@@ -166,6 +188,33 @@ fun VaultScreen(
     val selectedIds = remember { mutableStateListOf<String>() }
     var activeDoc by remember { mutableStateOf<DocumentRecord?>(null) }
     var showPulseSheet by rememberSaveable { mutableStateOf(false) }
+    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetNameDraft by remember { mutableStateOf("") }
+    var exportFilterIds by remember { mutableStateOf<Set<String>?>(null) }
+    var exportPassDraft by remember { mutableStateOf("") }
+
+    LaunchedEffect(initialOpenDocId, allDocs) {
+        if (initialOpenDocId != null) {
+            allDocs.firstOrNull { it.id == initialOpenDocId && it.deletedAtUtc == null }?.let {
+                activeDoc = it
+            }
+            onConsumeOpenDocId()
+        }
+    }
+
+    val availableTags = remember(allDocs) {
+        allDocs.filter { it.deletedAtUtc == null }
+            .flatMap { it.tags }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+            .take(16)
+    }
+    val displayResults = remember(searchResults, selectedTag) {
+        if (selectedTag == null) searchResults else searchResults.filter { selectedTag in it.document.tags }
+    }
 
     val filterChoices: List<Pair<DocType?, String>> = listOf(
         null to "All",
@@ -261,6 +310,54 @@ fun VaultScreen(
                     selected = showHistoryLog,
                     onClick = { showHistoryLog = !showHistoryLog },
                 )
+                CfChip(
+                    label = "Sort: ${ui.vaultSortMode.label}",
+                    selected = false,
+                    onClick = { showHistoryLog = false; onCycleSortMode() },
+                )
+                CfChip(
+                    label = "+ Save Filter",
+                    selected = false,
+                    onClick = { showSavePresetDialog = true },
+                )
+            }
+        }
+
+        if (availableTags.isNotEmpty() && !showHistoryLog) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Tags:", fontSize = 11.sp, color = p.textMuted)
+                    availableTags.forEach { tag ->
+                        CfChip(
+                            label = "#$tag",
+                            selected = selectedTag == tag,
+                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (ui.savedVaultPresets.isNotEmpty() && !showHistoryLog) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Saved:", fontSize = 11.sp, color = p.textMuted)
+                    ui.savedVaultPresets.forEach { preset ->
+                        CfChip(
+                            label = preset.name,
+                            selected = ui.vaultQuery == preset.query && ui.vaultFilter == preset.filter && ui.vaultPinnedOnly == preset.pinnedOnly && ui.vaultSortMode == preset.sortMode,
+                            onClick = { onApplyPreset(preset) },
+                        )
+                    }
+                }
             }
         }
 
@@ -331,6 +428,21 @@ fun VaultScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text("Claim Packet", fontSize = 12.sp)
                                 }
+                                OutlinedButton(
+                                    enabled = activeSelectedIds.isNotEmpty(),
+                                    onClick = {
+                                        val chosen = allDocs.filter { it.id in activeSelectedIds }
+                                        onShareFile(
+                                            "checkfirst_vault.csv",
+                                            "text/csv",
+                                            CsvExportEngine.buildCsv(chosen),
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("CSV", fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -339,19 +451,29 @@ fun VaultScreen(
 
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("${searchResults.size} items", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
-                    if (allDocs.any { it.deletedAtUtc == null }) {
-                        ConfirmClearAction(
-                            label = "Clear All",
-                            dialogTitle = "Clear All Vault Items?",
-                            dialogMessage = "All saved receipts, bills, contracts, and tickets will be removed.",
-                            onConfirm = { onDeleteDocuments(null) },
-                        )
+                    Text("${displayResults.size} items", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (displayResults.isNotEmpty()) {
+                            TextButton(onClick = {
+                                exportPassDraft = ""
+                                exportFilterIds = displayResults.map { it.document.id }.toSet()
+                            }) {
+                                Text("Export .vaultbak", fontSize = 12.sp)
+                            }
+                        }
+                        if (allDocs.any { it.deletedAtUtc == null }) {
+                            ConfirmClearAction(
+                                label = "Clear All",
+                                dialogTitle = "Clear All Vault Items?",
+                                dialogMessage = "All saved receipts, bills, contracts, and tickets will be removed.",
+                                onConfirm = { onDeleteDocuments(null) },
+                            )
+                        }
                     }
                 }
             }
 
-            if (searchResults.isEmpty()) {
+            if (displayResults.isEmpty()) {
                 item {
                     EmptyState(
                         icon = Icons.Rounded.FolderOpen,
@@ -363,7 +485,7 @@ fun VaultScreen(
                 item {
                     GroupedCard {
                         Column {
-                            searchResults.forEachIndexed { idx, scored ->
+                            displayResults.forEachIndexed { idx, scored ->
                                 val doc = scored.document
                                 val isChecked = doc.id in selectedIds
                                 val docIcon = when (doc.docType) {
@@ -422,7 +544,7 @@ fun VaultScreen(
                                         Text(metaText, fontSize = 12.sp, color = p.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                if (idx < searchResults.lastIndex) {
+                                if (idx < displayResults.lastIndex) {
                                     GroupDivider()
                                 }
                             }
@@ -498,7 +620,72 @@ fun VaultScreen(
 
     if (showPulseSheet) {
         // Full on-device analytics replaces the thin pulse-only sheet.
-        InsightsScreen(ui = ui, onDismiss = { showPulseSheet = false })
+        InsightsScreen(
+            ui = ui,
+            onDismiss = { showPulseSheet = false },
+            onRemoveOlderDuplicate = onRemoveOlderDuplicate,
+            onDismissDuplicate = onDismissDuplicate,
+        )
+    }
+
+    if (showSavePresetDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavePresetDialog = false },
+            title = { Text("Save Filter Preset") },
+            text = {
+                CfTextField(
+                    value = presetNameDraft,
+                    onValueChange = { presetNameDraft = it },
+                    label = { Text("Preset name (e.g. Q4 Receipts)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = presetNameDraft.trim().isNotEmpty(),
+                    onClick = {
+                        onSavePreset(presetNameDraft.trim())
+                        presetNameDraft = ""
+                        showSavePresetDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    exportFilterIds?.let { ids ->
+        AlertDialog(
+            onDismissRequest = { exportFilterIds = null },
+            title = { Text("Export ${ids.size} filtered item(s)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter an 8+ character passphrase to encrypt this filtered .vaultbak export.", style = MaterialTheme.typography.bodySmall)
+                    CfTextField(
+                        value = exportPassDraft,
+                        onValueChange = { exportPassDraft = it },
+                        label = { Text("Passphrase (8+ chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = exportPassDraft.length >= 8,
+                    onClick = {
+                        onExportBackupIds(exportPassDraft, ids)
+                        exportPassDraft = ""
+                        exportFilterIds = null
+                    },
+                ) { Text("Export") }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportFilterIds = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -543,6 +730,7 @@ private fun DocumentDetailBottomSheet(
     var title by remember(doc.id) { mutableStateOf(doc.title) }
     var merchant by remember(doc.id) { mutableStateOf(doc.merchant.orEmpty()) }
     var docType by remember(doc.id) { mutableStateOf(doc.docType) }
+    var tagsText by remember(doc.id) { mutableStateOf(doc.tags.joinToString(", ")) }
 
     SheetScaffold(
         onDismiss = onDismiss,
@@ -607,6 +795,7 @@ private fun DocumentDetailBottomSheet(
             } else {
                 CfTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
                 CfTextField(value = merchant, onValueChange = { merchant = it }, label = { Text("Merchant") }, modifier = Modifier.fillMaxWidth())
+                CfTextField(value = tagsText, onValueChange = { tagsText = it }, label = { Text("Tags (comma-separated)") }, modifier = Modifier.fillMaxWidth())
                 Text("Document Type", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -625,6 +814,7 @@ private fun DocumentDetailBottomSheet(
                                     title = title.trim().ifEmpty { doc.title },
                                     merchant = merchant.trim().ifEmpty { null },
                                     docType = docType,
+                                    tags = tagsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
                                     updatedAtUtc = Formatters.nowUtcIso(),
                                 ),
                             )

@@ -146,7 +146,13 @@ export async function safeUnshortenUrlViaEdge(rawUrl: string): Promise<EdgeUnsho
     throw new Error('Add VITE_EDGE_API_URL in .env pointing to your Cloudflare Worker to safely unshorten links.');
   }
   const base = EDGE_API_URL.replace(/\/$/, '');
-  const res = await fetch(`${base}/api/unshorten?url=${encodeURIComponent(rawUrl)}`);
-  const data = (await res.json()) as EdgeUnshortenResult;
-  return data;
+  const res = await fetch(`${base}/api/unshorten?url=${encodeURIComponent(rawUrl)}`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
+  const body = await readResponseTextBounded(res, 64 * 1024);
+  if (!body) {
+    throw new Error('Edge unshorten response exceeded 64 KB limit.');
+  }
+  return JSON.parse(body) as EdgeUnshortenResult;
 }

@@ -47,18 +47,23 @@ internal fun buildRadarWidgetState(
     dnsActive: Boolean,
     nowMs: Long = System.currentTimeMillis(),
 ): RadarWidgetState {
-    val active = if (!Capabilities.current().radarDeadlineReminders) {
-        emptyList()
-    } else {
-        deadlines
-            .filter { it.deletedAtUtc == null && it.status == DeadlineStatus.ACTIVE }
-            .sortedBy { Formatters.parseUtcMillis(it.dueAtUtc) ?: Long.MAX_VALUE }
+    val shieldLabel = if (dnsActive) "DNS On" else "Shield Ready"
+    if (!Capabilities.current().radarDeadlineReminders) {
+        return RadarWidgetState(
+            summaryLine = "Expiry Radar disabled",
+            shieldLabel = shieldLabel,
+            lines = listOf("Enable Expiry Radar in settings"),
+            isRedactedForPin = hasPin,
+        )
     }
+
+    val active = deadlines
+        .filter { it.deletedAtUtc == null && it.status == DeadlineStatus.ACTIVE }
+        .sortedBy { Formatters.parseUtcMillis(it.dueAtUtc) ?: Long.MAX_VALUE }
 
     val urgentCount = active.count { dl ->
         Formatters.formatCountdownLabel(dl.dueAtUtc, nowMs).urgent
     }
-    val shieldLabel = if (dnsActive) "DNS On" else "Shield Ready"
     val summary = when {
         active.isEmpty() -> "No upcoming deadlines"
         urgentCount > 0 -> "$urgentCount urgent · ${active.size} active"
@@ -130,8 +135,25 @@ class RadarAppWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: android.os.Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
     companion object {
         private const val DAILY_WORK_NAME = "checkfirst_radar_widget_daily"
+
+        private fun isCompactWidget(options: android.os.Bundle?): Boolean {
+            if (options == null) return false
+            val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)
+            val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180)
+            return minH < 95 || minW < 160
+        }
 
         private fun updateSingleWidget(
             context: Context,
@@ -139,18 +161,24 @@ class RadarAppWidgetProvider : AppWidgetProvider() {
             widgetId: Int,
             state: RadarWidgetState,
         ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_radar)
+            val compact = isCompactWidget(appWidgetManager.getAppWidgetOptions(widgetId))
+            val views = RemoteViews(
+                context.packageName,
+                if (compact) R.layout.widget_radar_small else R.layout.widget_radar,
+            )
             views.setTextViewText(R.id.widget_shield_badge, state.shieldLabel)
             views.setTextViewText(R.id.widget_summary, state.summaryLine)
 
-            val itemIds = intArrayOf(R.id.widget_item_1, R.id.widget_item_2, R.id.widget_item_3)
-            for (idx in itemIds.indices) {
-                val line = state.lines.getOrNull(idx)
-                if (line != null) {
-                    views.setViewVisibility(itemIds[idx], View.VISIBLE)
-                    views.setTextViewText(itemIds[idx], line)
-                } else {
-                    views.setViewVisibility(itemIds[idx], View.GONE)
+            if (!compact) {
+                val itemIds = intArrayOf(R.id.widget_item_1, R.id.widget_item_2, R.id.widget_item_3)
+                for (idx in itemIds.indices) {
+                    val line = state.lines.getOrNull(idx)
+                    if (line != null) {
+                        views.setViewVisibility(itemIds[idx], View.VISIBLE)
+                        views.setTextViewText(itemIds[idx], line)
+                    } else {
+                        views.setViewVisibility(itemIds[idx], View.GONE)
+                    }
                 }
             }
 

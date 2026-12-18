@@ -12,8 +12,9 @@
 
     <!-- Device-to-device cable/local transfer: allow ONLY non-secret UI
          preferences (theme/display prefs). All other domains (vault DB,
-         Keystore-sealed queues, files) are excluded automatically when
-         only checkfirst_ui_prefs.xml is included. -->
+         Keystore-sealed queues, checkfirst_shield_prefs.xml,
+         checkfirst_corrections.xml, checkfirst_vault_recents.xml, and files)
+         are excluded automatically when only checkfirst_ui_prefs.xml is included. -->
     <device-transfer>
         <include domain="sharedpref" path="checkfirst_ui_prefs.xml" />
     </device-transfer>

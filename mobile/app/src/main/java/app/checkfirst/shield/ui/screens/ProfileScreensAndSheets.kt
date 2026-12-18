@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.checkfirst.shield.core.domain.ThemeCatalog
 import app.checkfirst.shield.core.domain.ThemeId
+import app.checkfirst.shield.core.utils.Formatters
 import app.checkfirst.shield.native.MediaAndApkBridge
 import app.checkfirst.shield.native.NativeUrlFastGuard
 import app.checkfirst.shield.ui.components.CfIconTile
@@ -265,6 +266,9 @@ fun ProfileSettingsScreen(
     onClearDocuments: () -> Unit = {},
     onClearDeadlines: () -> Unit = {},
     onClearCorrections: () -> Unit = {},
+    onRestoreTrash: (List<String>, List<String>, List<String>) -> Unit = { _, _, _ -> },
+    onPurgeTrash: (Set<String>?, Set<String>?, Set<String>?) -> Unit = { _, _, _ -> },
+    onSetPreferredCurrency: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val p = LocalCheckFirstPalette.current
@@ -505,6 +509,107 @@ fun ProfileSettingsScreen(
                             ) {
                                 Text("Clear Learned Type Hints")
                             }
+                            val trashedDocs = remember(ui.snapshot?.documents) {
+                                ui.snapshot?.documents?.filter { it.deletedAtUtc != null }.orEmpty()
+                            }
+                            val trashedDeadlines = remember(ui.snapshot?.deadlines) {
+                                ui.snapshot?.deadlines?.filter { it.deletedAtUtc != null }.orEmpty()
+                            }
+                            val trashedHistory = remember(ui.snapshot?.checkHistory) {
+                                ui.snapshot?.checkHistory?.filter { it.deletedAtUtc != null }.orEmpty()
+                            }
+                            val trashedCount = trashedDocs.size + trashedDeadlines.size + trashedHistory.size
+                            var showTrashDialog by remember { mutableStateOf(false) }
+                            OutlinedButton(
+                                onClick = { showTrashDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Deleted Items ($trashedCount)")
+                            }
+                            if (showTrashDialog) {
+                                AlertDialog(
+                                    onDismissRequest = { showTrashDialog = false },
+                                    title = { Text("Deleted Items ($trashedCount)") },
+                                    text = {
+                                        if (trashedCount == 0) {
+                                            Text("Trash is empty. Cleared Vault, Radar, and Check items appear here until purged.")
+                                        } else {
+                                            Column(
+                                                modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                trashedDocs.forEach { d ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            "Doc: ${d.title}",
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                        )
+                                                        TextButton(onClick = { onRestoreTrash(listOf(d.id), emptyList(), emptyList()) }) {
+                                                            Text("Restore")
+                                                        }
+                                                    }
+                                                }
+                                                trashedDeadlines.forEach { dl ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            "Radar: ${dl.title}",
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                        )
+                                                        TextButton(onClick = { onRestoreTrash(emptyList(), listOf(dl.id), emptyList()) }) {
+                                                            Text("Restore")
+                                                        }
+                                                    }
+                                                }
+                                                trashedHistory.forEach { h ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            "Check: ${h.headline}",
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                        )
+                                                        TextButton(onClick = { onRestoreTrash(emptyList(), emptyList(), listOf(h.id)) }) {
+                                                            Text("Restore")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = { showTrashDialog = false }) { Text("Close") }
+                                    },
+                                    dismissButton = {
+                                        if (trashedCount > 0) {
+                                            TextButton(
+                                                onClick = {
+                                                    onPurgeTrash(null, null, null)
+                                                    showTrashDialog = false
+                                                },
+                                            ) { Text("Delete all forever", color = p.dangerFg) }
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -554,6 +659,11 @@ fun ProfileSettingsScreen(
                     GroupedCard {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("PBKDF2 AES-256-GCM .vaultbak", style = MaterialTheme.typography.titleMedium, color = p.textMain)
+                            Text(
+                                "Last backup: ${Formatters.relativeAgeLabel(ui.lastBackupAtIso)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (ui.lastBackupAtIso == null) p.warnFg else p.textMuted,
+                            )
                             CfTextField(
                                 value = backupPassphrase,
                                 onValueChange = { backupPassphrase = it },
@@ -630,6 +740,23 @@ fun ProfileSettingsScreen(
                                 checked = prefs?.largeTextEnabled ?: false,
                                 onCheckedChange = onToggleLargeText,
                             )
+                            GroupDivider()
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val activeCur = prefs?.preferredCurrency?.takeIf { it.isNotBlank() } ?: "Auto (${Formatters.defaultCurrencyForLocale()})"
+                                Text("Default Currency: $activeCur", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = p.textMain)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("" to "Auto", "INR" to "INR", "USD" to "USD", "EUR" to "EUR", "GBP" to "GBP", "JPY" to "JPY").forEach { (code, label) ->
+                                        val isSelected = (prefs?.preferredCurrency.orEmpty()) == code
+                                        TextButton(onClick = { onSetPreferredCurrency(code) }) {
+                                            Text(
+                                                label,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) p.accent else p.textMuted,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             GroupDivider()
                             SettingsNavRow(Icons.Rounded.Shield, "Protection & Shield", "DNS shield, Safe-Link Relay, Notification Guard, Screenshot Auto-Scan, Threat-Feed Sync") {
                                 onNavigateSub(ProfileSubView.PROTECTION)

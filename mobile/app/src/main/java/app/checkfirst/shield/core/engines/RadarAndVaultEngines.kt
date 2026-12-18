@@ -433,8 +433,6 @@ object ActionDraftEngine {
 object VaultSearchEngine {
     // Hoisted patterns (were Regex(...) compiled per keystroke: search runs
     // on every vaultQuery change via remember in VaultScreen).
-    private val LAST_WEEK_REGEX = Regex("""\blast\s+week\b""", RegexOption.IGNORE_CASE)
-    private val LAST_MONTH_REGEX = Regex("""\blast\s+month\b""", RegexOption.IGNORE_CASE)
     private val TOKEN_SPLIT_REGEX = Regex("""[^a-z0-9₹$]+""")
 
     private val SYNONYMS: Map<String, List<String>> = mapOf(
@@ -458,10 +456,10 @@ object VaultSearchEngine {
     )
 
     /**
-     * Searches Vault documents with lexical, synonym, type-hint, relative-date
-     * (`last week`/`last month`), and optional [queryEmbedding] cosine boost
-     * (using cached document embeddings). Note: full natural-date chrono parsing
-     * remains web-only.
+     * Searches Vault documents with lexical, synonym, type-hint, shared
+     * natural-date range (`NaturalDateQuery`: last week/month, past N months,
+     * this year, since/before ISO dates), and optional [queryEmbedding]
+     * cosine boost (using cached document embeddings).
      */
     fun search(
         documents: List<DocumentRecord>,
@@ -483,15 +481,13 @@ object VaultSearchEngine {
                 .map { ScoredDocument(it, 0.0) }
         }
 
-        val today = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).toLocalDate()
+        // Natural-date ranges ("last week", "past 3 months", "since 2026-01-01",
+        // "this year", ...) via the shared NaturalDateQuery core; the matched
+        // phrase is stripped so its words don't pollute token search.
+        val dateRange = app.checkfirst.shield.core.utils.NaturalDateQuery.parse(trimmed, nowMs)
         var cleaned = trimmed
-        var afterIso: String? = null
-        LAST_WEEK_REGEX.find(cleaned)?.let {
-            afterIso = today.minusDays(7).atStartOfDay().toInstant(ZoneOffset.UTC).toString()
-            cleaned = cleaned.replace(it.value, " ")
-        } ?: LAST_MONTH_REGEX.find(cleaned)?.let {
-            afterIso = today.minusDays(31).atStartOfDay().toInstant(ZoneOffset.UTC).toString()
-            cleaned = cleaned.replace(it.value, " ")
+        if (dateRange != null) {
+            cleaned = app.checkfirst.shield.core.utils.NaturalDateQuery.stripMatchedPhrase(trimmed, dateRange)
         }
 
         val inferredType = TYPE_HINTS.firstOrNull { it.second.containsMatchIn(cleaned) }?.first
@@ -503,9 +499,12 @@ object VaultSearchEngine {
 
         val scored = mutableListOf<ScoredDocument>()
         for (doc in base) {
-            val docDate = doc.docDateUtc ?: doc.createdAtUtc
-            val cutoff = afterIso
-            if (cutoff != null && docDate < cutoff) continue
+            val docDateIso = doc.docDateUtc ?: doc.createdAtUtc
+            if (dateRange != null) {
+                val docDate = Formatters.parseUtcMillis(docDateIso)
+                    ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate() }
+                if (docDate == null || !dateRange.includes(docDate)) continue
+            }
 
             val titleLow = doc.title.lowercase(Locale.ENGLISH)
             val merchLow = doc.merchant.orEmpty().lowercase(Locale.ENGLISH)
@@ -529,7 +528,7 @@ object VaultSearchEngine {
                 if (syn in titleLow) score += 4.0
                 if (containsIgnoreCase(rawText, syn)) score += 2.0
             }
-            if (rawTokens.isEmpty() && (inferredType != null || afterIso != null)) score += 1.0
+            if (rawTokens.isEmpty() && (inferredType != null || dateRange != null)) score += 1.0
             if (queryEmbedding != null && doc.embedding != null && doc.embedding.size == NeuralHybridEngine.EMBEDDING_DIM) {
                 val docVec = FloatArray(doc.embedding.size) { idx -> doc.embedding[idx].toFloat() }
                 val sim = NeuralHybridEngine.cosineSimilarity(queryEmbedding, docVec)
