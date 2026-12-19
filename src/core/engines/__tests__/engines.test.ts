@@ -965,5 +965,7 @@ describe('CheckFirst Hybrid ML + Neural-Ready + Shield Engines', () => {
     expect(qPast.afterDateUtc?.slice(0, 10)).toBe('2026-09-15');
     const qYear = parseVaultQuery('receipts this year', ref);
     expect(qYear.afterDateUtc).toBe('2026-01-01T00:00:00.000Z');
+    const qCur = parseVaultQuery('$25', ref);
+    expect(qCur.currencyFilter).toEqual({ currency: 'USD', amountMinor: 2500 });
   });
 });

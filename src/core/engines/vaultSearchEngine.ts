@@ -27,6 +27,7 @@ export interface ParsedVaultQuery {
   inferredType?: DocType;
   afterDateUtc?: string;
   beforeDateUtc?: string;
+  currencyFilter?: { currency: string; amountMinor: number };
 }
 
 export type VaultSortMode = 'newest' | 'oldest' | 'amount_desc' | 'merchant_asc';
@@ -76,6 +77,19 @@ export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedV
   let inferredType: DocType | undefined;
   let afterDateUtc: string | undefined;
   let beforeDateUtc: string | undefined;
+  let currencyFilter: { currency: string; amountMinor: number } | undefined;
+
+  const curMatch = cleaned.match(/([₹$€£¥₩])\s*(\d+(?:[.,]\d+)?)/);
+  if (curMatch) {
+    const symMap: Record<string, string> = { '₹': 'INR', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₩': 'KRW' };
+    const currency = symMap[curMatch[1]] ?? 'INR';
+    const scale = currency === 'JPY' || currency === 'KRW' ? 1 : 100;
+    const num = Number(curMatch[2].replace(/,/g, ''));
+    if (Number.isFinite(num) && num > 0) {
+      currencyFilter = { currency, amountMinor: Math.round(num * scale) };
+      cleaned = cleaned.replace(curMatch[0], ' ').trim();
+    }
+  }
 
   for (const hint of TYPE_HINTS) {
     if (hint.regex.test(cleaned)) {
@@ -114,7 +128,7 @@ export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedV
 
   const tokens = cleaned
     .toLowerCase()
-    .split(/[^a-z0-9₹$]+/i)
+    .split(/[^a-z0-9₹$€£¥₩]+/i)
     .filter((t) => t.length >= 2);
 
   const expandedSet = new Set<string>(tokens);
@@ -129,6 +143,7 @@ export function parseVaultQuery(rawQuery: string, refDate = new Date()): ParsedV
     inferredType,
     afterDateUtc,
     beforeDateUtc,
+    currencyFilter,
   };
 }
 
@@ -170,6 +185,11 @@ export function searchVaultDocuments(
 
     let lexicalScore = 0;
     if (parsed.inferredType && doc.docType === parsed.inferredType) lexicalScore += 4;
+    if (parsed.currencyFilter && doc.currency.toUpperCase() === parsed.currencyFilter.currency && typeof doc.amountMinor === 'number') {
+      const diff = Math.abs(doc.amountMinor - parsed.currencyFilter.amountMinor);
+      if (diff === 0) lexicalScore += 18;
+      else if (diff * 5 <= parsed.currencyFilter.amountMinor) lexicalScore += 8;
+    }
 
     for (const tok of parsed.tokens) {
       if (titleLow.includes(tok)) lexicalScore += 10;

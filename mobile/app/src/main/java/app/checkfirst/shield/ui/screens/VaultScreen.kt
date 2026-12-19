@@ -218,6 +218,17 @@ fun VaultScreen(
     val displayResults = remember(searchResults, selectedTag) {
         if (selectedTag == null) searchResults else searchResults.filter { selectedTag in it.document.tags }
     }
+    val topMerchants = remember(allDocs) {
+        allDocs.filter { it.deletedAtUtc == null }
+            .mapNotNull { it.merchant?.trim()?.takeIf { m -> m.length >= 2 } }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(6)
+            .map { it.key }
+    }
+    val isWide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
 
     val filterChoices: List<Pair<DocType?, String>> = listOf(
         null to "All",
@@ -228,7 +239,8 @@ fun VaultScreen(
         DocType.MESSAGE to "Messages",
     )
 
-    ScreenScaffold {
+    val renderVaultList: @Composable () -> Unit = {
+        ScreenScaffold {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 CfTextField(
@@ -339,6 +351,26 @@ fun VaultScreen(
                             label = "#$tag",
                             selected = selectedTag == tag,
                             onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (topMerchants.isNotEmpty() && !showHistoryLog) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Merchants:", fontSize = 11.sp, color = p.textMuted)
+                    topMerchants.forEach { m ->
+                        val active = ui.vaultQuery.equals(m, ignoreCase = true)
+                        CfChip(
+                            label = m,
+                            selected = active,
+                            onClick = { onQueryChange(if (active) "" else m) },
                         )
                     }
                 }
@@ -633,16 +665,69 @@ fun VaultScreen(
                 }
             }
         }
+        }
     }
 
-    activeDoc?.let { doc ->
-        DocumentDetailBottomSheet(
-            doc = doc,
-            onDismiss = { activeDoc = null },
-            onSave = { updated -> onSaveDocument(updated); activeDoc = null },
-            onDelete = { onDeleteDocuments(setOf(doc.id)); activeDoc = null },
-            onSendToCheck = { onSendToCheck(doc.rawText); activeDoc = null },
-        )
+    if (isWide) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f)) { renderVaultList() }
+            Box(modifier = Modifier.weight(0.85f).padding(16.dp)) {
+                val doc = activeDoc
+                if (doc == null) {
+                    EmptyState(
+                        icon = Icons.Rounded.FolderOpen,
+                        title = "Select a Vault item",
+                        subtitle = "Tap any receipt, bill, contract, or ticket on the left to inspect it here.",
+                    )
+                } else {
+                    AppCard {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(doc.title, style = MaterialTheme.typography.titleLarge, color = p.textMain)
+                            Text(
+                                "${doc.docType.label}${doc.merchant?.let { " · $it" }.orEmpty()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.textMuted,
+                            )
+                            doc.amountMinor?.let { amt ->
+                                MoneyText(text = Formatters.formatMinorCurrency(amt, doc.currency), fontSize = 18, color = p.accent)
+                            }
+                            Surface(shape = RoundedCornerShape(14.dp), color = p.subtle) {
+                                Text(doc.rawText, fontSize = 13.sp, color = p.textMain, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { onSaveDocument(doc.copy(pinned = !doc.pinned, updatedAtUtc = Formatters.nowUtcIso())) }) {
+                                    Text(if (doc.pinned) "Unpin" else "Pin")
+                                }
+                                Button(
+                                    onClick = { onSendToCheck(doc.rawText) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
+                                ) { Text("Analyze") }
+                                TextButton(onClick = { onDeleteDocuments(setOf(doc.id)); activeDoc = null }) {
+                                    Text("Delete", color = p.dangerFg)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        renderVaultList()
+    }
+
+    if (!isWide) {
+        activeDoc?.let { doc ->
+            DocumentDetailBottomSheet(
+                doc = doc,
+                onDismiss = { activeDoc = null },
+                onSave = { updated -> onSaveDocument(updated); activeDoc = null },
+                onDelete = { onDeleteDocuments(setOf(doc.id)); activeDoc = null },
+                onSendToCheck = { onSendToCheck(doc.rawText); activeDoc = null },
+            )
+        }
     }
 
     if (showPulseSheet) {

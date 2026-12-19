@@ -66,6 +66,23 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
   const [daysLeft, setDaysLeft] = useState('7');
   const [amountInput, setAmountInput] = useState('');
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
+  const [rolloverItem, setRolloverItem] = useState<DeadlineRecord | null>(null);
+
+  function computeNextCycleDue(dueAtUtc: string, c: BillingCycle): string {
+    const base = new Date(dueAtUtc);
+    const d = Number.isNaN(base.getTime()) ? new Date() : base;
+    if (c === 'yearly') d.setUTCFullYear(d.getUTCFullYear() + 1);
+    else d.setUTCMonth(d.getUTCMonth() + 1);
+    return d.toISOString();
+  }
+
+  async function snoozeDeadline(item: DeadlineRecord, days: number) {
+    const baseMs = Math.max(Date.parse(item.dueAtUtc) || Date.now(), Date.now());
+    const nextDue = new Date(baseMs + days * 86_400_000).toISOString();
+    await services.vault.saveDeadline({ ...item, dueAtUtc: nextDue, updatedAtUtc: nowUtc() });
+    await onRefresh();
+    onToast(`Snoozed +${days}d to ${formatShortDate(nextDue)}`);
+  }
 
   const activeItems = deadlines.filter((d) => d.status === 'active');
   const urgentCount = activeItems.filter((d) => formatCountdownLabel(d.dueAtUtc).urgent).length;
@@ -372,6 +389,51 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
       )}
 
       {/* DEADLINE LIST (CLEAN HAIRLINE-DIVIDED CONSUMER CARDS) */}
+      {rolloverItem && (
+        <div className="card-atelier p-3.5 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--accent)' }}>
+          <span className="text-xs">
+            <strong>{rolloverItem.title}</strong> repeats {rolloverItem.billingCycle}. Schedule next cycle?
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const target = rolloverItem;
+                setRolloverItem(null);
+                await services.vault.updateDeadlineStatus(target.id, 'done');
+                const nextDue = computeNextCycleDue(target.dueAtUtc, target.billingCycle);
+                await services.vault.saveDeadline({
+                  ...target,
+                  id: newId(),
+                  dueAtUtc: nextDue,
+                  status: 'active',
+                  createdAtUtc: nowUtc(),
+                  updatedAtUtc: nowUtc(),
+                });
+                await onRefresh();
+                onToast(`Scheduled next cycle for ${formatShortDate(nextDue)}`);
+              }}
+              className="tactile control-atelier px-3 py-1 text-xs font-semibold"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+            >
+              Done — schedule next
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const target = rolloverItem;
+                setRolloverItem(null);
+                await services.vault.updateDeadlineStatus(target.id, 'done');
+                await onRefresh();
+                onToast('Marked completed (stopped repeating).');
+              }}
+              className="tactile surface-subtle px-3 py-1 text-xs font-semibold"
+            >
+              Mark done (stop)
+            </button>
+          </div>
+        </div>
+      )}
       <div className="card-atelier divide-y overflow-hidden" style={{ borderColor: 'var(--border-line)' }}>
         {visibleDeadlines.length === 0 && (
           <div className="p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
@@ -439,6 +501,10 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                   </button>
                   <button
                     onClick={async () => {
+                      if (!isDone && item.billingCycle !== 'once') {
+                        setRolloverItem(item);
+                        return;
+                      }
                       await services.vault.updateDeadlineStatus(item.id, isDone ? 'active' : 'done');
                       await onRefresh();
                       onToast(isDone ? 'Restored to active radar.' : 'Marked completed!');
@@ -449,6 +515,14 @@ export function RadarTab({ services, deadlines, onRefresh, onClearDeadlines, onT
                     {isDone ? <RotateCcw className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                     {isDone ? 'Undo' : 'Done'}
                   </button>
+                  {!isDone && (
+                    <button
+                      onClick={() => void snoozeDeadline(item, 1)}
+                      className="tactile surface-subtle px-2 py-1.5 text-xs font-semibold"
+                    >
+                      +1d
+                    </button>
+                  )}
                   <button
                     onClick={() => setEditingId((curr) => (curr === item.id ? null : item.id))}
                     title="Edit"

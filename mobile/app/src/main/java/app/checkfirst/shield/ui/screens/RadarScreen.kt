@@ -177,9 +177,12 @@ fun RadarScreen(
             .sortedWith(compareBy<DeadlineRecord> { it.status != DeadlineStatus.ACTIVE }.thenBy { it.dueAtUtc })
     }
 
+    val isWide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
+
     // Extra bottom clearance: the extended Add FAB was covering the last
     // card's amount (screenshot). 128dp clears FAB(56) + gap + nav bar.
-    ScreenScaffold(bottom = 128.dp) {
+    val renderRadarList: @Composable () -> Unit = {
+        ScreenScaffold(bottom = 128.dp) {
         item {
             StaggerItem(0) {
                 AppCard {
@@ -384,6 +387,65 @@ fun RadarScreen(
                 }
             }
         }
+        }
+    }
+
+    if (isWide) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f)) { renderRadarList() }
+            Box(modifier = Modifier.weight(0.85f).padding(16.dp)) {
+                val dl = selectedItem
+                if (dl == null) {
+                    EmptyState(
+                        icon = Icons.Rounded.Schedule,
+                        title = "Select a reminder",
+                        subtitle = "Tap any Radar item on the left to view its action draft, snooze, or mark done.",
+                    )
+                } else {
+                    val draft = remember(dl.id) { ActionDraftEngine.buildDeadlineActionDraft(dl) }
+                    AppCard {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(dl.title, style = MaterialTheme.typography.titleLarge, color = p.textMain)
+                            Text(
+                                "${dl.deadlineType.label} · Due ${Formatters.formatShortDate(dl.dueAtUtc)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.textMuted,
+                            )
+                            Surface(shape = RoundedCornerShape(14.dp), color = p.subtle) {
+                                Text(draft, style = MaterialTheme.typography.bodySmall, color = p.textMain, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                            }
+                            if (dl.status == DeadlineStatus.ACTIVE) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Snooze:", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                                    listOf(1L to "+1d", 3L to "+3d", 7L to "+7d").forEach { (days, label) ->
+                                        OutlinedButton(onClick = { onSnoozeDeadline(dl, days); selectedItem = null }) { Text(label) }
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { handleToggleDone(dl); selectedItem = null },
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.accentInk),
+                                ) { Text(if (dl.status == DeadlineStatus.DONE) "Reopen" else "Mark Done") }
+                                if (!dl.documentId.isNullOrBlank()) {
+                                    OutlinedButton(onClick = { onOpenDocument(dl.documentId); selectedItem = null }) {
+                                        Text("Open Doc")
+                                    }
+                                }
+                                TextButton(onClick = { onDeleteDeadlines(setOf(dl.id)); selectedItem = null }) {
+                                    Text("Delete", color = p.dangerFg)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        renderRadarList()
     }
 
     if (showAddSheet) {
@@ -396,33 +458,35 @@ fun RadarScreen(
         )
     }
 
-    selectedItem?.let { current ->
-        DeadlineDetailBottomSheet(
-            deadline = current,
-            onDismiss = { selectedItem = null },
-            onToggleDone = {
-                selectedItem = null
-                handleToggleDone(current)
-            },
-            onSnooze = { days ->
-                onSnoozeDeadline(current, days)
-                selectedItem = null
-            },
-            onSaveUpdated = { updated ->
-                onSaveDeadline(updated)
-                selectedItem = null
-            },
-            onDelete = {
-                onDeleteDeadlines(setOf(current.id))
-                selectedItem = null
-            },
-            onShareIcs = { name, mime, content -> onShareFile(name, mime, content) },
-            onToast = onToast,
-            onOpenDocument = { docId ->
-                selectedItem = null
-                onOpenDocument(docId)
-            },
-        )
+    if (!isWide) {
+        selectedItem?.let { current ->
+            DeadlineDetailBottomSheet(
+                deadline = current,
+                onDismiss = { selectedItem = null },
+                onToggleDone = {
+                    selectedItem = null
+                    handleToggleDone(current)
+                },
+                onSnooze = { days ->
+                    onSnoozeDeadline(current, days)
+                    selectedItem = null
+                },
+                onSaveUpdated = { updated ->
+                    onSaveDeadline(updated)
+                    selectedItem = null
+                },
+                onDelete = {
+                    onDeleteDeadlines(setOf(current.id))
+                    selectedItem = null
+                },
+                onShareIcs = { name, mime, content -> onShareFile(name, mime, content) },
+                onToast = onToast,
+                onOpenDocument = { docId ->
+                    selectedItem = null
+                    onOpenDocument(docId)
+                },
+            )
+        }
     }
 
     rolloverCandidate?.let { dl ->

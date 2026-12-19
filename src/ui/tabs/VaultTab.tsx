@@ -117,6 +117,40 @@ export function VaultTab({
   const [bundleBusy, setBundleBusy] = useState(false);
   const [pulseExpanded, setPulseExpanded] = useState(false);
   const [sortMode, setSortMode] = useState<VaultSortMode>('newest');
+  const [presets, setPresets] = useState<Array<{ name: string; query: string; filterType: DocType | 'all'; pinnedOnly: boolean; sortMode: VaultSortMode }>>(() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('cf_web_vault_presets') : null;
+      return raw ? (JSON.parse(raw) as Array<{ name: string; query: string; filterType: DocType | 'all'; pinnedOnly: boolean; sortMode: VaultSortMode }>) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [presetNameDraft, setPresetNameDraft] = useState('');
+  const [showPresetInput, setShowPresetInput] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
+  const [trashedDocs, setTrashedDocs] = useState<DocumentRecord[]>([]);
+  const [trashedDeadlines, setTrashedDeadlines] = useState<DeadlineRecord[]>([]);
+
+  function saveCurrentPreset() {
+    const name = presetNameDraft.trim().slice(0, 32);
+    if (!name) return;
+    const next = [...presets.filter((p) => p.name.toLowerCase() !== name.toLowerCase()), { name, query, filterType, pinnedOnly, sortMode }].slice(0, 8);
+    setPresets(next);
+    try {
+      localStorage.setItem('cf_web_vault_presets', JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+    setPresetNameDraft('');
+    setShowPresetInput(false);
+    onToast(`Saved filter "${name}"`);
+  }
+
+  async function loadTrashSnapshot() {
+    const snap = await services.vault.exportRawSnapshot();
+    setTrashedDocs(snap.documents.filter((d) => Boolean(d.deletedAtUtc)));
+    setTrashedDeadlines(snap.deadlines.filter((d) => Boolean(d.deletedAtUtc)));
+  }
 
   const displayDocuments = query.trim() ? documents : sortVaultDocuments(documents, sortMode);
   const sortLabels: Record<VaultSortMode, string> = {
@@ -394,6 +428,19 @@ export function VaultTab({
                   {pulseExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                 </button>
               </div>
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Recap: Protected value{' '}
+                <strong style={{ color: 'var(--text-main)' }}>
+                  {formatMinorCurrency(
+                    deadlines
+                      .filter((d) => !d.deletedAtUtc && d.status === 'active' && (d.deadlineType === 'return' || d.deadlineType === 'warranty'))
+                      .reduce((acc, d) => acc + (d.amountMinor ?? 0), 0),
+                    spendPulse.primaryCurrency
+                  )}
+                </strong>{' '}
+                · Closed reminders: <strong>{deadlines.filter((d) => !d.deletedAtUtc && d.status === 'done').length}</strong>
+                {spendPulse.topMerchants[0] ? ` · Top merchant: ${spendPulse.topMerchants[0].merchant}` : ''}
+              </div>
 
               <div className="grid grid-cols-3 gap-2">
                 <div className="surface-subtle p-2.5 min-w-0">
@@ -546,7 +593,131 @@ export function VaultTab({
             >
               Sort: {sortLabels[sortMode]}
             </button>
+            <button
+              type="button"
+              onClick={() => setShowPresetInput((v) => !v)}
+              className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold text-center truncate shrink-0"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                color: 'var(--text-main)',
+                border: 'var(--border-w) solid var(--border-line)',
+              }}
+            >
+              + Save Filter
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showTrash;
+                setShowTrash(next);
+                if (next) void loadTrashSnapshot();
+              }}
+              className="tactile pill-atelier px-3 py-1.5 text-xs font-semibold text-center truncate shrink-0"
+              style={{
+                backgroundColor: showTrash ? 'var(--accent)' : 'var(--bg-subtle)',
+                color: showTrash ? 'var(--accent-ink)' : 'var(--text-main)',
+                border: 'var(--border-w) solid var(--border-line)',
+              }}
+            >
+              Trash
+            </button>
           </div>
+
+          {showPresetInput && (
+            <div className="flex gap-2 items-center">
+              <input
+                type="text"
+                value={presetNameDraft}
+                onChange={(e) => setPresetNameDraft(e.target.value)}
+                placeholder="Preset name (e.g. Q4 Bills)..."
+                className="flex-1 px-3 py-1.5 control-atelier text-xs outline-none"
+                style={{ backgroundColor: 'var(--bg-card)', border: 'var(--border-w) solid var(--border-line)' }}
+              />
+              <button
+                type="button"
+                onClick={saveCurrentPreset}
+                className="tactile px-3 py-1.5 control-atelier text-xs font-semibold"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+              >
+                Save
+              </button>
+            </div>
+          )}
+
+          {presets.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Saved:</span>
+              {presets.map((p) => (
+                <button
+                  key={p.name}
+                  type="button"
+                  onClick={() => {
+                    onQueryChange(p.query);
+                    onFilterChange(p.filterType);
+                    onPinnedOnlyChange(p.pinnedOnly);
+                    setSortMode(p.sortMode);
+                  }}
+                  className="tactile pill-atelier px-2.5 py-1 text-[11px] font-semibold"
+                  style={{ backgroundColor: 'var(--bg-subtle)', border: 'var(--border-w) solid var(--border-line)' }}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {showTrash && (
+            <div className="card-atelier p-3.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold">Deleted Items ({trashedDocs.length + trashedDeadlines.length})</span>
+                <button type="button" onClick={() => setShowTrash(false)} className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Close
+                </button>
+              </div>
+              {trashedDocs.length + trashedDeadlines.length === 0 ? (
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Trash is empty.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {trashedDocs.map((d) => (
+                    <div key={d.id} className="flex items-center justify-between text-xs gap-2">
+                      <span className="truncate">Doc: {d.title}</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await services.vault.restoreDeleted({ documentIds: [d.id] });
+                          await loadTrashSnapshot();
+                          await onRefresh();
+                          onToast(`Restored "${d.title}"`);
+                        }}
+                        className="font-semibold shrink-0"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        Restore
+                      </button>
+                    </div>
+                  ))}
+                  {trashedDeadlines.map((dl) => (
+                    <div key={dl.id} className="flex items-center justify-between text-xs gap-2">
+                      <span className="truncate">Radar: {dl.title}</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await services.vault.restoreDeleted({ deadlineIds: [dl.id] });
+                          await loadTrashSnapshot();
+                          await onRefresh();
+                          onToast(`Restored "${dl.title}"`);
+                        }}
+                        className="font-semibold shrink-0"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        Restore
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {documents.length > 0 && (
             <div className="surface-subtle p-3 space-y-2.5">

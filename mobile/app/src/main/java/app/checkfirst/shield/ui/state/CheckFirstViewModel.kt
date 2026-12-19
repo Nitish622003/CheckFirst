@@ -69,6 +69,12 @@ data class SnackbarRequest(
     val onUndo: (() -> Unit)? = null,
 )
 
+data class PendingDuplicateSave(
+    val doc: DocumentRecord,
+    val existingTitle: String,
+    val existingDateLabel: String,
+)
+
 data class SavedVaultPreset(
     val name: String,
     val query: String = "",
@@ -116,6 +122,7 @@ data class CheckFirstUiState(
     val dismissedDuplicateKeys: Set<String> = emptySet(),
     val savedVaultPresets: List<SavedVaultPreset> = emptyList(),
     val pendingOpenVaultDocId: String? = null,
+    val pendingDuplicateSave: PendingDuplicateSave? = null,
 )
 
 class CheckFirstViewModel(application: Application) : AndroidViewModel(application) {
@@ -763,29 +770,48 @@ class CheckFirstViewModel(application: Application) : AndroidViewModel(applicati
         val exactDuplicate = DocumentFingerprintEngine.findExactDuplicates(
             _ui.value.snapshot?.documents.orEmpty(), fileHash = null, textHash = textHash,
         ).firstOrNull()
-        viewModelScope.launch {
-            val snap = repo.saveDocument(
-                DocumentRecord(
-                    id = Formatters.newId(),
-                    docType = docType,
-                    title = title.take(70),
-                    rawText = raw,
-                    amountMinor = amount,
-                    currency = rep.mathSummary?.currency ?: (_ui.value.snapshot?.preferences?.preferredCurrency?.takeIf { it.isNotBlank() } ?: Formatters.defaultCurrencyForLocale()),
-                    createdAtUtc = now,
-                    updatedAtUtc = now,
-                    fileHash = textHash,
+        val doc = DocumentRecord(
+            id = Formatters.newId(),
+            docType = docType,
+            title = title.take(70),
+            rawText = raw,
+            amountMinor = amount,
+            currency = rep.mathSummary?.currency ?: (_ui.value.snapshot?.preferences?.preferredCurrency?.takeIf { it.isNotBlank() } ?: Formatters.defaultCurrencyForLocale()),
+            createdAtUtc = now,
+            updatedAtUtc = now,
+            fileHash = textHash,
+        )
+        if (exactDuplicate != null) {
+            _ui.update {
+                it.copy(
+                    pendingDuplicateSave = PendingDuplicateSave(
+                        doc = doc,
+                        existingTitle = exactDuplicate.title,
+                        existingDateLabel = Formatters.formatShortDate(exactDuplicate.createdAtUtc),
+                    ),
                 )
-            )
-            _ui.update { it.copy(snapshot = snap) }
-            showMessage(
-                if (exactDuplicate != null) {
-                    "Saved — exact copy of “${exactDuplicate.title}” (${Formatters.formatShortDate(exactDuplicate.createdAtUtc)})."
-                } else {
-                    "Saved cleanly into encrypted Vault."
-                }
-            )
+            }
+            return
         }
+        viewModelScope.launch {
+            val snap = repo.saveDocument(doc)
+            _ui.update { it.copy(snapshot = snap) }
+            showMessage("Saved cleanly into encrypted Vault.")
+        }
+    }
+
+    fun confirmPendingDuplicateSave() {
+        val pending = _ui.value.pendingDuplicateSave ?: return
+        _ui.update { it.copy(pendingDuplicateSave = null) }
+        viewModelScope.launch {
+            val snap = repo.saveDocument(pending.doc)
+            _ui.update { it.copy(snapshot = snap) }
+            showMessage("Saved copy to encrypted Vault.")
+        }
+    }
+
+    fun dismissPendingDuplicateSave() {
+        _ui.update { it.copy(pendingDuplicateSave = null) }
     }
 
     private suspend fun saveScannedDocAndReport(text: String, titleHint: String, previewPath: String? = null) {

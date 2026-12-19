@@ -868,6 +868,30 @@ private fun CheckFirstRootScreen(
         )
     }
 
+    ui.pendingDuplicateSave?.let { dup ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::dismissPendingDuplicateSave,
+            title = { Text("Already saved (${dup.existingDateLabel})") },
+            text = {
+                Text(
+                    "This looks like an exact copy of “${dup.existingTitle}” (${dup.existingDateLabel}). Save anyway?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = p.textMuted,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(onClick = vm::confirmPendingDuplicateSave) {
+                    Text("Save anyway")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = vm::dismissPendingDuplicateSave) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
     ui.pendingRestorePreview?.let { preview ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = vm::dismissPendingRestore,

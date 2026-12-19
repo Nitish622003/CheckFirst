@@ -303,4 +303,17 @@ class FeatureEnginesTest {
         assertTrue(prefs.autoPurgeTrash30d)
         assertFalse(app.checkfirst.shield.core.domain.AppPreferences().autoPurgeTrash30d)
     }
+
+    @Test
+    fun vaultSearchMatchesCurrencySymbolQueries() {
+        val now = Formatters.nowUtcIso()
+        val docs = listOf(
+            doc("u1", title = "Cloud", amountMinor = 2_500L, currency = "USD", createdAtUtc = now),
+            doc("e1", title = "Euro Rail", amountMinor = 20_000L, currency = "EUR", createdAtUtc = now),
+        )
+        val resUsd = VaultSearchEngine.search(docs, "$25")
+        assertEquals(listOf("u1"), resUsd.map { it.document.id })
+        val resEur = VaultSearchEngine.search(docs, "€200")
+        assertEquals(listOf("e1"), resEur.map { it.document.id })
+    }
 }

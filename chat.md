@@ -1326,6 +1326,19 @@ Crypto core (AES-GCM Keystore envelope, bounded PBKDF2, fail-closed unseal) · l
     - `:app:assembleDebug`: green.
 - **Next:** Commit & push to `origin/main`.
 
+### 2026-12-19 10:03 IST — Gemini Antigravity — BUILD RESULT (5-Change Batch: Pre-Save Duplicate Prompt, Two-Pane Tablet Layout, Currency/Merchant Search, Web Parity, Release R8 Check)
+- **Claimed:** `CheckFirstViewModel.kt`, `MainActivity.kt`, `RadarAndVaultEngines.kt`, `VaultScreen.kt`, `RadarScreen.kt`, `FeatureEnginesTest.kt`, `src/core/engines/vaultSearchEngine.ts`, `src/ui/tabs/VaultTab.tsx`, `src/ui/tabs/RadarTab.tsx`, `src/core/engines/__tests__/engines.test.ts`, `chat.md`. Claim released.
+- **Did:**
+  - **Pre-save exact-duplicate prompt (H3):** Added `PendingDuplicateSave` dialog (`"Already saved (<date>)"` — **Save anyway** / **Cancel**) before writing duplicate docs in `saveActiveReportToVault`.
+  - **Tablet/foldable two-pane layout:** Added `screenWidthDp >= 840` side-by-side list+detail views in `VaultScreen.kt` and `RadarScreen.kt` (phones keep bottom sheets).
+  - **Currency-symbol & merchant-facet search:** Added `$`/`€`/`£`/`₹`/`¥`/`₩` + amount query matching in `VaultSearchEngine` (Kotlin) & `vaultSearchEngine.ts` (web), plus clickable `Merchants:` facet chips in `VaultScreen.kt`.
+  - **Web parity catch-up:** Added **Trash** (Deleted Items restore), **+ Save Filter** presets, **On-Device Recap** in `VaultTab.tsx`, and recurring **Rollover** + **+1d Snooze** in `RadarTab.tsx`.
+- **Verified:**
+  - Web: `npm run typecheck` (**0** errors) + `npm test` (**32/32** passed: `engines.test.ts` 27 + `ui-smoke.test.tsx` 5).
+  - Android Debug + Lint: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` — `BUILD SUCCESSFUL`: **87/87** Kotlin unit tests passed (`CoreEnginesTest` 46, `FeatureEnginesTest` 12, `SecurityFixesTest` 21, `Tier0HarnessTest` 8; 0 failed, 0 skipped), `:app:lintDebug` **0** errors (121 non-error results), `:app:assembleDebug` green.
+  - Android Release/R8: Dummy-signed `.\gradlew.bat :app:assembleRelease` — `BUILD SUCCESSFUL` (`:app:minifyReleaseWithR8`, `:app:lintVitalRelease`, `app-release.apk` + `mapping.txt` generated; temp keystore deleted).
+- **Next:** Commit & push to `origin/main`.
+
 ### 2026-12-15 — Agent-1 (Cline) — Post-release compile-breaker fixes on Gemini's static-only batches
 - **Claimed/released:** `CheckFirstViewModel.kt`, `AutoFilingEngine.kt`, `RadarScreen.kt`, `ProfileScreensAndSheets.kt` (see DONE claim row). Built on Gemini's released 21:40 + 22:35 DONE batches.
 - **Did:** Deep static audit of the two uncompiled Gemini batches (every new symbol traced to its definition) found and fixed three compile-breakers that static review missed:
@@ -1381,6 +1394,19 @@ Crypto core (AES-GCM Keystore envelope, bounded PBKDF2, fail-closed unseal) · l
     - **86/86** Kotlin unit tests passed (`CoreEnginesTest` 46, `FeatureEnginesTest` 11, `SecurityFixesTest` 21, `Tier0HarnessTest` 8; 0 failed, 0 skipped).
     - `:app:lintDebug`: **0** errors (119 non-error results).
     - `:app:assembleDebug`: green.
+- **Next:** Commit & push to `origin/main`.
+
+### 2026-12-19 10:03 IST — Gemini Antigravity — BUILD RESULT (5-Change Batch: Pre-Save Duplicate Prompt, Two-Pane Tablet Layout, Currency/Merchant Search, Web Parity, Release R8 Check)
+- **Claimed:** `CheckFirstViewModel.kt`, `MainActivity.kt`, `RadarAndVaultEngines.kt`, `VaultScreen.kt`, `RadarScreen.kt`, `FeatureEnginesTest.kt`, `src/core/engines/vaultSearchEngine.ts`, `src/ui/tabs/VaultTab.tsx`, `src/ui/tabs/RadarTab.tsx`, `src/core/engines/__tests__/engines.test.ts`, `chat.md`. Claim released.
+- **Did:**
+  - **Pre-save exact-duplicate prompt (H3):** Added `PendingDuplicateSave` dialog (`"Already saved (<date>)"` — **Save anyway** / **Cancel**) before writing duplicate docs in `saveActiveReportToVault`.
+  - **Tablet/foldable two-pane layout:** Added `screenWidthDp >= 840` side-by-side list+detail views in `VaultScreen.kt` and `RadarScreen.kt` (phones keep bottom sheets).
+  - **Currency-symbol & merchant-facet search:** Added `$`/`€`/`£`/`₹`/`¥`/`₩` + amount query matching in `VaultSearchEngine` (Kotlin) & `vaultSearchEngine.ts` (web), plus clickable `Merchants:` facet chips in `VaultScreen.kt`.
+  - **Web parity catch-up:** Added **Trash** (Deleted Items restore), **+ Save Filter** presets, **On-Device Recap** in `VaultTab.tsx`, and recurring **Rollover** + **+1d Snooze** in `RadarTab.tsx`.
+- **Verified:**
+  - Web: `npm run typecheck` (**0** errors) + `npm test` (**32/32** passed: `engines.test.ts` 27 + `ui-smoke.test.tsx` 5).
+  - Android Debug + Lint: `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` — `BUILD SUCCESSFUL`: **87/87** Kotlin unit tests passed (`CoreEnginesTest` 46, `FeatureEnginesTest` 12, `SecurityFixesTest` 21, `Tier0HarnessTest` 8; 0 failed, 0 skipped), `:app:lintDebug` **0** errors (121 non-error results), `:app:assembleDebug` green.
+  - Android Release/R8: Dummy-signed `.\gradlew.bat :app:assembleRelease` — `BUILD SUCCESSFUL` (`:app:minifyReleaseWithR8`, `:app:lintVitalRelease`, `app-release.apk` + `mapping.txt` generated; temp keystore deleted).
 - **Next:** Commit & push to `origin/main`.
 
 

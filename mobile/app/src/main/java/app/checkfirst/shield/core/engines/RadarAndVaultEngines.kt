@@ -433,7 +433,8 @@ object ActionDraftEngine {
 object VaultSearchEngine {
     // Hoisted patterns (were Regex(...) compiled per keystroke: search runs
     // on every vaultQuery change via remember in VaultScreen).
-    private val TOKEN_SPLIT_REGEX = Regex("""[^a-z0-9₹$]+""")
+    private val TOKEN_SPLIT_REGEX = Regex("""[^a-z0-9₹$€£¥₩]+""")
+    private val CURRENCY_AMOUNT_REGEX = Regex("""([₹$€£¥₩])\s*(\d+(?:[.,]\d+)?)""")
 
     private val SYNONYMS: Map<String, List<String>> = mapOf(
         "bill" to listOf("invoice", "receipt", "payment", "electricity", "water", "gas", "gst"),
@@ -489,6 +490,23 @@ object VaultSearchEngine {
         if (dateRange != null) {
             cleaned = app.checkfirst.shield.core.utils.NaturalDateQuery.stripMatchedPhrase(trimmed, dateRange)
         }
+        val curMatch = CURRENCY_AMOUNT_REGEX.find(cleaned)
+        val currencyQuery: Pair<String, Long>? = curMatch?.let { m ->
+            val curCode = when (m.groupValues[1]) {
+                "₹" -> "INR"
+                "$" -> "USD"
+                "€" -> "EUR"
+                "£" -> "GBP"
+                "¥" -> "JPY"
+                "₩" -> "KRW"
+                else -> "INR"
+            }
+            val amtMinor = Formatters.parseAmountToMinor(m.groupValues[2], curCode)
+            if (amtMinor != null && amtMinor > 0L) {
+                cleaned = cleaned.replaceFirst(m.value, " ").trim()
+                curCode to amtMinor
+            } else null
+        }
 
         val inferredType = TYPE_HINTS.firstOrNull { it.second.containsMatchIn(cleaned) }?.first
         val rawTokens = cleaned.lowercase(Locale.ENGLISH)
@@ -517,6 +535,15 @@ object VaultSearchEngine {
 
             var score = 0.0
             if (inferredType != null && inferredType == doc.docType) score += 4.0
+            if (currencyQuery != null) {
+                val (qCur, qMinor) = currencyQuery
+                val docMinor = doc.amountMinor
+                if (doc.currency.equals(qCur, ignoreCase = true) && docMinor != null) {
+                    val diff = kotlin.math.abs(docMinor - qMinor)
+                    if (diff == 0L) score += 18.0
+                    else if (diff * 5L <= qMinor) score += 8.0
+                }
+            }
             for (tok in rawTokens) {
                 if (tok in titleLow) score += 10.0
                 if (tok in merchLow) score += 8.0
